@@ -17,6 +17,22 @@ provider contracts and Spring transaction boundaries when adding the interpreted
 [Compiler architecture](compiler-architecture.md) · [Editor analysis](lsp-workspace-analysis.md) ·
 [Generated output ownership](generated-output.md)
 
+## Application migration checks
+
+The Axiomant migration surfaced three gaps in Vernac 0.6.0. The 0.7.0 contracts cover
+[named MVC redirects with path bindings](../contracts/inbound-mvc.md#successful-responses),
+[identifier factories and signed long scenario values](../tutorials/domain-scenarios.md#ids-and-long-values-in-070),
+and MVC response headers and named redirect assertions. Regression tests exercise generated POST routes returning 303 with
+the created or existing ID, and a domain-only transition with an identifier reference and a
+value above the `int` range.
+
+Usecase scenarios still need a test Spring configuration that supplies the actual ports,
+authorization and transaction behavior. The [Document Workspace fixture](../../examples/document-workspace-scenarios)
+demonstrates that wiring. Domain scenarios can construct the aggregates and exercise behavior
+without it. Declared redirects stay within the current adapter and bind path variables.
+Cross-adapter navigation, dynamic query parameters, uploads and transport-specific HTMX responses
+need separate contracts.
+
 ## Implementation sequence
 
 The critical path runs through B0, B1, B2, B3 and B4. B5 can begin CLI packaging against the clean

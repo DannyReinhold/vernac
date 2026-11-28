@@ -12,6 +12,10 @@ public record ResolvedInbound(List<ResolvedSchema> schemas, List<ResolvedMapping
         List<Dependency> dependencies, List<Endpoint> endpoints) {
     public record Dependency(FieldNode field, TypeSymbol symbol, UseCaseNode usecase) { }
     public record Endpoint(InboundHttpAdapterNode.Endpoint source, Dependency dependency,
-            List<Argument> arguments, ResolvedMapping.Type result, ResolvedMapping response) { }
+            List<Argument> arguments, ResolvedMapping.Type result, ResolvedMapping response,
+            List<RedirectArgument> redirectArguments) {
+        public Endpoint { redirectArguments = List.copyOf(redirectArguments); }
+    }
+    public record RedirectArgument(String name, ResolvedMapping.Path source, ResolvedMapping.Conversion conversion) { }
     public record Argument(FieldNode target, ResolvedMapping.Path source, ResolvedMapping.Conversion conversion) { }
 }

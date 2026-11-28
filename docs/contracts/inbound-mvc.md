@@ -55,10 +55,31 @@ explicit 2xx other than 204/205. `inputs`, `error` and `notice` are reserved mod
 An optional result requires `on absent render "missing" status 404;` (404 or 410).
 It is unwrapped only at this top-level boundary. Nested Optional values keep their
 ordinary Java API. A successful `redirect "/";` discards any returned value
-explicitly. It uses 303 after POST and 302 after GET. Redirect targets MUST be static,
-application-local paths; external/protocol-relative targets and model propagation
-into URLs are forbidden. Optional `message "Saved."` supplies a static flash notice.
-Dynamic redirects are deferred rather than built from guessed string substitutions.
+explicitly. Redirects use 303 after POST and 302 after GET. A quoted target MUST be an
+application-local path without placeholders. External and protocol-relative targets are forbidden.
+Optional `message "Saved."` supplies a static flash notice.
+
+Starting in 0.7.0, a named redirect can bind path variables of a GET endpoint in the same adapter.
+Bind every path variable by its wire name. The compiler resolves the source against the current
+endpoint's `path` inputs or the successful usecase `result`, including fields such as `result.id`.
+It requires a non-optional value and an exact wire conversion. Applications can use an adapter-local
+`using` mapping when automatic scalar/VO conversion is insufficient.
+
+```vernac
+show { GET "/{id}"; path UUID id; execute loadBoard { boardId <- path.id; }
+    render "board" model board;
+}
+create { POST "/"; execute createBoard {}
+    redirect show { id <- result; } message "Board created.";
+}
+approve { POST "/{id}/approve"; path UUID id; execute approveBoard { boardId <- path.id; }
+    redirect show { id <- path.id; };
+}
+```
+
+Each dynamic value is URI-encoded. POST form, query and header values are excluded as redirect
+sources. The target cannot require any non-path input without a default. For optional results,
+the existing `on absent render` branch still applies before the redirect.
 
 Templates are logical slash-separated names, not expressions, absolute files,
 redirect/forward instructions or traversal paths. The template engine resolves

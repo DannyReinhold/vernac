@@ -22,6 +22,50 @@ class ScenarioWorkspaceTest {
     @TempDir Path root;
 
     @Test
+    void runsStateTransitionsWithIdentifierReferencesAndSignedLongValues() throws Exception {
+        var model = Path.of("src/main/vernac/app/tickets.vernac");
+        var test = Path.of("src/test/vernac/app/checks.vernac");
+        String sources = """
+                namespace app;
+                id RunId;
+                id TicketId;
+                value MicroEur(long amount);
+                value Status = PENDING | APPROVED;
+                aggregate Ticket[TicketId](RunId, MicroEur, mut Status) behavior {
+                    modify void approve() vernac { self status = Status APPROVED. }
+                }
+                """;
+        String scenarios = """
+                namespace app;
+                suite Checks {
+                    scenario approves {
+                        given run = RunId("00000000-0000-4000-8000-000000000001");
+                        given sameRun = RunId("00000000-0000-4000-8000-000000000001");
+                        given ticket = Ticket(run, MicroEur(3000000000L), Status.PENDING);
+                        given generated = TicketId();
+                        given budget = MicroEur(-9223372036854775808L);
+                        given limit = 2500000000L;
+                        given extra = 500000000L;
+                        when ticket.approve();
+                        expect ticket.runId equals sameRun;
+                        expect ticket.status equals Status.APPROVED;
+                        expect ticket.microEur.amount equals 3000000000L;
+                        expect (ticket microEur amount > limit && ticket microEur amount == limit + extra);
+                        expect budget.amount equals -9223372036854775808L;
+                        expect generated is present;
+                        expect RunId("invalid") is invalid;
+                    }
+                }
+                """;
+        var classpath = Arrays.stream(System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator)))
+                .map(Path::of).toList();
+        var workspace = new ScenarioWorkspace(root, Map.of(model, sources, test, scenarios),
+                Map.of(), List.of(), new InProcessScenarioExecutor(classpath), "domain");
+        assertEquals(Map.of("app.Checks.approves", ScenarioRunSession.Outcome.PASSED),
+                workspace.runScenario(0, "app.Checks.approves").outcomes());
+    }
+
+    @Test
     void separatesClientEditsAndExecutionBaselinesFromTheSharedRevision() throws Exception {
         var model = Path.of("src/main/vernac/app/model.vernac");
         var test = Path.of("src/test/vernac/app/checks.vernac");

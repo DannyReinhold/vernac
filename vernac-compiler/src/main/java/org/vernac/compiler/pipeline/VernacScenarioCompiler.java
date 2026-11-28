@@ -262,7 +262,7 @@ public final class VernacScenarioCompiler {
         }
         if (depth != 2) return new Completion(offset, List.of());
         var match = java.util.regex.Pattern.compile(
-                "(?s).*?\\b(invoke|request|action|emitted|calls\\s+to|expect|equals|when)\\s+([\\p{javaJavaIdentifierPart}.]*)$").matcher(before.substring(start));
+                "(?s).*?\\b(invoke|request|action|redirect\\s+to|emitted|calls\\s+to|expect|equals|when)\\s+([\\p{javaJavaIdentifierPart}.]*)$").matcher(before.substring(start));
         if (!match.matches()) return new Completion(offset, List.of());
         String kind = match.group(1).replaceAll("\\s+", " ");
         String prefix = match.group(2);
@@ -281,7 +281,7 @@ public final class VernacScenarioCompiler {
                     suite.configuration == null ? null : suite.configuration.getText(),
                     suite.profileName == null ? "domain" : suite.profileName.getText());
             var candidates = switch (kind) {
-                case "invoke", "request", "action", "emitted", "calls to" ->
+                case "invoke", "request", "action", "redirect to", "emitted", "calls to" ->
                         scenario.completeDeclaration(kind, prefix, current);
                 default -> scenario.completeFixture(kind, prefix, current);
             };
@@ -341,7 +341,8 @@ public final class VernacScenarioCompiler {
                 } else if (statement instanceof TestStepContext step) {
                     behavior(method, fixtures, step);
                 } else if (statement instanceof TestAssertionContext assertion) {
-                    if (assertion.responseStatus != null || assertion.responseText != null || assertion.actionEndpoint != null) {
+                    if (assertion.responseStatus != null || assertion.responseText != null
+                            || assertion.responseHeader != null || assertion.redirectAssertion != null || assertion.actionEndpoint != null) {
                         assertResponse(method, fixtures, assertion, response);
                         continue;
                     }
@@ -370,7 +371,7 @@ public final class VernacScenarioCompiler {
                     if (assertion.expected != null) {
                         var expected = expression(assertion.expected, fixtures);
                         requireType(assertion.expected, expected, actual.type(), actual.optional());
-                        method.addStatement("$T.assertEquals((Object) $L, (Object) $L, statement)",
+                        method.addStatement("$T.assertEquals((Object) ($L), (Object) ($L), statement)",
                                 ASSERTIONS, expected.code(), actual.code());
                     } else if (assertion.outcome.getText().equals("invalid")) {
                         if (assertion.actual.factory == null)
@@ -431,15 +432,17 @@ public final class VernacScenarioCompiler {
                 switch (entry.getValue()) {
                     case UseCaseNode ignored when kind.equals("invoke") -> options.add(name);
                     case EventNode ignored when kind.equals("emitted") -> options.add(name);
-                    case InboundHttpAdapterNode adapter when adapter.mvc() && (kind.equals("request") || kind.equals("action")) ->
-                            adapter.endpoints().forEach(endpoint -> options.add(name + "." + endpoint.name()));
+                    case InboundHttpAdapterNode adapter when adapter.mvc() && Set.of("request", "action", "redirect to").contains(kind) ->
+                            adapter.endpoints().stream()
+                                    .filter(endpoint -> !kind.equals("redirect to") || endpoint.verb().equals("GET"))
+                                    .forEach(endpoint -> options.add(name + "." + endpoint.name()));
                     case PortNode port when kind.equals("calls to") ->
                             port.methods().forEach(method -> options.add(name + "." + method.name()));
                     default -> { }
                 }
             }
             options.removeIf(option -> {
-                String candidate = kind.equals("request") || kind.equals("action") || kind.equals("calls to")
+                String candidate = Set.of("request", "action", "redirect to", "calls to").contains(kind)
                         ? option.substring(0, option.lastIndexOf('.')) : option;
                 return scope.resolve(candidate, location(source, at)).type().isEmpty();
             });
@@ -593,9 +596,8 @@ public final class VernacScenarioCompiler {
             var target = adapter.endpoints().stream().filter(candidate -> candidate.name().equals(endpoint))
                     .findFirst().orElseThrow(() -> error(location(source, name), "Unknown MVC endpoint '" + endpoint + "'"));
             reference(name.qualifiedNameSegment().getLast(), target.location());
-            String base = adapter.base();
-            String template = base.equals("/") ? target.route() : base + (target.route().equals("/") ? "" : target.route());
-            return new Route(target.verb(), template, target.bindings());
+            return new Route(target.verb(), org.vernac.compiler.inbound.InboundResolver.join(
+                    adapter.base(), target.route()), target.bindings());
         }
 
         private Map<String, CodeBlock> requestBindings(Route route, List<TestBindingContext> inputs,
@@ -606,7 +608,7 @@ public final class VernacScenarioCompiler {
                 var binding = route.bindings().stream().filter(candidate -> candidate.name().equals(name))
                         .findFirst().orElseThrow(() -> error(location(source, input.name), "Unknown MVC input '" + name + "'"));
                 if (action && !binding.kind().equals("path"))
-                    throw error(location(source, input.name), "Expected a route path variable for the form action");
+                    throw error(location(source, input.name), "Expected a route path variable");
                 var expression = expression(input.value, fixtures);
                 var type = main.types().get(binding.type());
                 if (type == null) type = BuiltinTypes.find(binding.type().name()).map(ResolvedType.Builtin::new)
@@ -675,6 +677,23 @@ public final class VernacScenarioCompiler {
                 catch (NumberFormatException failure) { throw error(location(source, assertion), "Invalid HTTP status"); }
                 if (status < 100 || status > 599) throw error(location(source, assertion), "Invalid HTTP status");
                 method.addStatement("$T.assertEquals($L, response$L.getStatus(), statement)", ASSERTIONS, status, response);
+            } else if (assertion.responseHeader != null) {
+                String token = assertion.responseHeader.getText();
+                String header = token.substring(1, token.length() - 1);
+                if (!header.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+"))
+                    throw error(location(source, assertion), "Expected a valid HTTP header name");
+                var expected = expression(assertion.headerValue, fixtures);
+                requireType(assertion.headerValue, expected, new ResolvedType.Builtin(String.class), false);
+                method.addStatement("$T.assertEquals($L, response$L.getHeader($S), statement)",
+                        ASSERTIONS, expected.code(), response, header);
+            } else if (assertion.redirectAssertion != null) {
+                var route = route(assertion.redirectAssertion);
+                if (!route.verb().equals("GET"))
+                    throw error(location(source, assertion.redirectAssertion), "Expected a GET endpoint for a redirect");
+                var values = requestBindings(route, assertion.testBinding(), fixtures, true);
+                var path = uri(route, values, assertion.redirectAssertion);
+                method.addStatement("$T.assertEquals($L, response$L.getHeader($S), statement)",
+                        ASSERTIONS, path, response, "Location");
             } else if (assertion.responseText != null) {
                 String token = assertion.responseText.getText();
                 String expected;
@@ -757,7 +776,9 @@ public final class VernacScenarioCompiler {
                         requireScalar(prefix.operand(), operand, java.math.BigDecimal.class);
                         yield new Expression(CodeBlock.of("($L).negate()", operand.code()), operand.type());
                     }
-                    requireScalar(prefix.operand(), operand, prefix.operator().equals("!") ? boolean.class : int.class);
+                    Class<?> expected = prefix.operator().equals("!") ? boolean.class
+                            : isLong(operand) ? long.class : int.class;
+                    requireScalar(prefix.operand(), operand, expected);
                     yield new Expression(CodeBlock.of("($L($L))", prefix.operator(), operand.code()), operand.type());
                 }
                 case KeywordExpression.Binary binary -> predicateBinary(binary, fixtures);
@@ -992,7 +1013,7 @@ public final class VernacScenarioCompiler {
                 requireScalar(binary.right(), right, boolean.class);
                 return new Expression(CodeBlock.of("($L $L $L)", left.code(), operator, right.code()), bool);
             }
-            var number = isDecimal(left) ? java.math.BigDecimal.class : int.class;
+            var number = isDecimal(left) ? java.math.BigDecimal.class : isLong(left) ? long.class : int.class;
             requireScalar(binary.left(), left, number);
             requireScalar(binary.right(), right, number);
             var resultType = Set.of("<", "<=", ">", ">=").contains(operator) ? bool : left.type();
@@ -1006,6 +1027,10 @@ public final class VernacScenarioCompiler {
 
         private static boolean isDecimal(Expression expression) {
             return expression.type().equals(new ResolvedType.Builtin(java.math.BigDecimal.class));
+        }
+
+        private static boolean isLong(Expression expression) {
+            return expression.type().equals(new ResolvedType.Builtin(long.class));
         }
 
         private Expression predicateLiteral(KeywordExpression.Literal literal) {
@@ -1054,6 +1079,7 @@ public final class VernacScenarioCompiler {
                     }
                     return new Expression(CodeBlock.of("$L.of($L)", JavaTypeNames.canonicalName(type), CodeBlock.join(values, ", ")), type);
                 }
+                if (type.symbol().kind() == TypeSymbol.Kind.ID) return identifier(type, value, fixtures);
                 var definition = definition(type);
                 var factory = switch (definition) {
                     case AggregateNode ignored -> "create";
@@ -1102,8 +1128,21 @@ public final class VernacScenarioCompiler {
                 references.add(new Reference(location(source, node), width, declaration));
         }
 
+        private Expression identifier(ResolvedType.Declared type, TestExpressionContext value,
+                                      Map<String, Expression> fixtures) {
+            String javaType = JavaTypeNames.canonicalName(type);
+            if (value.testArguments() == null)
+                return new Expression(CodeBlock.of("$L.create()", javaType), type);
+            var arguments = value.testArguments().testExpression();
+            if (arguments.size() != 1)
+                throw error(location(source, value), "An identifier needs no arguments or a single UUID string");
+            var argument = expression(arguments.getFirst(), fixtures);
+            requireType(arguments.getFirst(), argument, new ResolvedType.Builtin(String.class), false);
+            return new Expression(CodeBlock.of("$L.of($L)", javaType, argument.code()), type);
+        }
+
         private Expression literal(TestExpressionContext value) {
-            String literal = value.literal.getText();
+            String literal = (value.sign == null ? "" : "-") + value.literal.getText();
             try {
                 return switch (value.literal.getType()) {
                     case VernacParser.STRING_LITERAL -> new Expression(CodeBlock.of("$S",
@@ -1111,6 +1150,9 @@ public final class VernacScenarioCompiler {
                             new ResolvedType.Builtin(String.class));
                     case VernacParser.INT_LITERAL -> new Expression(CodeBlock.of("$L", Integer.parseInt(literal)),
                             new ResolvedType.Builtin(int.class));
+                    case VernacParser.LONG_LITERAL -> new Expression(CodeBlock.of("$LL",
+                            Long.parseLong(literal.substring(0, literal.length() - 1))),
+                            new ResolvedType.Builtin(long.class));
                     case VernacParser.DECIMAL_LITERAL -> decimalLiteral(literal);
                     default -> new Expression(CodeBlock.of("$L", literal), new ResolvedType.Builtin(boolean.class));
                 };
