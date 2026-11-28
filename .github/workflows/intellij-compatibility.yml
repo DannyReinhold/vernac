@@ -11,6 +11,7 @@ on:
       - 'vernac-runtime-http/**'
       - 'pom.xml'
       - 'tools/release.py'
+      - 'tools/verify-shared-editor.py'
       - '.github/workflows/intellij-compatibility.yml'
   workflow_dispatch:
 
@@ -35,7 +36,16 @@ jobs:
           -Dtest=SourceModuleVisibilityTest,InboundMvcContractTest,VernacFormatterTest,VernacFormattingServiceTest,VernacDebuggerApiTest,VernacViewInspectorTest,VernacSpringBootTemplateTest,VernacProjectTemplateTest,ScenarioDaemonLauncherTest,DevelopmentWebConfigurationTest,DevelopmentBundleCompilerTest,DevelopmentBuildServerTest,VernacMcpServerTest,ScenarioRunJobsTest,InProcessScenarioExecutorTest,ScenarioRunArchiveTest,VersionedSourcesTest,VernacProjectDiagnosticsTest
           -Dsurefire.failIfNoSpecifiedTests=false
           -Dit.test=PluginDistributionIT -Dfailsafe.failIfNoSpecifiedTests=false
-          clean verify
+          -Pcli-distribution clean verify
+      - name: Check the shared workspace with two packaged editor sessions
+        shell: bash
+        run: |
+          install=$(mktemp -d)
+          unzip -q vernac-compiler/target/vernac-*-cli.zip -d "$install"
+          unzip -q vernac-intellij/target/*-plugin.zip -d "$install/plugin"
+          timeout 90 python3 tools/verify-shared-editor.py \
+            "$(find "$install" -path '*/bin/vernac' -print -quit)" \
+            "$install/plugin/vernac-intellij/server/vernac-lsp.jar"
       - name: Require the regression and distribution proofs without skips
         run: |
           python3 - <<'PY'

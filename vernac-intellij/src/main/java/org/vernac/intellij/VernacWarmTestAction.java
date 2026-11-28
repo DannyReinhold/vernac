@@ -77,7 +77,7 @@ public final class VernacWarmTestAction extends AnAction {
         String executable = File.separatorChar == '\\' ? "java.exe" : "java";
         String java = javaHome == null || javaHome.isBlank()
                 ? executable : Path.of(javaHome, "bin", executable).toString();
-        String classpath = library.resolve("*").toString();
+        String classpath = library + File.separator + "*";
         String extra = System.getenv("VERNAC_PROJECT_CLASSPATH");
         if (extra != null && !extra.isBlank()) classpath += File.pathSeparator + extra;
         var command = new ArrayList<>(List.of(java, "-cp", classpath, "org.vernac.compiler.pipeline.ScenarioCli",

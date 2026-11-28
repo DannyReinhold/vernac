@@ -67,7 +67,7 @@ public final class DevelopmentBuildServer implements AutoCloseable {
         Thread.ofVirtual().name("vernac-development-build").start(this::serve);
     }
 
-    /** Opens the compiler using the verified production baseline packaged by the Maven build. */
+    /** Opens the compiler using the verified baseline packaged by the development build. */
     public static DevelopmentBuildServer open(Path workspace, DevelopmentRevisions revisions, ClassLoader loader)
             throws IOException {
         var baseline = DevelopmentWorkspace.capture(workspace);
@@ -138,7 +138,7 @@ public final class DevelopmentBuildServer implements AutoCloseable {
         long requested = ++sequence;
         long base = revisions.revision();
         try {
-            var current = DevelopmentWorkspace.capture(baseline.root());
+            var current = baseline.refresh();
             if (!baseline.fixedInputs().equals(current.fixedInputs())) {
                 return result("rebuild_required", requested, base, List.of());
             }

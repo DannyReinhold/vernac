@@ -15,6 +15,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.net.URLClassLoader;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -31,6 +32,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.jar.JarFile;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
@@ -44,7 +47,7 @@ final class WarmWorkspace {
     private static final int START_MILLIS = 10_000;
     private static final int REPLY_MILLIS = 60_000;
     private static final int MAX_REPLY = 16 * 1024 * 1024;
-    private static final String PROTOCOL = "vernac-workspace-v3";
+    private static final String PROTOCOL = "vernac-workspace-v4";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HexFormat HEX = HexFormat.of();
 
@@ -68,13 +71,20 @@ final class WarmWorkspace {
     }
 
     private static JsonNode request(Path root, String profile, Request operation) throws IOException {
+        return withWorker(root, profile, directory -> tryRequest(directory, operation));
+    }
+
+    @FunctionalInterface
+    private interface Connect<T> { T apply(Path directory) throws IOException; }
+
+    private static <T> T withWorker(Path root, String profile, Connect<T> connect) throws IOException {
         root = root.toRealPath();
         Path directory = directory(root, profile);
-        var reply = tryRequest(directory, operation);
+        var reply = connect.apply(directory);
         if (reply != null) return reply;
 
         try (var startup = lockFile(directory, "startup.lock"); var lock = startup.lock()) {
-            reply = tryRequest(directory, operation);
+            reply = connect.apply(directory);
             if (reply != null) return reply;
             Path java = Path.of(System.getProperty("java.home"), "bin", "java");
             if (!Files.isRegularFile(java)) java = java.resolveSibling("java.exe");
@@ -87,7 +97,7 @@ final class WarmWorkspace {
             child.getOutputStream().close();
             long deadline = System.nanoTime() + START_MILLIS * 1_000_000L;
             while (System.nanoTime() < deadline) {
-                reply = tryRequest(directory, operation);
+                reply = connect.apply(directory);
                 if (reply != null) return reply;
                 if (!child.isAlive() && child.exitValue() != 0)
                     throw new IOException("The warm Vernac workspace failed to start (exit " + child.exitValue() + ")");
@@ -143,43 +153,115 @@ final class WarmWorkspace {
         return FileChannel.open(directory.resolve(name), CREATE, WRITE, NOFOLLOW_LINKS);
     }
 
-    private static JsonNode tryRequest(Path directory, Request operation) throws IOException {
+    private static Endpoint endpoint(Path directory) throws IOException {
         Path file = directory.resolve("endpoint");
         if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) return null;
-        Endpoint endpoint;
         try {
-            endpoint = JSON.readValue(Files.readString(file), Endpoint.class);
+            return JSON.readValue(Files.readString(file), Endpoint.class);
         } catch (NoSuchFileException idle) {
             return null;
         }
-        try (var socket = new Socket()) {
-            try {
-                socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), endpoint.port()), 500);
-                socket.setSoTimeout(REPLY_MILLIS);
-                var request = new DataOutputStream(socket.getOutputStream());
-                request.writeUTF(PROTOCOL);
-                request.writeUTF(endpoint.token());
-                request.writeUTF(operation.operation());
-                request.writeUTF(operation.scenario());
-                request.writeBoolean(operation.opaqueChange());
-                request.flush();
-                var input = new DataInputStream(socket.getInputStream());
-                if (!input.readBoolean()) return null;
-                // Once a worker accepts the request, surface errors instead of replaying it.
-                int size;
-                try {
-                    size = input.readInt();
-                } catch (EOFException failure) {
-                    throw new IOException("The warm Vernac workspace stopped during the request", failure);
-                }
-                if (size < 1 || size > MAX_REPLY) throw new IOException("Invalid warm Vernac workspace response");
-                byte[] payload = input.readNBytes(size);
-                if (payload.length != size) throw new IOException("Incomplete warm Vernac workspace response");
-                return JSON.readTree(payload);
-            } catch (java.net.ConnectException | EOFException failure) {
-                return null;
-            }
+    }
+
+    private static Socket connect(Path directory, Request operation) throws IOException {
+        var endpoint = endpoint(directory);
+        if (endpoint == null) return null;
+        var socket = new Socket();
+        boolean accepted = false;
+        try {
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), endpoint.port()), 500);
+            socket.setSoTimeout(REPLY_MILLIS);
+            var request = new DataOutputStream(socket.getOutputStream());
+            request.writeUTF(PROTOCOL);
+            request.writeUTF(endpoint.token());
+            request.writeUTF(operation.operation());
+            request.writeUTF(operation.scenario());
+            request.writeBoolean(operation.opaqueChange());
+            request.flush();
+            accepted = new DataInputStream(socket.getInputStream()).readBoolean();
+            return accepted ? socket : null;
+        } catch (java.net.ConnectException | EOFException failure) {
+            return null;
+        } finally {
+            if (!accepted) socket.close();
         }
+    }
+
+    private static JsonNode tryRequest(Path directory, Request operation) throws IOException {
+        try (var socket = connect(directory, operation)) {
+            if (socket == null) return null;
+            var input = new DataInputStream(socket.getInputStream());
+            int size;
+            try {
+                size = input.readInt();
+            } catch (EOFException failure) {
+                throw new IOException("The warm Vernac workspace stopped during the request", failure);
+            }
+            if (size < 1 || size > MAX_REPLY) throw new IOException("Invalid warm Vernac workspace response");
+            byte[] payload = input.readNBytes(size);
+            if (payload.length != size) throw new IOException("Incomplete warm Vernac workspace response");
+            return JSON.readTree(payload);
+        }
+    }
+
+    static void bridgeEditor(Path root, String profile, Path languageServer, java.io.InputStream input,
+                             java.io.OutputStream output) throws IOException {
+        Path jar = languageServer.toRealPath();
+        // Reject mixed compiler versions before starting the protocol stream.
+        verifyEditorJar(jar);
+        try (var socket = withWorker(root, profile,
+                directory -> connect(directory, new Request("editor", jar.toString(), false)))) {
+            socket.setSoTimeout(0);
+            Thread.ofVirtual().start(() -> {
+                try {
+                    input.transferTo(socket.getOutputStream());
+                    socket.shutdownOutput();
+                } catch (IOException disconnected) {
+                    close(socket);
+                }
+            });
+            socket.getInputStream().transferTo(output);
+        }
+    }
+
+    private static void verifyEditorJar(Path jar) throws IOException {
+        try (var bundled = new JarFile(jar.toFile());
+             var compiler = new JarFile(Path.of(VernacCompiler.class.getProtectionDomain()
+                     .getCodeSource().getLocation().toURI()).toFile())) {
+            if (bundled.getJarEntry("org/vernac/lsp/VernacLanguageServerLauncher.class") == null)
+                throw new IOException("Expected a Vernac language server distribution");
+            for (var entry : compiler.stream().filter(item -> item.getName().startsWith("org/vernac/")
+                    && item.getName().endsWith(".class")).toList()) {
+                var embedded = bundled.getJarEntry(entry.getName());
+                if (embedded == null) throw new IOException("Missing compiler class in the IntelliJ plugin: " + entry.getName());
+                try (var local = compiler.getInputStream(entry); var remote = bundled.getInputStream(embedded)) {
+                    if (!java.util.Arrays.equals(local.readAllBytes(), remote.readAllBytes()))
+                        throw new IOException("The IntelliJ plugin and Vernac CLI require matching compiler builds");
+                }
+            }
+        } catch (java.net.URISyntaxException failure) {
+            throw new IOException("Cannot locate the installed Vernac compiler", failure);
+        }
+    }
+
+    private static void runEditor(Socket socket, Path jar, AtomicInteger editors) {
+        try (socket; var loader = new URLClassLoader(new java.net.URL[]{jar.toUri().toURL()},
+                WarmWorkspace.class.getClassLoader())) {
+            socket.setSoTimeout(0);
+            Thread.currentThread().setContextClassLoader(loader);
+            var launcher = loader.loadClass("org.vernac.lsp.VernacLanguageServerLauncher");
+            launcher.getMethod("startSession", java.io.InputStream.class, java.io.OutputStream.class, Runnable.class)
+                    .invoke(null, socket.getInputStream(), socket.getOutputStream(), (Runnable) () -> close(socket));
+        } catch (IOException | ReflectiveOperationException | LinkageError failure) {
+            System.err.println("Vernac editor session: " + failure);
+        } finally {
+            editors.decrementAndGet();
+        }
+    }
+
+    private static void close(Socket socket) {
+        try { socket.close(); }
+        catch (IOException ignored) { }
     }
 
     public static void main(String[] args) throws IOException {
@@ -212,14 +294,18 @@ final class WarmWorkspace {
         Map<Path, ProjectOutput> previousOutputs = null;
         long revisionBase = 0;
         boolean changedOutputs = false;
+        var editors = new AtomicInteger();
         while (true) {
             Socket connection;
             try {
                 connection = server.accept();
             } catch (SocketTimeoutException idle) {
-                return;
+                if (editors.get() == 0) return;
+                continue;
             }
-            try (var socket = connection) {
+            boolean handedOff = false;
+            try {
+                var socket = connection;
                 socket.setSoTimeout(500);
                 var input = new DataInputStream(socket.getInputStream());
                 var output = new DataOutputStream(socket.getOutputStream());
@@ -229,6 +315,13 @@ final class WarmWorkspace {
                 output.writeBoolean(valid);
                 output.flush();
                 if (!valid) continue;
+                if (request.operation().equals("editor")) {
+                    var jar = Path.of(request.scenario());
+                    editors.incrementAndGet();
+                    Thread.ofVirtual().start(() -> runEditor(socket, jar, editors));
+                    handedOff = true;
+                    continue;
+                }
                 Object reply;
                 try {
                     if (workspace == null) {
@@ -276,6 +369,8 @@ final class WarmWorkspace {
                 output.flush();
             } catch (IOException gone) {
                 // The next client can reuse the workspace after a disconnected request.
+            } finally {
+                if (!handedOff) close(connection);
             }
         }
     }

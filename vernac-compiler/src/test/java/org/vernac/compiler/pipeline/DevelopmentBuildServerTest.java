@@ -68,4 +68,28 @@ class DevelopmentBuildServerTest {
             }
         };
     }
+
+    @Test
+    void standaloneDevelopmentRejectsChangedDependencyWithoutReplacingTheActiveRevision() throws Exception {
+        var source = Files.createDirectories(root.resolve("src/main/vernac/proof")).resolve("board.vernac");
+        Files.writeString(source, MODEL);
+        var jar = root.resolve("fixture.jar");
+        try (var archive = new java.util.jar.JarOutputStream(Files.newOutputStream(jar))) {
+            archive.putNextEntry(new java.util.jar.JarEntry("fixture.txt"));
+            archive.write(1);
+        }
+        Files.writeString(root.resolve(StandaloneProjectBuild.DESCRIPTOR), """
+                {"mainClass":"proof.Main","development":true,"jars":["fixture.jar"]}
+                """);
+        var loader = baselineLoader();
+        var revisions = new DevelopmentRevisions();
+        try (var server = DevelopmentBuildServer.open(root, revisions, loader)) {
+            Files.writeString(source, MODEL.replace("Original", "Updated"));
+            assertEquals("activated", JSON.readTree(DevelopmentBuildServer.build(root)).path("status").asText());
+            Files.write(jar, new byte[]{42}, java.nio.file.StandardOpenOption.APPEND);
+            var reply = JSON.readTree(DevelopmentBuildServer.build(root));
+            assertEquals("rebuild_required", reply.path("status").asText());
+            assertEquals(1, reply.path("activeRevision").asInt());
+        }
+    }
 }
