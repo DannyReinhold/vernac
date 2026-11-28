@@ -34,11 +34,15 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Opt-in local transport that keeps the development compiler warm alongside the application. */
 public final class DevelopmentBuildServer implements AutoCloseable {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final int PROTOCOL = 1;
+    private static final int PROTOCOL = 2;
     private static final int MAX_REPLY = 4 * 1024 * 1024;
     private static final String DIRECTORY = ".vernac-dev";
     private static final String ENDPOINT = "endpoint";
+    private static final class Json {
+        private static final JsonMapper MAPPER = JsonMapper.builder().build();
+    }
+
+    record Reply(int exitCode, byte[] json) { }
 
     private final DevelopmentWorkspace baseline;
     private final DevelopmentBundleCompiler compiler;
@@ -123,8 +127,18 @@ public final class DevelopmentBuildServer implements AutoCloseable {
                 if (input.readInt() != PROTOCOL || !MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),
                         input.readUTF().getBytes(StandardCharsets.UTF_8))) continue;
                 var reply = new DataOutputStream(socket.getOutputStream());
-                byte[] payload = JSON.writeValueAsBytes(build());
-                if (payload.length > MAX_REPLY) payload = JSON.writeValueAsBytes(failure("Development reply too large"));
+                var result = build();
+                byte[] payload = Json.MAPPER.writeValueAsBytes(result);
+                if (payload.length > MAX_REPLY) {
+                    result = failure("Development reply too large");
+                    payload = Json.MAPPER.writeValueAsBytes(result);
+                }
+                int exitCode = switch ((String) result.get("status")) {
+                    case "activated" -> 0;
+                    case "invalid", "rebuild_required" -> 1;
+                    default -> 2;
+                };
+                reply.writeByte(exitCode);
                 reply.writeInt(payload.length);
                 reply.write(payload);
                 reply.flush();
@@ -173,6 +187,10 @@ public final class DevelopmentBuildServer implements AutoCloseable {
     }
 
     static byte[] build(Path workspace) throws IOException {
+        return request(workspace).json();
+    }
+
+    static Reply request(Path workspace) throws IOException {
         var descriptor = workspace.resolve(DIRECTORY).resolve(ENDPOINT);
         if (!Files.isRegularFile(descriptor, NOFOLLOW_LINKS)) {
             throw new IOException("No development application is running for " + workspace);
@@ -195,11 +213,13 @@ public final class DevelopmentBuildServer implements AutoCloseable {
             output.writeUTF(lines.getLast());
             output.flush();
             var input = new DataInputStream(socket.getInputStream());
+            int status = input.readUnsignedByte();
+            if (status > 2) throw new IOException("Invalid development reply status");
             int length = input.readInt();
             if (length < 1 || length > MAX_REPLY) throw new IOException("Invalid development reply length");
             byte[] payload = input.readNBytes(length);
             if (payload.length != length) throw new IOException("Incomplete development reply");
-            return payload;
+            return new Reply(status, payload);
         } catch (IOException failure) {
             throw new IOException("Could not reach the development application for " + workspace, failure);
         }

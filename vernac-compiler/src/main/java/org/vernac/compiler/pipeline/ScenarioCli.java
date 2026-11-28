@@ -17,7 +17,9 @@ import java.util.Set;
 
 /** CLI for a saved workspace check, test run, application build or local daemon session. */
 public final class ScenarioCli {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final class Json {
+        private static final JsonMapper MAPPER = JsonMapper.builder().build();
+    }
 
     private ScenarioCli() { }
 
@@ -123,13 +125,10 @@ public final class ScenarioCli {
         }
         Path root = (workspace == null ? Path.of(".") : workspace).toRealPath();
         if (development) {
-            var reply = JSON.readTree(DevelopmentBuildServer.build(root));
-            write(output, reply);
-            return switch (reply.path("status").asText()) {
-                case "activated" -> 0;
-                case "invalid", "rebuild_required" -> 1;
-                default -> 2;
-            };
+            var reply = DevelopmentBuildServer.request(root);
+            output.writeBytes(reply.json());
+            output.println();
+            return reply.exitCode();
         }
         if (Files.isRegularFile(root.resolve(StandaloneProjectBuild.DESCRIPTOR))) {
             if (Files.isRegularFile(root.resolve("pom.xml")))
@@ -162,6 +161,6 @@ public final class ScenarioCli {
     }
 
     private static void write(PrintStream output, Object result) {
-        output.println(JSON.writeValueAsString(result));
+        output.println(Json.MAPPER.writeValueAsString(result));
     }
 }
