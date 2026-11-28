@@ -82,6 +82,18 @@ class InboundMvcExecutionTest {
                     execute confirmItem { itemId <- path.id; }
                     redirect item { id <- path.id; };
                 }
+                filter { POST "/{id}/filter"; path UUID id; query String filter; query String? sort;
+                    execute confirmItem { itemId <- path.id; }
+                    redirect mvc.Details.item { id <- path.id; filter <- query.filter; sort <- query.sort; } htmx message "Saved filter.";
+                }
+            }
+            adapter Details inbound mvc uses ReadItem {
+                base "/detail";
+                error view "problem";
+                item { GET "/{id}"; path UUID id; query String filter named "q"; query String? sort;
+                    execute readItem { itemId <- path.id; }
+                    render "detail" model item;
+                }
             }
             adapter Landing inbound mvc {
                 base "/info";
@@ -259,8 +271,10 @@ class InboundMvcExecutionTest {
                 loader.loadClass("mvc.usecase.CreateItem").getConstructors()[0].newInstance(events),
                 loader.loadClass("mvc.usecase.ReadItem").getConstructors()[0].newInstance(events),
                 loader.loadClass("mvc.usecase.ConfirmItem").getConstructors()[0].newInstance(events));
+        var details = loader.loadClass("mvc.adapter.inbound.http.Details").getConstructors()[0].newInstance(
+                loader.loadClass("mvc.usecase.ReadItem").getConstructors()[0].newInstance(events));
         MockMvc web =
-                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items)
+                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details)
                         .setControllerAdvice(advice, privateApiAdvice)
                         .addFilters(new ExceptionTranslationFilter(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                         .setViewResolvers(
@@ -330,6 +344,26 @@ class InboundMvcExecutionTest {
                 org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "a/b?x#y")));
         assertThrows(IllegalArgumentException.class,
                 () -> org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "..")));
+    }
+
+    @Test
+    void redirectsAcrossAdaptersWithEncodedQueryAndHtmxFallback() throws Exception {
+        try (var fixture = fixture()) {
+            var web = fixture.web();
+            String id = "00000000-0000-4000-8000-000000000001";
+            String destination = "/detail/" + id + "?q=a%20b%26c%3D%23";
+            web.perform(post("/items/{id}/filter", id).queryParam("filter", "a b&c=#"))
+                    .andExpect(status().isSeeOther()).andExpect(redirectedUrl(destination))
+                    .andExpect(header().string("Vary", "HX-Request"));
+            web.perform(post("/items/{id}/filter", id).queryParam("filter", "a b&c=#").queryParam("sort", "z/z"))
+                    .andExpect(status().isSeeOther()).andExpect(redirectedUrl(destination + "&sort=z%2Fz"));
+            web.perform(post("/app/items/{id}/filter", id).contextPath("/app")
+                            .queryParam("filter", "a b&c=#").header("HX-Request", "true"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("HX-Redirect", "/app" + destination))
+                    .andExpect(header().doesNotExist("Location"))
+                    .andExpect(flash().attribute("notice", "Saved filter."));
+        }
     }
 
     @Test

@@ -73,8 +73,8 @@ final class MvcContracts {
                             reply -> {
                                 if (reply.redirect().isPresent()) {
                                     var redirect = reply.redirect().get();
-                                    String target = redirect.endpoint().isPresent()
-                                            ? redirect.path().replaceAll("\\{[^{}]+}", "value") : redirect.path();
+                                    if (redirect.endpoint().isPresent()) return;
+                                    String target = redirect.path();
                                     try {
                                         var uri = java.net.URI.create(target);
                                         if (!target.startsWith("/")

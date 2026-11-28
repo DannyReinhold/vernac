@@ -1562,8 +1562,9 @@ Result or completed page. Void results omit `model`; optional results require
 is required for a view.
 
 In Vernac 0.7.0, use `redirect detail { id <- result; };` for a typed redirect
-to a named GET route of the same adapter. Bind `result.id` for a compound result or
-`path.id` to return to the current item.
+to a named GET route. Qualify a destination in another adapter as `BoardPages.detail`.
+Bind `result.id` for a compound result or `path.id` to return to the current item.
+Supply query bindings the same way and add `htmx` to opt in to an `HX-Redirect` response.
 
 For successful mutations prefer `redirect "/local/path" message "Saved.";`: POST
 uses 303, GET uses 302. Redirects are static and application-local, with no automatic

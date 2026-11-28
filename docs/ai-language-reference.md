@@ -13,6 +13,7 @@ narrow the next lookup.
 | Change a state transition | [Add reopening and test identity and state](ai/change-aggregate.md) |
 | Filter a repository result | [Add a typed query and call the generated interface](ai/add-query.md) |
 | Add an application operation | [Load an aggregate, invoke its behavior and save](ai/add-usecase.md) |
+| Test an existing workflow and assert a business error on 0.7.0 | [Bind a fixture bean and invoke the usecase](ai/test-usecase-fixtures.md) |
 | Check the action on a particular row | [Test a view action through the rendered form](ai/test-view-action.md) |
 | Generate or review a migration | [Build and migration commands](ai-tools-reference.md#generate-the-initial-or-next-migration-candidate) |
 

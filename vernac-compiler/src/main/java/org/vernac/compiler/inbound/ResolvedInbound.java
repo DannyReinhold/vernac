@@ -13,9 +13,11 @@ public record ResolvedInbound(List<ResolvedSchema> schemas, List<ResolvedMapping
     public record Dependency(FieldNode field, TypeSymbol symbol, UseCaseNode usecase) { }
     public record Endpoint(InboundHttpAdapterNode.Endpoint source, Dependency dependency,
             List<Argument> arguments, ResolvedMapping.Type result, ResolvedMapping response,
-            List<RedirectArgument> redirectArguments) {
-        public Endpoint { redirectArguments = List.copyOf(redirectArguments); }
+            Redirect redirect) { }
+    public record Redirect(String path, boolean htmx, List<RedirectArgument> arguments) {
+        public Redirect { arguments = List.copyOf(arguments); }
     }
-    public record RedirectArgument(String name, ResolvedMapping.Path source, ResolvedMapping.Conversion conversion) { }
+    public record RedirectArgument(String name, boolean query, ResolvedMapping.Path source,
+                                   ResolvedMapping.Conversion conversion) { }
     public record Argument(FieldNode target, ResolvedMapping.Path source, ResolvedMapping.Conversion conversion) { }
 }

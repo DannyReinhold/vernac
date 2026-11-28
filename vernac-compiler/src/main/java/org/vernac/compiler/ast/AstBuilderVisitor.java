@@ -360,8 +360,9 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         }
         var redirect = endpoint.redirectEndpoint == null
                 ? Optional.ofNullable(endpoint.redirect).map(t -> new InboundHttpAdapterNode.Redirect(
-                        errorString(t.getText(), location), Optional.empty(), List.of()))
-                : Optional.of(resolveMvcRedirect(adapter, endpoint, location));
+                        errorString(t.getText(), location), Optional.empty(), List.of(), endpoint.htmx != null))
+                : Optional.of(new InboundHttpAdapterNode.Redirect("", Optional.of(endpoint.redirectEndpoint.getText()),
+                        endpoint.redirectArguments.stream().map(this::inboundAssignment).toList(), endpoint.htmx != null));
         return Optional.of(new InboundHttpAdapterNode.View(template,
                 Optional.ofNullable(endpoint.modelName).map(ParserRuleContext::getText), redirect,
                 Optional.ofNullable(endpoint.notice).map(t -> errorString(t.getText(), location)),
@@ -375,24 +376,6 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         return new MappingAssignmentNode(toLocation(assignment), assignment.target.getText(),
                 List.of(assignment.path.getText().split("\\.")),
                 Optional.ofNullable(assignment.mapper).map(ParserRuleContext::getText));
-    }
-
-    private InboundHttpAdapterNode.Redirect resolveMvcRedirect(VernacParser.InboundHttpAdapterDefinitionContext adapter,
-            VernacParser.InboundEndpointContext origin, SourceLocation location) {
-        String name = origin.redirectEndpoint.getText();
-        var target = adapter.inboundEndpoint().stream().filter(endpoint -> endpoint.name.getText().equals(name))
-                .findFirst().orElse(null);
-        if (target == null || !target.verb.getText().equals("GET")
-                || target.inboundBinding().stream().anyMatch(binding -> !binding.kind.getText().equals("path")
-                        && binding.defaultValue == null && !toTypeNode(binding.valueType).isOptional())) {
-            throw new org.vernac.compiler.analyzer.SemanticValidationException(List.of(
-                    org.vernac.compiler.analyzer.CompilerDiagnostic.error(location,
-                            "A named redirect requires a GET endpoint without required non-path inputs: " + name)));
-        }
-        String path = org.vernac.compiler.inbound.InboundResolver.join(
-                adapter.base == null ? "/" : unquote(adapter.base.getText()), unquote(target.route.getText()));
-        return new InboundHttpAdapterNode.Redirect(path, Optional.of(name),
-                origin.redirectArguments.stream().map(this::inboundAssignment).toList());
     }
 
     private Optional<String> inboundImplementation(VernacParser.InboundErrorPolicyContext policy) {
