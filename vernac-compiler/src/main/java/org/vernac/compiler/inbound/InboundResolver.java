@@ -198,12 +198,61 @@ public final class InboundResolver {
             if(optional && endpoint.absentStatus().isEmpty() && !adapter.mvc())error(endpoint.location(),"Optional usecase results require on absent respond <status>.");
             if(endpoint.absentStatus().isPresent() && (!optional || !(adapter.mvc() ? Set.of(404,410) : Set.of(204,404,410)).contains(endpoint.absentStatus().get())))
                 error(endpoint.location(),adapter.mvc() ? "Absent MVC views require an optional usecase result and status 404 or 410." : "Absent response requires an optional usecase result and status 204, 404 or 410.");
-            endpoints.add(new ResolvedInbound.Endpoint(endpoint,dependency,arguments,result,response));
+            var redirects = redirectArguments(adapter, endpoint, resolver, rootFields, result);
+            endpoints.add(new ResolvedInbound.Endpoint(endpoint, dependency, arguments, result, response, redirects));
         }
         if (adapter.mvc()) mvc.reloads(adapter, endpoints);
         if(adapter.endpoints().isEmpty())error(adapter.location(),"An HTTP inbound adapter requires an endpoint.");
         return new ResolvedInbound(schemas,mappings,List.copyOf(dependencies.values()),List.copyOf(endpoints));
     }
+    private List<ResolvedInbound.RedirectArgument> redirectArguments(InboundHttpAdapterNode adapter,
+            InboundHttpAdapterNode.Endpoint endpoint, MappingResolver resolver, List<Field> requestFields, Type result) {
+        var redirect = endpoint.view().flatMap(InboundHttpAdapterNode.View::redirect)
+                .filter(plan -> plan.endpoint().isPresent()).orElse(null);
+        if (redirect == null) return List.of();
+        var target = adapter.endpoints().stream().filter(candidate -> redirect.endpoint().orElseThrow()
+                .equals(candidate.name())).findFirst().orElseThrow();
+        var pathBindings = new LinkedHashMap<String, InboundHttpAdapterNode.Binding>();
+        for (var binding : target.bindings())
+            if (binding.kind().equals("path")) pathBindings.put(binding.externalName(), binding);
+        var redirectRoot = new Type("redirect:" + endpoint.name(), ClassName.get(Object.class),
+                Kind.RESULT, null, null, null, false);
+        var inputs = new ArrayList<>(requestFields.stream().filter(field -> field.name().equals("path")).toList());
+        if (result != null) inputs.add(new Field("result", result, false, false));
+        resolver.register(redirectRoot, inputs);
+        var resolved = new ArrayList<ResolvedInbound.RedirectArgument>();
+        var bound = new HashSet<String>();
+        for (var argument : redirect.arguments()) {
+            var binding = pathBindings.get(argument.target());
+            if (binding == null || !bound.add(argument.target())) {
+                error(argument.location(), "Unknown or duplicate redirect path parameter: " + argument.target());
+                continue;
+            }
+            var parts = new ArrayList<String>();
+            parts.add("source");
+            parts.addAll(argument.path());
+            var source = resolver.path(redirectRoot, new MappingAssignmentNode(argument.location(),
+                    argument.target(), parts, argument.mapping()));
+            if (source == null) continue;
+            if (source.optional() || source.patch()) {
+                error(argument.location(), "A redirect path parameter needs a non-optional value.");
+                continue;
+            }
+            if (BuiltinTypes.find(binding.type().name()).isEmpty()
+                    || binding.type().isOptional() || !binding.type().typeArguments().isEmpty()) continue;
+            var wireType = resolver.resolveType(binding.type());
+            if (wireType == null) continue;
+            var conversion = argument.mapping().isPresent()
+                    ? resolver.named(source.result(), wireType, argument.mapping().orElseThrow(), argument.location())
+                    : resolver.automatic(source.result(), wireType, new HashSet<>());
+            if (conversion == null) error(argument.location(), "No exact conversion for redirect path parameter: " + argument.target());
+            else resolved.add(new ResolvedInbound.RedirectArgument(argument.target(), source, conversion));
+        }
+        for (var name : pathBindings.keySet())
+            if (!bound.contains(name)) error(endpoint.location(), "Missing redirect path parameter: " + name);
+        return resolved;
+    }
+
     public static String join(String base,String route) {
         String result=base.replaceAll("/+$","")+(route.equals("/")?"":route);
         return result.isEmpty()?"/":result;

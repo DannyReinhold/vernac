@@ -61,6 +61,28 @@ class InboundMvcExecutionTest {
                 execute {Probe.submit(text.string());}
             }
             usecase Maybe() returns Text? behavior {execute {return java.util.Optional.empty();}}
+            usecase CreateItem() returns ItemId behavior {
+                execute { return ItemId.of("00000000-0000-4000-8000-000000000001"); }
+            }
+            usecase ReadItem(ItemId) returns Text behavior {
+                execute { return Text.of(itemId.asString()); }
+            }
+            usecase ConfirmItem(ItemId) behavior { execute {} }
+            adapter Items inbound mvc uses CreateItem, ReadItem, ConfirmItem {
+                base "/items";
+                error view "problem";
+                item { GET "/{id}"; path UUID id;
+                    execute readItem { itemId <- path.id; }
+                    render "detail" model item;
+                }
+                create { POST "/"; execute createItem {}
+                    redirect item { id <- result; } message "Created.";
+                }
+                confirm { POST "/{id}/confirm"; path UUID id;
+                    execute confirmItem { itemId <- path.id; }
+                    redirect item { id <- path.id; };
+                }
+            }
             adapter Landing inbound mvc {
                 base "/info";
                 access public;
@@ -233,8 +255,12 @@ class InboundMvcExecutionTest {
                 .getConstructors()[0].newInstance(privateAction);
         Object privateApiAdvice = loader.loadClass("mvc.adapter.inbound.http.PrivateApiErrors")
                 .getConstructor().newInstance();
+        var items = loader.loadClass("mvc.adapter.inbound.http.Items").getConstructors()[0].newInstance(
+                loader.loadClass("mvc.usecase.CreateItem").getConstructors()[0].newInstance(events),
+                loader.loadClass("mvc.usecase.ReadItem").getConstructors()[0].newInstance(events),
+                loader.loadClass("mvc.usecase.ConfirmItem").getConstructors()[0].newInstance(events));
         MockMvc web =
-                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi)
+                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items)
                         .setControllerAdvice(advice, privateApiAdvice)
                         .addFilters(new ExceptionTranslationFilter(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                         .setViewResolvers(
@@ -286,6 +312,24 @@ class InboundMvcExecutionTest {
     private static InboundHttpErrors.Body error(MvcResult result) {
         return (InboundHttpErrors.Body)
                 Objects.requireNonNull(result.getModelAndView()).getModel().get("error");
+    }
+
+    @Test
+    void postRedirectsToTheCreatedItemOrBackToTheCurrentItem() throws Exception {
+        try (var fixture = fixture()) {
+            var web = fixture.web();
+            String id = "00000000-0000-4000-8000-000000000001";
+            web.perform(post("/items")).andExpect(status().isSeeOther())
+                    .andExpect(redirectedUrl("/items/" + id)).andExpect(flash().attribute("notice", "Created."));
+            web.perform(post("/items/{id}/confirm", id)).andExpect(status().isSeeOther())
+                    .andExpect(redirectedUrl("/items/" + id));
+            web.perform(get("/items/{id}", id)).andExpect(status().isOk()).andExpect(view().name("detail"));
+        }
+
+        assertEquals("/items/a%2Fb%3Fx%23y",
+                org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "a/b?x#y")));
+        assertThrows(IllegalArgumentException.class,
+                () -> org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "..")));
     }
 
     @Test

@@ -51,6 +51,7 @@ testAssertion
     : 'expect' '(' predicate=keywordExpression ')' ';'
     | 'expect' 'status' responseStatus=INT_LITERAL ';'
     | 'expect' 'body' 'contains' responseText=STRING_LITERAL ';'
+    | 'expect' 'header' responseHeader=STRING_LITERAL 'equals' headerValue=testExpression ';'
     | 'expect' 'action' actionEndpoint=qualifiedName '(' (testBinding (',' testBinding)*)? ')' 'is' actionPresence=('present' | 'absent') ';'
     | 'expect' 'emitted' eventType=qualifiedName ('with' eventField=variableName 'equals' eventValue=testExpression)? 'count' eventCount=INT_LITERAL ';'
     | 'expect' 'calls' 'to' portMethod=qualifiedName 'count' portCount=INT_LITERAL ';'
@@ -63,7 +64,8 @@ testArguments
 
 testExpression
     : factory=qualifiedName '(' testArguments? ')'
-    | literal=(STRING_LITERAL | INT_LITERAL | DECIMAL_LITERAL | BOOLEAN_LITERAL | 'true' | 'false')
+    | sign='-'? literal=(INT_LITERAL | LONG_LITERAL | DECIMAL_LITERAL)
+    | literal=(STRING_LITERAL | BOOLEAN_LITERAL | 'true' | 'false')
     | reference=qualifiedName
     ;
 
@@ -244,11 +246,11 @@ webFormElement
 inboundEndpoint
     : name=methodName '{' verb=('GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') route=STRING_LITERAL ';'
       inboundBinding* ('body' bodyType=type ';')?
-      ('execute' dependency=variableName '{' mappingAssignment* '}')?
+      ('execute' dependency=variableName '{' executeArguments+=mappingAssignment* '}')?
       ('respond' status=INT_LITERAL (responseType=type 'using' responseMapping=methodName)? ';'
        | 'export' attachment=STRING_LITERAL 'from' contentField=variableName ';'
        | 'render' (view=STRING_LITERAL | generatedView=typeName) ('model' modelName=variableName ('as' viewModelType=type 'using' viewModelMapping=methodName)?)? ('status' renderStatus=INT_LITERAL)? ';'
-       | 'redirect' (redirect=STRING_LITERAL | redirectEndpoint=methodName) ('message' notice=STRING_LITERAL)? ';')
+       | 'redirect' (redirect=STRING_LITERAL | redirectEndpoint=methodName ('{' redirectArguments+=mappingAssignment+ '}')?) ('message' notice=STRING_LITERAL)? ';')
       ('on' 'absent' ('respond' absentStatus=INT_LITERAL
        | 'render' absentView=STRING_LITERAL 'status' absentStatus=INT_LITERAL) ';')? inboundErrorPolicy? '}'
     ;
@@ -631,6 +633,7 @@ fragment IdentifierPart
         || (org.vernac.language.VernacNames.isForbidden(_input.LA(1)) && !Character.isWhitespace(_input.LA(1)))}? .
     ;
 STRING_LITERAL  : '"' (~["\\\r\n] | '\\' .)* '"' ;
+LONG_LITERAL    : [0-9]+ [lL] ;
 INT_LITERAL     : [0-9]+ ;
 DECIMAL_LITERAL : [0-9]+ '.' [0-9]+ ;
 BOOLEAN_LITERAL : 'true' | 'false' ;

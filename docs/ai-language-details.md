@@ -1561,6 +1561,10 @@ Result or completed page. Void results omit `model`; optional results require
 `on absent render "missing" status 404;` (404/410 only). No JSON response mapping
 is required for a view.
 
+In Vernac 0.7.0, use `redirect detail { id <- result; };` for a typed redirect
+to a named GET route of the same adapter. Bind `result.id` for a compound result or
+`path.id` to return to the current item.
+
 For successful mutations prefer `redirect "/local/path" message "Saved.";`: POST
 uses 303, GET uses 302. Redirects are static and application-local, with no automatic
 model propagation. GET page loaders must be designed for reading. No controller
@@ -1588,7 +1592,7 @@ Defaults are 400 for malformed/missing transport values, 422 for domain validati
 404 for missing aggregates, 409 for optimistic conflict and 500 for unknown failures.
 Technical integration statuses such as remote TIMEOUT → 503 are explicit rules.
 
-Multipart/file uploads, repeated collection fields, dynamic redirects and template
+Multipart/file uploads, repeated collection fields and template
 fragments are not supported in this version. There are no automatic handwritten
 controllers: generate them from MVC declarations. See the authoritative
 [MVC contract](contracts/inbound-mvc.md) and [tutorial](tutorials/inbound-mvc.md).

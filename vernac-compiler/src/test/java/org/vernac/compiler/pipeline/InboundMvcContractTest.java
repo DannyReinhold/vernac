@@ -107,6 +107,27 @@ class InboundMvcContractTest {
     }
 
     @Test
+    void rejectsIncompleteOrUnsafeNamedRedirectBindings() {
+        String endpoints = """
+                item { GET "/items/{id}"; path UUID id; execute read {} render "item" model item; }
+                create { POST "/items"; form String title; execute write { text <- form.title; }
+                    redirect item { id <- result; }; }
+                """;
+        assertDoesNotThrow(() -> compiler.compileSource(adapter(endpoints)));
+        for (String altered : List.of(
+                endpoints.replace("item { id <- result; }", "item"),
+                endpoints.replace("id <- result;", "unknown <- result;"),
+                endpoints.replace("id <- result;", "id <- result; id <- result;"),
+                endpoints.replace("id <- result;", "id <- form.title;"),
+                endpoints.replace("id <- result;", "id <- path.missing;"),
+                endpoints.replace("path UUID id;", "path String id;"),
+                endpoints.replace("GET", "POST"),
+                endpoints.replace("path UUID id;", "path UUID id; query int page;"))) {
+            assertThrows(SemanticValidationException.class, () -> compiler.compileSource(adapter(altered)), altered);
+        }
+    }
+
+    @Test
     void rejectsIncorrectViewsRepliesDefaultsAndReloadContractsWithVernacDiagnostics() {
         for (var text :
                 List.of(

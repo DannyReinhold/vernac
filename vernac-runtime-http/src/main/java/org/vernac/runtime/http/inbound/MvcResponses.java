@@ -9,7 +9,9 @@ import org.springframework.http.*;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.support.RequestContextUtils;
 import org.springframework.web.servlet.view.RedirectView;
+import org.springframework.web.util.UriComponentsBuilder;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.logging.*;
@@ -99,6 +101,16 @@ public final class MvcResponses {
         response.setStatus(HttpStatusCode.valueOf(reply.status()));
         response.addObject("error", new InboundHttpErrors.Body(reply.code(), reply.message()));
         return response; // No loader, echoed inputs or previously supplied model data.
+    }
+
+    /** Expands a compiler-verified local route using URI-encoded path values. */
+    public static String redirectPath(String template, Map<String, ?> variables) {
+        for (var value : variables.values()) {
+            String segment = value.toString();
+            if (segment.isEmpty() || segment.equals(".") || segment.equals(".."))
+                throw new IllegalArgumentException("Redirect path segments must be nonempty and cannot be dot segments");
+        }
+        return UriComponentsBuilder.fromPath(template).encode().buildAndExpand(variables).toUriString();
     }
 
     public static ModelAndView redirect(

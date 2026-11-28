@@ -300,7 +300,7 @@ public final class InboundMvcGenerator {
                         .resultType()
                         .map(TypeNode::isOptional)
                         .orElse(false);
-        if (endpoint.result() == null || view.redirect().isPresent() && !optional)
+        if (endpoint.result() == null || view.redirect().isPresent() && endpoint.redirectArguments().isEmpty() && !optional)
             method.addStatement("$L", call);
         else {
             method.addStatement("var __result = $L", call);
@@ -320,14 +320,12 @@ public final class InboundMvcGenerator {
         if (view.attachment().isPresent())
             method.addStatement("return $T.attachment($S, $L.$N())", RESPONSES, view.attachment().get(),
                     optional ? "__result.orElseThrow()" : "__result", view.contentField().orElseThrow());
-        else if (view.redirect().isPresent())
-            method.addStatement(
-                    "return $T.redirect($S, $L, $L, request)",
-                    RESPONSES,
-                    view.redirect().get(),
+        else if (view.redirect().isPresent()) {
+            var path = redirectPath(endpoint, variables, renderer, mappings, model);
+            method.addStatement("return $T.redirect($L, $L, $L, request)", RESPONSES, path,
                     source.verb().equals("POST"),
                     view.notice().map(s -> CodeBlock.of("$S", s)).orElse(CodeBlock.of("null")));
-        else
+        } else
             method.addStatement(
                     "return $T.view($S, $L, $L, $L, inputs)",
                     RESPONSES,
@@ -336,6 +334,29 @@ public final class InboundMvcGenerator {
                     view.modelName().map(s -> CodeBlock.of("$S", s)).orElse(CodeBlock.of("null")),
                     model);
         return method.build();
+    }
+
+    private CodeBlock redirectPath(ResolvedInbound.Endpoint endpoint, Map<String, String> variables,
+                                   MappingGenerator renderer, ClassName mappings, CodeBlock result) {
+        var target = endpoint.source().view().orElseThrow().redirect().orElseThrow().path();
+        if (endpoint.redirectArguments().isEmpty()) return CodeBlock.of("$S", target);
+        var entries = new ArrayList<CodeBlock>();
+        for (var argument : endpoint.redirectArguments()) {
+            var fields = argument.source().fields();
+            CodeBlock value;
+            if (fields.getFirst().name().equals("result")) {
+                var path = CodeBlock.builder().add("$L", result);
+                fields.stream().skip(1).forEach(field -> path.add(".$N()", field.name()));
+                value = path.build();
+            } else {
+                value = InboundHttpGenerator.input(argument.source(), variables);
+            }
+            CodeBlock converted = renderer.convert(argument.conversion(), value, mappings, endpoint.source().name(),
+                    CodeBlock.of("$S", argument.name()), 0);
+            entries.add(CodeBlock.of("$T.entry($S, $L)", Map.class, argument.name(), converted));
+        }
+        return CodeBlock.of("$T.redirectPath($S, $T.ofEntries($L))",
+                RESPONSES, target, Map.class, CodeBlock.join(entries, ", "));
     }
 
     private MethodSpec failure(InboundHttpAdapterNode adapter, ResolvedProject project, String pkg) {
