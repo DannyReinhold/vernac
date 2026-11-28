@@ -121,8 +121,10 @@ public final class ModuleArtifacts {
             ModuleContracts.checkDependencies(modules);
             return modules;
         } catch (tools.jackson.core.JacksonException | IllegalArgumentException invalidIndex) {
-            throw new IOException("Invalid Vernac editor module index: " + file
-                    + ". Rebuild the project to regenerate it.", invalidIndex);
+            String reason = invalidIndex instanceof tools.jackson.core.JacksonException json
+                    ? json.getOriginalMessage() : invalidIndex.getMessage();
+            throw new IOException("Invalid Vernac editor module index: " + file + ". " + reason
+                    + " Rebuild the project to regenerate it.", invalidIndex);
         }
     }
     /** A navigation view, not a producer file and never compiler input. */
