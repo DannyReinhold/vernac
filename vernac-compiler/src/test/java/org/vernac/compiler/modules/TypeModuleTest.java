@@ -17,7 +17,7 @@ class TypeModuleTest {
         var generated=compiler.generate(project,SchemaModel.empty(),Map.of());
         return ModuleContracts.publish(ModuleDefinition.parse(root.resolve("producer/vernac-module.vmodule"),"module lib.values {"+exports+"}"),project,generated.generatedFiles(),"org.example","values",version,List.of());
     }
-    @Test void editorIndexAcceptsLegacyFieldsInsideExternalContracts() throws Exception {
+    @Test void editorIndexAcceptsLegacyMetadataInsideExternalContracts() throws Exception {
         var provider = publish("namespace lib.values; value Name(String);", "export lib.values.Name;", "1");
         var requirement = new ModuleDescriptor.Requirement(provider.module(), provider.groupId(),
                 provider.artifactId(), provider.version(), provider.exports());
@@ -25,8 +25,10 @@ class TypeModuleTest {
                 "consumer", "1", List.of(), List.of(requirement));
 
         var index = ModuleDescriptor.JSON.valueToTree(List.of(consumer, provider));
-        var legacyField = (tools.jackson.databind.node.ObjectNode) index.get(0).get("externalContracts")
-                .get(0).get("definitions").get(0).get("fields").get(0);
+        var definition = (tools.jackson.databind.node.ObjectNode) index.get(0).get("externalContracts")
+                .get(0).get("definitions").get(0);
+        assertEquals(0, definition.remove("entityOwnershipVersion").asInt());
+        var legacyField = (tools.jackson.databind.node.ObjectNode) definition.get("fields").get(0);
         assertFalse(legacyField.remove("unique").asBoolean());
 
         var source = root.resolve("src/main/vernac");
@@ -35,8 +37,25 @@ class TypeModuleTest {
         assertEquals(List.of(consumer, provider), ModuleArtifacts.editorModules(source));
 
         legacyField.putNull("unique");
+        definition.putNull("entityOwnershipVersion");
         ModuleDescriptor.write(target, index);
         assertEquals(List.of(consumer, provider), ModuleArtifacts.editorModules(source));
+    }
+
+    @Test void malformedEditorIndexReturnsAnActionableReadFailure() throws Exception {
+        var target = root.resolve("target/vernac-module-index.json");
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, "[{");
+        var failure = assertThrows(java.io.IOException.class,
+                () -> ModuleArtifacts.editorModules(root.resolve("src/main/vernac")));
+        assertTrue(failure.getMessage().contains(target.toString()));
+        assertTrue(failure.getMessage().contains("Rebuild"));
+        assertInstanceOf(tools.jackson.core.JacksonException.class, failure.getCause());
+        for (String emptyIndex : List.of("null", "[null]")) {
+            Files.writeString(target, emptyIndex);
+            assertThrows(java.io.IOException.class,
+                    () -> ModuleArtifacts.editorModules(root.resolve("src/main/vernac")));
+        }
     }
 
     @Test void fieldMetadataKeepsExplicitUniquenessAndRequiredMutability() {

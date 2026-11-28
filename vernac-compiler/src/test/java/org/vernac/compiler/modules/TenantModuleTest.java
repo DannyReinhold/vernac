@@ -93,6 +93,8 @@ class TenantModuleTest {
                 json.replace(ModuleDescriptor.CONTRACT, "module-contracts-9"), ModuleDescriptor.class));
         assertThrows(Exception.class, () -> ModuleDescriptor.JSON.readValue(
                 json.replace("\"aggregateScope\":\"TENANT\"", "\"aggregateScope\":null"), ModuleDescriptor.class));
+        assertThrows(tools.jackson.core.JacksonException.class, () -> ModuleDescriptor.JSON.readValue(
+                json.replace("\"entityOwnershipVersion\":1,", ""), ModuleDescriptor.class));
         var unsupported = ModuleDescriptor.JSON.readValue(
                 json.replace("\"entityOwnershipVersion\":1", "\"entityOwnershipVersion\":0"), ModuleDescriptor.class);
         var error = assertThrows(IllegalArgumentException.class,

@@ -113,8 +113,17 @@ public final class ModuleArtifacts {
     public static List<ModuleDescriptor> editorModules(Path sourceRoot) throws IOException {
         Path file=projectDirectory(sourceRoot).resolve("target/vernac-module-index.json");
         if(!Files.isRegularFile(file))return List.of();
-        var modules=JSON.readValue(Files.readString(file),new tools.jackson.core.type.TypeReference<List<ModuleDescriptor>>(){});
-        ModuleContracts.checkDependencies(modules);return modules;
+        try {
+            var modules = JSON.readValue(Files.readString(file),
+                    new tools.jackson.core.type.TypeReference<List<ModuleDescriptor>>() {});
+            if (modules == null || modules.stream().anyMatch(Objects::isNull))
+                throw new IllegalArgumentException("Expected a list of Vernac module descriptors");
+            ModuleContracts.checkDependencies(modules);
+            return modules;
+        } catch (tools.jackson.core.JacksonException | IllegalArgumentException invalidIndex) {
+            throw new IOException("Invalid Vernac editor module index: " + file
+                    + ". Rebuild the project to regenerate it.", invalidIndex);
+        }
     }
     /** A navigation view, not a producer file and never compiler input. */
     public static String manifestView(ModuleDescriptor module) {
