@@ -100,7 +100,9 @@ assertions parse the rendered HTML with test-scoped Jsoup and match the form met
 and expanded path, including the row ID.
 In 0.7.0, assert a redirect with `expect status 303;` and
 `expect header "Location" equals "/items/00000000-0000-4000-8000-000000000001";`
-after the POST. The expected header value may also be a bound String.
+after the POST. The expected header value may also be a bound String. With a known
+ID fixture, assert the typed route directly using
+`expect redirect to TaskWeb.detail(id = id);`. Keep the separate status assertion.
 
 
 `expect emitted DocumentDeleted with documentId equals id count 1;` counts

@@ -22,7 +22,7 @@ provider contracts and Spring transaction boundaries when adding the interpreted
 The Axiomant migration surfaced three gaps in Vernac 0.6.0. The 0.7.0 contracts cover
 [named MVC redirects with path bindings](../contracts/inbound-mvc.md#successful-responses),
 [identifier factories and signed long scenario values](../tutorials/domain-scenarios.md#ids-and-long-values-in-070),
-and MVC response headers. Regression tests exercise generated POST routes returning 303 with
+and MVC response headers and named redirect assertions. Regression tests exercise generated POST routes returning 303 with
 the created or existing ID, and a domain-only transition with an identifier reference and a
 value above the `int` range.
 

@@ -32,13 +32,19 @@ class VernacScenarioCompilerTest {
             """;
 
     @Test
-    void generatesHeaderAssertionsAfterMvcRequests() throws IOException {
+    void generatesHeaderAndTypedRedirectAssertionsAfterMvcRequests() throws IOException {
         var mainRoot = project.resolve("src/main/vernac");
         var source = Files.createDirectories(mainRoot.resolve("example")).resolve("page.vernac");
         Files.writeString(source, """
                 namespace example;
-                adapter Pages inbound mvc {
+                id ItemId;
+                usecase Show(ItemId) behavior { execute {} }
+                adapter Pages inbound mvc uses Show {
+                    error view "problem";
                     home { GET "/"; render "home"; }
+                    detail { GET "/{id}"; path UUID id; execute show { itemId <- path.id; } render "detail"; }
+                    submit { POST "/{id}"; path UUID id; execute show { itemId <- path.id; }
+                        redirect detail { id <- path.id; }; }
                 }
                 """);
         var main = new VernacCompiler().analyzeProject(mainRoot);
@@ -50,6 +56,8 @@ class VernacScenarioCompilerTest {
                         when request Pages.home();
                         expect status 302;
                         expect header "Location" equals "/other";
+                        given id = ItemId();
+                        expect redirect to Pages.detail(id = id);
                     }
                 }
                 """);
@@ -57,6 +65,12 @@ class VernacScenarioCompilerTest {
         assertEquals(1, compiler.generate(project.resolve("src/test/vernac"), java.util.List.of(scenario), main, output));
         String generated = Files.readString(output.resolve("org/vernac/generated/VernacScenariosTest.java"));
         assertTrue(generated.contains("getHeader(\"Location\")"), generated);
+        assertTrue(generated.contains("fixture$id.asString()"), generated);
+        String draft = "namespace example; suite Page profile mvc using example.Fixtures { scenario reads { "
+                + "expect redirect to Pages.";
+        var targets = compiler.complete("page.vernac", draft, draft.length(), main).candidates();
+        assertTrue(targets.contains("Pages.detail"), targets.toString());
+        assertFalse(targets.contains("Pages.submit"), targets.toString());
     }
 
     @Test

@@ -52,6 +52,7 @@ testAssertion
     | 'expect' 'status' responseStatus=INT_LITERAL ';'
     | 'expect' 'body' 'contains' responseText=STRING_LITERAL ';'
     | 'expect' 'header' responseHeader=STRING_LITERAL 'equals' headerValue=testExpression ';'
+    | 'expect' 'redirect' 'to' redirectAssertion=qualifiedName '(' (testBinding (',' testBinding)*)? ')' ';'
     | 'expect' 'action' actionEndpoint=qualifiedName '(' (testBinding (',' testBinding)*)? ')' 'is' actionPresence=('present' | 'absent') ';'
     | 'expect' 'emitted' eventType=qualifiedName ('with' eventField=variableName 'equals' eventValue=testExpression)? 'count' eventCount=INT_LITERAL ';'
     | 'expect' 'calls' 'to' portMethod=qualifiedName 'count' portCount=INT_LITERAL ';'
