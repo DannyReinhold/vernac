@@ -74,6 +74,32 @@ public record ModuleDescriptor(int formatVersion,String contractVersion,String m
             this(identity,kind,javaName,fields,constants,element,collectionKind,methods,javaMembers,
                     source,line,column,fingerprint,kind.equals("AGGREGATE")?"GLOBAL":"NONE",0);
         }
+        @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
+        public static Definition read(
+                @JsonProperty("identity") String identity,
+                @JsonProperty("kind") String kind,
+                @JsonProperty("javaName") String javaName,
+                @JsonProperty("fields") List<Field> fields,
+                @JsonProperty("constants") List<String> constants,
+                @JsonProperty("element") String element,
+                @JsonProperty("collectionKind") String collectionKind,
+                @JsonProperty("methods") List<Method> methods,
+                @JsonProperty("javaMembers") Map<String, String> javaMembers,
+                @JsonProperty("source") String source,
+                @JsonProperty("line") int line,
+                @JsonProperty("column") int column,
+                @JsonProperty("fingerprint") String fingerprint,
+                @JsonProperty("aggregateScope") String aggregateScope,
+                @JsonProperty("entityOwnershipVersion") Integer entityOwnershipVersion,
+                @JsonProperty("authorization") Authorization authorization) {
+            // Only entities can carry an ownership contract. Never infer it for an entity.
+            if (entityOwnershipVersion == null && "ENTITY".equals(kind))
+                throw new IllegalArgumentException("Missing entity ownership contract: " + identity);
+            return new Definition(identity, kind, javaName, fields, constants, element, collectionKind, methods,
+                    javaMembers, source, line, column, fingerprint, aggregateScope,
+                    entityOwnershipVersion == null ? 0 : entityOwnershipVersion, authorization);
+        }
+
         public Definition {
             boolean validScope = kind.equals("AGGREGATE")
                     ? "GLOBAL".equals(aggregateScope) || "TENANT".equals(aggregateScope)
