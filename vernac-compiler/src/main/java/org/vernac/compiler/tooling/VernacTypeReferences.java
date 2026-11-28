@@ -38,7 +38,7 @@ public final class VernacTypeReferences {
         if (terms.size() == source.get().unit().terms().size())
             for (int i = 0; i < terms.size(); i++)
                 termNames.put(terms.get(i), source.get().unit().terms().get(i).name());
-        webReferences(project, source.get(), texts, analysis, result);
+        webReferences(project, source.get(), texts, analysis, scope, result);
         walkAccepted(
                 analysis,
                 node -> {
@@ -117,7 +117,7 @@ public final class VernacTypeReferences {
     }
 
     private void webReferences(VernacProject project, VernacSourceFile source, Map<Path, String> texts,
-                               EditorSourceParser.Analysis analysis, List<Reference> result) {
+                               EditorSourceParser.Analysis analysis, FileTypeScope scope, List<Reference> result) {
         if (analysis.declarations().stream().noneMatch(top -> top.webViewDefinition() != null
                 || top.inboundHttpAdapterDefinition() != null)) return;
         String namespace = source.unit().namespace();
@@ -147,9 +147,12 @@ public final class VernacTypeReferences {
         walkAccepted(analysis, node -> {
             if (node instanceof VernacParser.InboundEndpointContext endpoint) {
                 addWebReference(result, declarations, namespace, text, "view:", endpoint.generatedView);
-                if (endpoint.getParent() instanceof VernacParser.InboundHttpAdapterDefinitionContext adapter)
-                    addWebReference(result, declarations, namespace, text, "GET:" + adapter.name.getText() + ".",
-                            endpoint.redirectEndpoint);
+                var redirect = endpoint.redirectEndpoint;
+                if (redirect != null && redirect.qualifiedNameSegment().size() > 1) {
+                    addQualifiedRedirectReference(project, scope, source, texts, redirect, text, result);
+                } else if (endpoint.getParent() instanceof VernacParser.InboundHttpAdapterDefinitionContext adapter) {
+                    addWebReference(result, declarations, namespace, text, "GET:" + adapter.name.getText() + ".", redirect);
+                }
             } else if (node instanceof VernacParser.WebViewElementContext element) {
                 addWebReference(result, declarations, namespace, text, "component:", element.componentName);
                 addWebReference(result, declarations, namespace, text, "mvc:", element.adapter);
@@ -158,6 +161,35 @@ public final class VernacTypeReferences {
                             element.endpoint);
             }
         });
+    }
+
+    private void addQualifiedRedirectReference(VernacProject project, FileTypeScope scope, VernacSourceFile source,
+            Map<Path, String> texts, VernacParser.QualifiedNameContext destination, String text, List<Reference> result) {
+        var parts = destination.qualifiedNameSegment();
+        String name = parts.subList(0, parts.size() - 1).stream().map(ParseTree::getText)
+                .collect(java.util.stream.Collectors.joining("."));
+        var type = scope.resolve(name, source.unit().location()).type().orElse(null);
+        if (!(type instanceof ResolvedType.Declared declared)
+                || declared.symbol().kind() != TypeSymbol.Kind.INBOUND_HTTP_ADAPTER) return;
+        var target = declared.symbol();
+        var adapterName = parts.get(parts.size() - 2);
+        new VernacTypeNavigation().findSymbol(project, texts, target)
+                .ifPresent(found -> addReference(result, text, adapterName, target.identity().qualifiedName(), found));
+        String targetText = texts.get(target.sourceFile());
+        if (targetText == null) return;
+        var parsed = new EditorSourceParser().analyze(target.sourceFile().toString(), targetText, new ArrayList<>());
+        if (parsed.isEmpty()) return;
+        var reference = parts.getLast();
+        var definitions = new HashMap<String, List<VernacTypeNavigation.Target>>();
+        for (var declaration : parsed.orElseThrow().declarations()) {
+            var adapter = declaration.inboundHttpAdapterDefinition();
+            if (adapter == null || !adapter.name.getText().equals(target.identity().name())
+                    || !adapter.transport.getText().equals("mvc")) continue;
+            for (var endpoint : adapter.inboundEndpoint())
+                if (endpoint.verb.getText().equals("GET"))
+                    addWebTarget(definitions, "GET:", endpoint.name, target.sourceFile(), targetText);
+        }
+        addWebReference(result, definitions, target.identity().qualifiedName(), text, "GET:", reference);
     }
 
     private static void addWebTarget(Map<String, List<VernacTypeNavigation.Target>> declarations, String prefix,

@@ -27,6 +27,7 @@ final class VernacMcpDocumentation {
             Map.entry("ai/change-aggregate.md", "Change an aggregate"),
             Map.entry("ai/add-query.md", "Add a repository query"),
             Map.entry("ai/add-usecase.md", "Add a use case"),
+            Map.entry("ai/test-usecase-fixtures.md", "Test a usecase with a fixture bean"),
             Map.entry("ai/test-view-action.md", "Test a rendered view action"),
             Map.entry("development/behavior-language-decision.md", "Native Behavior Language"),
             Map.entry("faq/index.md", "Vernac FAQ"));

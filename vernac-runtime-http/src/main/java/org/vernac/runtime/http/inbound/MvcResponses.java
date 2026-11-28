@@ -11,8 +11,11 @@ import org.springframework.web.servlet.support.RequestContextUtils;
 import org.springframework.web.servlet.view.RedirectView;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.logging.*;
 
@@ -105,12 +108,54 @@ public final class MvcResponses {
 
     /** Expands a compiler-verified local route using URI-encoded path values. */
     public static String redirectPath(String template, Map<String, ?> variables) {
+        return redirectPath(template, variables, List.of());
+    }
+
+    public static String redirectPath(String template, Map<String, ?> variables, List<Map.Entry<String, ?>> query) {
         for (var value : variables.values()) {
             String segment = value.toString();
             if (segment.isEmpty() || segment.equals(".") || segment.equals(".."))
                 throw new IllegalArgumentException("Redirect path segments must be nonempty and cannot be dot segments");
         }
-        return UriComponentsBuilder.fromPath(template).encode().buildAndExpand(variables).toUriString();
+        var uri = UriComponentsBuilder.fromPath(template);
+        var arguments = new LinkedHashMap<String, Object>(variables);
+        int index = 0;
+        for (var entry : query) {
+            Object queryValue = entry.getValue();
+            if (queryValue instanceof Optional<?> optional) {
+                if (optional.isEmpty()) continue;
+                queryValue = optional.orElseThrow();
+            }
+            String name;
+            do { name = "vernacQuery" + index++; } while (arguments.containsKey(name));
+            String value;
+            do { value = "vernacQuery" + index++; } while (arguments.containsKey(value));
+            arguments.put(name, entry.getKey());
+            arguments.put(value, queryValue);
+            uri.queryParam("{" + name + "}", "{" + value + "}");
+        }
+        return uri.encode().buildAndExpand(arguments).toUriString();
+    }
+
+    public static ModelAndView htmxRedirect(
+            String target, boolean post, @Nullable String notice, HttpServletRequest request) {
+        if (!"true".equalsIgnoreCase(request.getHeader("HX-Request"))) {
+            var standard = Objects.requireNonNull(redirect(target, post, notice, request).getView());
+            return new ModelAndView((org.springframework.web.servlet.View) (model, req, response) -> {
+                response.addHeader("Vary", "HX-Request");
+                standard.render(model, req, response);
+            });
+        }
+
+        putNotice(notice, request);
+        var view = (org.springframework.web.servlet.View) (model, req, response) -> {
+            String location = req.getContextPath() + target;
+            RequestContextUtils.saveOutputFlashMap(location, req, response);
+            response.addHeader("Vary", "HX-Request");
+            response.setStatus(HttpStatus.OK.value());
+            response.setHeader("HX-Redirect", location);
+        };
+        return new ModelAndView(view);
     }
 
     public static ModelAndView redirect(
@@ -118,12 +163,16 @@ public final class MvcResponses {
         var redirect = new RedirectView(target, true);
         redirect.setExposeModelAttributes(false);
         redirect.setStatusCode(post ? HttpStatus.SEE_OTHER : HttpStatus.FOUND);
+        putNotice(notice, request);
+        return new ModelAndView(redirect);
+    }
+
+    private static void putNotice(@Nullable String notice, HttpServletRequest request) {
         if (notice != null) {
             var flash =
                     Objects.requireNonNull(
                             RequestContextUtils.getOutputFlashMap(request), "No MVC flash context");
             flash.put("notice", notice);
         }
-        return new ModelAndView(redirect);
     }
 }

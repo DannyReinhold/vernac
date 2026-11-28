@@ -331,7 +331,7 @@ public final class VernacScenarioCompiler {
                 String message = location(source, statement) + " [" + id + "]";
                 method.addStatement("statement = $S", message);
                 if (statement instanceof TestStepContext step && step.fixture != null) {
-                    bind(method, fixtures, step.fixture, expression(step.value, fixtures));
+                    bind(method, fixtures, step.fixture, fixture(step, fixtures));
                 } else if (statement instanceof TestStepContext step && step.endpoint != null) {
                     request(method, fixtures, step, ++response);
                 } else if (statement instanceof TestStepContext step && step.operation != null) {
@@ -397,6 +397,35 @@ public final class VernacScenarioCompiler {
             return method.build();
         }
 
+        private Expression fixture(TestStepContext step, Map<String, Expression> fixtures) {
+            if (step.beanType == null) return expression(step.value, fixtures);
+            if (configuration == null)
+                throw error(location(source, step.beanType), "A bean fixture requires a suite test configuration using a Java class");
+            String name = step.beanType.getText();
+            var lookup = scope.resolve(name, location(source, step.beanType));
+            ResolvedType type = lookup.type().orElse(null);
+            if (type == null && (name.equals("TenantId") || name.equals(TenantId.class.getName())))
+                type = new ResolvedType.Builtin(TenantId.class);
+            if (type instanceof ResolvedType.Declared declared) reference(step.beanType, declared.symbol().location());
+            else if (!(type instanceof ResolvedType.Builtin builtin) || builtin.javaType().isPrimitive())
+                throw error(location(source, step.beanType), "Expected a declared Vernac type or supported reference type for a bean fixture");
+            String javaType = JavaTypeNames.canonicalName(type);
+            CodeBlock bean = step.beanName == null ? CodeBlock.of("spring.getBean($L.class)", javaType)
+                    : CodeBlock.of("spring.getBean($S, $L.class)", quoted(step.beanName, step), javaType);
+            return new Expression(bean, type);
+        }
+
+        private String quoted(Token token, ParserRuleContext origin) {
+            String text = token.getText();
+            try {
+                String value = text.substring(1, text.length() - 1).translateEscapes();
+                if (!value.isBlank()) return value;
+            } catch (IllegalArgumentException ignored) {
+                // The diagnostic below covers both malformed escapes and blank values.
+            }
+            throw error(location(source, origin), "Expected a nonblank string");
+        }
+
         private void behavior(MethodSpec.Builder method, Map<String, Expression> fixtures, TestStepContext step) {
                 var receiver = fixtures.get(step.receiver.getText());
                 if (receiver == null)
@@ -409,7 +438,9 @@ public final class VernacScenarioCompiler {
                 reference(step.action, target.location());
                 var args = arguments(step, step.testArguments(), target.parameters(), fixtures);
                 var invocation = CodeBlock.of("$L.$L($L)", receiver.code(), action, args);
-                if (step.result == null) {
+                if (step.expectedRejection != null) {
+                    assertRejection(method, step, invocation);
+                } else if (step.result == null) {
                     method.addStatement("$L", invocation);
                 } else {
                     var resultType = main.typeOf(target.returnType());
@@ -453,7 +484,7 @@ public final class VernacScenarioCompiler {
             Map<String, Expression> fixtures = new HashMap<>();
             var scratch = MethodSpec.methodBuilder("bindings");
             for (var step : current.testStep()) {
-                if (step.fixture != null) bind(scratch, fixtures, step.fixture, expression(step.value, fixtures));
+                if (step.fixture != null) bind(scratch, fixtures, step.fixture, fixture(step, fixtures));
                 else if (step.operation != null) invoke(scratch, fixtures, step);
                 else if (step.keywordAction != null) keywordAction(scratch, fixtures, step);
                 else if (step.receiver != null) behavior(scratch, fixtures, step);
@@ -719,9 +750,32 @@ public final class VernacScenarioCompiler {
             if (!(definition(type) instanceof UseCaseNode useCase))
                 throw error(location(source, step.operation), "Expected a usecase declaration");
             reference(step.operation, type.symbol().location());
-            var args = arguments(step, step.testArguments(), useCase.parameters(), fixtures);
-            var invocation = CodeBlock.of("spring.getBean($L.class).execute($L)", JavaTypeNames.canonicalName(type), args);
-            if (step.authorizationFailure != null) {
+            String javaType = JavaTypeNames.canonicalName(type);
+            var actualArguments = argumentValues(step, step.testArguments(), useCase.parameters(), fixtures);
+            var args = CodeBlock.join(actualArguments, ", ");
+            var invocation = CodeBlock.of("spring.getBean($L.class).execute($L)", javaType, args);
+            if (step.businessError != null) {
+                if (step.result != null)
+                    throw error(location(source, step.result), "An expected business error has no result");
+                method.beginControlFlow("");
+                method.addStatement("var failureTarget = spring.getBean($L.class)", javaType);
+                var values = new ArrayList<CodeBlock>();
+                for (int i = 0; i < actualArguments.size(); i++) {
+                    var parameter = useCase.parameters().get(i);
+                    method.addStatement("$L failureArgument$L = $L",
+                            JavaTypeNames.canonicalName(main.typeOf(parameter.type())), i, actualArguments.get(i));
+                    values.add(CodeBlock.of("failureArgument$L", i));
+                }
+                method.addStatement("var failure = $T.assertThrows($T.class, () -> failureTarget.execute($L), statement)",
+                        ASSERTIONS, RuntimeException.class, CodeBlock.join(values, ", "));
+                method.addStatement("$T.assertTrue(failure instanceof $T || failure instanceof $T, statement)",
+                        ASSERTIONS, IllegalStateException.class, IllegalArgumentException.class);
+                method.addStatement("$T.assertEquals($S, failure.getMessage(), statement)",
+                        ASSERTIONS, quoted(step.businessError, step));
+                method.endControlFlow();
+            } else if (step.expectedRejection != null) {
+                assertRejection(method, step, invocation);
+            } else if (step.authorizationFailure != null) {
                 if (step.result != null)
                     throw error(location(source, step.result), "An expected authorization failure has no result");
                 if (step.authorizationFailure.getText().equals("invalid")) {
@@ -795,11 +849,7 @@ public final class VernacScenarioCompiler {
                 throw error(action.location(), "Expected a keyword message in the action");
             var invocation = keywordCall(message, predicateExpression(message.receiver(), fixtures), fixtures, MethodNode.Mode.MODIFY);
             if (step.expectedRejection != null) {
-                if (step.result != null)
-                    throw error(location(source, step.result), "A rejected action cannot bind a result");
-                method.addStatement("$T.assertEquals($S, $T.assertThrows($T.class, () -> $L, statement).code(), statement)",
-                        ASSERTIONS, step.expectedRejection.getText(), ASSERTIONS,
-                        org.vernac.runtime.NativeValidation.Rejection.class, invocation.code());
+                assertRejection(method, step, invocation.code());
             } else if (step.result == null) {
                 method.addStatement("$L", invocation.code());
             } else {
@@ -807,6 +857,14 @@ public final class VernacScenarioCompiler {
                     throw error(location(source, step.result), "The action does not return a value");
                 bind(method, fixtures, step.result, invocation);
             }
+        }
+
+        private void assertRejection(MethodSpec.Builder method, TestStepContext step, CodeBlock invocation) {
+            if (step.result != null)
+                throw error(location(source, step.result), "A rejected action cannot bind a result");
+            method.addStatement("$T.assertEquals($S, $T.assertThrows($T.class, () -> $L, statement).code(), statement)",
+                    ASSERTIONS, step.expectedRejection.getText(), ASSERTIONS,
+                    org.vernac.runtime.NativeValidation.Rejection.class, invocation);
         }
 
         private Expression predicateMessage(KeywordExpression.Message message, Map<String, Expression> fixtures) {
@@ -1175,6 +1233,11 @@ public final class VernacScenarioCompiler {
 
         private CodeBlock arguments(ParserRuleContext call, TestArgumentsContext args, List<FieldNode> parameters,
                                     Map<String, Expression> fixtures) {
+            return CodeBlock.join(argumentValues(call, args, parameters, fixtures), ", ");
+        }
+
+        private List<CodeBlock> argumentValues(ParserRuleContext call, TestArgumentsContext args, List<FieldNode> parameters,
+                                               Map<String, Expression> fixtures) {
             var values = args == null ? List.<TestExpressionContext>of() : args.testExpression();
             if (values.size() != parameters.size())
                 throw error(location(source, call), "Expected " + parameters.size() + " argument(s), got " + values.size());
@@ -1186,7 +1249,7 @@ public final class VernacScenarioCompiler {
                 requireType(value, actual, main.typeOf(parameters.get(index).type()), false);
                 expressions.add(actual.code());
             }
-            return expressions.stream().collect(CodeBlock.joining(", "));
+            return expressions;
         }
 
         private void requireType(ParserRuleContext value, Expression actual, ResolvedType expected, boolean optional) {

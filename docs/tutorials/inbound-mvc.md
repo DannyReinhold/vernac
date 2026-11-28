@@ -177,7 +177,9 @@ the compiler cannot prove arbitrary Java bodies free of side effects.
 
 In 0.7.0, `redirect detail { id <- result; };` redirects to a named GET route
 using the ID returned by the command. Use `id <- path.id` to return to the
-same item. See [successful responses](../contracts/inbound-mvc.md#successful-responses)
+same item. Use `BoardPages.detail` for a destination in another adapter,
+bind its query parameters if needed, and add `htmx` for an `HX-Redirect` response.
+See [successful responses](../contracts/inbound-mvc.md#successful-responses)
 for the typed path contract.
 
 A committed write is not undone if later redirect/view processing fails. The MVC

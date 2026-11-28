@@ -29,9 +29,10 @@ value above the `int` range.
 Usecase scenarios still need a test Spring configuration that supplies the actual ports,
 authorization and transaction behavior. The [Document Workspace fixture](../../examples/document-workspace-scenarios)
 demonstrates that wiring. Domain scenarios can construct the aggregates and exercise behavior
-without it. Declared redirects stay within the current adapter and bind path variables.
-Cross-adapter navigation, dynamic query parameters, uploads and transport-specific HTMX responses
-need separate contracts.
+without it. The [workflow example](../ai/test-usecase-fixtures.md) starts from an existing Spring
+bean and checks exact business error codes. The release also includes adapter-qualified MVC
+redirects, typed query parameters and opt-in HTMX navigation via `HX-Redirect`.
+Uploads and other HTMX response modes have separate transport requirements.
 
 ## Implementation sequence
 

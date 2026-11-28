@@ -35,12 +35,12 @@ testScenario
     ;
 
 testStep
-    : 'given' fixture=variableName '=' value=testExpression ';'
+    : 'given' fixture=variableName '=' (value=testExpression | 'bean' beanType=qualifiedName ('named' beanName=STRING_LITERAL)?) ';'
     | 'when' 'request' endpoint=qualifiedName '(' (testBinding (',' testBinding)*)? ')' (csrf='csrf')? ';'
     | 'when' (result=variableName '=')? 'invoke' operation=qualifiedName '(' testArguments? ')'
-        ('is' authorizationFailure=qualifiedNameSegment)? ';'
+        ('is' ('error' businessError=STRING_LITERAL | authorizationFailure=qualifiedNameSegment) | 'rejects' expectedRejection=typeName)? ';'
     | 'when' (result=variableName '=')? '(' keywordAction=keywordExpression ')' ('rejects' expectedRejection=typeName)? ';'
-    | 'when' (result=variableName '=')? receiver=variableName '.' action=methodName '(' testArguments? ')' ';'
+    | 'when' (result=variableName '=')? receiver=variableName '.' action=methodName '(' testArguments? ')' ('rejects' expectedRejection=typeName)? ';'
     ;
 
 testBinding
@@ -251,7 +251,7 @@ inboundEndpoint
       ('respond' status=INT_LITERAL (responseType=type 'using' responseMapping=methodName)? ';'
        | 'export' attachment=STRING_LITERAL 'from' contentField=variableName ';'
        | 'render' (view=STRING_LITERAL | generatedView=typeName) ('model' modelName=variableName ('as' viewModelType=type 'using' viewModelMapping=methodName)?)? ('status' renderStatus=INT_LITERAL)? ';'
-       | 'redirect' (redirect=STRING_LITERAL | redirectEndpoint=methodName ('{' redirectArguments+=mappingAssignment+ '}')?) ('message' notice=STRING_LITERAL)? ';')
+       | 'redirect' (redirect=STRING_LITERAL | redirectEndpoint=qualifiedName ('{' redirectArguments+=mappingAssignment+ '}')?) (htmx='htmx')? ('message' notice=STRING_LITERAL)? ';')
       ('on' 'absent' ('respond' absentStatus=INT_LITERAL
        | 'render' absentView=STRING_LITERAL 'status' absentStatus=INT_LITERAL) ';')? inboundErrorPolicy? '}'
     ;
@@ -457,7 +457,7 @@ qualifiedName
     ;
 
 qualifiedNameSegment
-    : 'let' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
@@ -591,11 +591,11 @@ argumentList
 // Spezifische Namens-Kategorien
 // ==========================================
 typeName
-    : 'let' | 'vernac' | 'rejects' | 'match' | IDENTIFIER | 'unique' | 'references'
+    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | IDENTIFIER | 'unique' | 'references'
     ;
 
 methodName
-    : 'let' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
@@ -609,7 +609,7 @@ methodName
     ;
 
 variableName
-    : 'let' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant' | 'read' | 'modify'

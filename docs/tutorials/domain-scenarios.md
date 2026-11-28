@@ -112,6 +112,19 @@ transaction. Read persisted state through a later usecase to verify its committe
 effects. `expect calls to DocumentStore.delete count 0;` observes calls to the
 Spring port bean while delegating to the configured test implementation.
 
+## Start with existing Spring beans and assert business failures
+
+With `using`, explicitly bind a context bean with `given workflow = bean WorkflowId;`.
+Add `named "blockedWorkflow"` when several beans share the type. A test scenario can
+pass the bean value to a usecase like any other typed fixture. Bind `TenantId` explicitly
+when you need to refer to the tenant already supplied by the configuration.
+
+Use `when invoke ActivateWorkflow(workflow, MicroEur(3000000000L)) is error "WORKFLOW_GOAL_UNREACHABLE";`
+to check the complete message of an `IllegalStateException` or `IllegalArgumentException`.
+For native rejection codes use `when ticket.approve() rejects AlreadyApproved;` or
+`when invoke ApproveTicket(id) rejects AlreadyApproved;`. See the
+[executable workflow example](../ai/test-usecase-fixtures.md).
+
 ## Select a profile
 
 The default run includes `domain` and `mvc`. Pass `-Dvernac.testProfile=domain`,

@@ -32,7 +32,10 @@ class ScenarioWorkspaceTest {
                 value MicroEur(long amount);
                 value Status = PENDING | APPROVED;
                 aggregate Ticket[TicketId](RunId, MicroEur, mut Status) behavior {
-                    modify void approve() vernac { self status = Status APPROVED. }
+                    modify void approve() vernac {
+                        require self status == Status PENDING else AlreadyApproved.
+                        self status = Status APPROVED.
+                    }
                 }
                 """;
         String scenarios = """
@@ -47,6 +50,7 @@ class ScenarioWorkspaceTest {
                         given limit = 2500000000L;
                         given extra = 500000000L;
                         when ticket.approve();
+                        when ticket.approve() rejects AlreadyApproved;
                         expect ticket.runId equals sameRun;
                         expect ticket.status equals Status.APPROVED;
                         expect ticket.microEur.amount equals 3000000000L;

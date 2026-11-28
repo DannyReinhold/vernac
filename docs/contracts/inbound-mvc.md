@@ -59,11 +59,15 @@ explicitly. Redirects use 303 after POST and 302 after GET. A quoted target MUST
 application-local path without placeholders. External and protocol-relative targets are forbidden.
 Optional `message "Saved."` supplies a static flash notice.
 
-Starting in 0.7.0, a named redirect can bind path variables of a GET endpoint in the same adapter.
-Bind every path variable by its wire name. The compiler resolves the source against the current
-endpoint's `path` inputs or the successful usecase `result`, including fields such as `result.id`.
-It requires a non-optional value and an exact wire conversion. Applications can use an adapter-local
-`using` mapping when automatic scalar/VO conversion is insufficient.
+Starting in 0.7.0, a named redirect can bind path and query parameters of a Vernac MVC
+GET endpoint. Use an endpoint name in the current adapter or an adapter-qualified name
+such as `BoardPages.show`. The adapter resolves in the current namespace and imports.
+Name each target parameter by its local binding name or unambiguous wire name.
+The compiler resolves the source against the current endpoint's `path` or `query` inputs
+or the successful usecase `result`, including fields such as `result.id`.
+Each binding needs an exact wire conversion. An optional value can feed an optional or
+defaulted query parameter. Applications can use an adapter-local `using` mapping when
+automatic scalar/VO conversion is insufficient.
 
 ```vernac
 show { GET "/{id}"; path UUID id; execute loadBoard { boardId <- path.id; }
@@ -77,9 +81,19 @@ approve { POST "/{id}/approve"; path UUID id; execute approveBoard { boardId <- 
 }
 ```
 
-Each dynamic value is URI-encoded. POST form, query and header values are excluded as redirect
-sources. The target cannot require any non-path input without a default. For optional results,
-the existing `on absent render` branch still applies before the redirect.
+Each dynamic value is URI-encoded. Form and header values are excluded as redirect sources.
+Supply every required path and query parameter. Absent optional query values are omitted, and a
+required header prevents a named redirect. For optional results, the existing `on absent render`
+branch still applies.
+
+Append `htmx` before the optional flash message to opt in to HTMX navigation. An HTMX request
+receives status 200 and an `HX-Redirect` header with the same application-relative destination,
+including the servlet context path. A standard request keeps the usual 302 or 303 and the
+`Location` header.
+
+```vernac
+redirect BoardPages.show { id <- result.id; tab <- query.tab; } htmx message "Saved.";
+```
 
 Templates are logical slash-separated names, not expressions, absolute files,
 redirect/forward instructions or traversal paths. The template engine resolves

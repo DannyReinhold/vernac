@@ -15,7 +15,9 @@ public sealed interface ResolvedType permits ResolvedType.Page, ResolvedType.Bui
     record Builtin(Class<?> javaType) implements ResolvedType {
         public Builtin {
             Objects.requireNonNull(javaType);
-            if (BuiltinTypes.find(javaType.getSimpleName()).filter(javaType::equals).isEmpty()) {
+            // TenantId can be bound by an explicit scenario fixture; it is not a domain scalar name.
+            if (javaType != org.vernac.runtime.tenancy.TenantId.class
+                    && BuiltinTypes.find(javaType.getSimpleName()).filter(javaType::equals).isEmpty()) {
                 throw new IllegalArgumentException("Not an approved Vernac built-in: " + javaType.getName());
             }
         }

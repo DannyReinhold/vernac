@@ -42,7 +42,7 @@ class VernacMcpServerTest {
         var version = replies.get(1).at("/result/serverInfo/version").asText();
         assertTrue(version.matches("[0-9]+\\.[0-9]+\\.[0-9]+.*"), version);
         assertTrue(replies.get(2).at("/result/tools").size() >= 10);
-        assertEquals(11, replies.get(3).at("/result/resources").size());
+        assertEquals(12, replies.get(3).at("/result/resources").size());
         assertTrue(replies.get(4).at("/result/contents/0/text").asText().contains("Working on a Vernac application"));
         assertEquals(version, replies.get(5).at("/result/structuredContent/vernacVersion").asText());
         var hit = replies.get(5).at("/result/structuredContent/matches/0/uri").asText();
