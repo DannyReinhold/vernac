@@ -54,6 +54,9 @@ final class VernacMcpServer {
                     Map.of()),
             tool("test_affected_saved", "runSaved", "Refresh saved sources and run the affected scenarios.",
                     Map.of("revision", REVISION, "opaqueChange", BOOLEAN), "revision"),
+            tool("test_shared_affected", "testSharedAffected",
+                    "Run affected saved scenarios through the shared warm process. The first run establishes a baseline.",
+                    Map.of("opaqueChange", BOOLEAN)),
             tool("test_shared_scenario", "testSharedScenario",
                     "Run one named scenario from saved files through the same warm process as vernac test --warm.",
                     Map.of("scenario", TEXT), "scenario"),
@@ -192,11 +195,16 @@ final class VernacMcpServer {
                 return toolResult(Map.of("code", "invalid_request", "message", failure.getMessage()), true);
             }
         }
-        if (tool.operation().equals("checkSharedSaved") || tool.operation().equals("testSharedScenario")) {
+        if (Set.of("checkSharedSaved", "testSharedScenario", "testSharedAffected").contains(tool.operation())) {
             try {
-                var reply = tool.operation().equals("testSharedScenario")
-                        ? WarmWorkspace.testScenario(workspace, profile, requiredText(input, "scenario"))
-                        : WarmWorkspace.check(workspace, profile);
+                var opaque = input.path("opaqueChange");
+                if (!opaque.isMissingNode() && !opaque.isBoolean())
+                    throw new IllegalArgumentException("Expected a boolean field: opaqueChange");
+                var reply = switch (tool.operation()) {
+                    case "testSharedScenario" -> WarmWorkspace.testScenario(workspace, profile, requiredText(input, "scenario"));
+                    case "testSharedAffected" -> WarmWorkspace.testAffected(workspace, profile, opaque.asBoolean());
+                    default -> WarmWorkspace.check(workspace, profile);
+                };
                 if (!reply.has("error")) return toolResult(reply, false);
                 String code = reply.path("error").asText();
                 String message = reply.path("message").asText("Workspace check failed");

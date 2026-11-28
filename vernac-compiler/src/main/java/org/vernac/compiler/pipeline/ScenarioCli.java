@@ -10,6 +10,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
@@ -40,6 +41,8 @@ public final class ScenarioCli {
             String profile = null;
             if (next < args.length && ScenarioDaemonLauncher.PROFILES.contains(args[next])) profile = args[next++];
             String scenario = null;
+            boolean opaqueChange = warm && test && args.length - next == 1 && args[next].equals("--opaque-change");
+            if (opaqueChange) next++;
             if (next < args.length) {
                 if (!test || args.length - next != 2 || !args[next].equals("--scenario") || args[next + 1].isBlank()) {
                     return usage(output);
@@ -63,11 +66,19 @@ public final class ScenarioCli {
                 return 0;
             }
             if (warm) {
-                if (test && scenario == null) return usage(output);
-                var reply = test ? WarmWorkspace.testScenario(root, profile, scenario) : WarmWorkspace.check(root, profile);
+                var reply = !test ? WarmWorkspace.check(root, profile)
+                        : scenario == null ? WarmWorkspace.testAffected(root, profile, opaqueChange)
+                        : WarmWorkspace.testScenario(root, profile, scenario);
                 write(output, reply);
                 if (reply.has("error")) return reply.path("error").asText().equals("diagnostics") ? 1 : 2;
-                if (test) return reply.path("outcomes").path(scenario).asText().equals("PASSED") ? 0 : 1;
+                if (test) {
+                    var outcomes = reply.path("outcomes");
+                    if (!outcomes.isObject()) return 2;
+                    for (var outcome : outcomes) {
+                        if (!outcome.asText().equals("PASSED")) return 1;
+                    }
+                    return 0;
+                }
                 return reply.path("valid").asBoolean() ? 0 : 1;
             }
             var workspace = ScenarioDaemonLauncher.openWorkspace(root, profile, ScenarioDaemonLauncher.classpath());
@@ -108,6 +119,19 @@ public final class ScenarioCli {
                 default -> 2;
             };
         }
+        if (Files.isRegularFile(root.resolve(StandaloneProjectBuild.DESCRIPTOR))) {
+            if (Files.isRegularFile(root.resolve("pom.xml")))
+                throw new IllegalArgumentException("Use either pom.xml or " + StandaloneProjectBuild.DESCRIPTOR);
+            var artifact = StandaloneProjectBuild.packageProject(root);
+            if (artifact != null) {
+                write(output, Map.of("built", true, "backend", "vernac", "workspace", root.toString(),
+                        "artifact", artifact.toString()));
+                return 0;
+            }
+            write(output, Map.of("built", false, "backend", "vernac", "workspace", root.toString(),
+                    "error", "build_failed"));
+            return 1;
+        }
         int status = MavenProjectBuild.packageProject(root);
         if (status == 0) {
             write(output, Map.of("built", true, "backend", "maven", "workspace", root.toString()));
@@ -121,7 +145,7 @@ public final class ScenarioCli {
     private static int usage(PrintStream output) {
         write(output, Map.of("error", "usage", "message",
                 "Usage: vernac <check [--warm]|test [--warm]|daemon|mcp> [workspace [domain|mvc|postgres]]"
-                        + " [--scenario <id> (test only, required for warm tests)] or vernac build [--dev] [workspace]"));
+                        + " [--scenario <id> | --opaque-change (warm affected tests only)] or vernac build [--dev] [workspace]"));
         return 2;
     }
 

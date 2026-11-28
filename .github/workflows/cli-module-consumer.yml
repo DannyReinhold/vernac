@@ -9,6 +9,7 @@ on:
       - 'vernac-runtime*/**'
       - 'shared/**'
       - 'tools/release.py'
+      - 'tools/verify-standalone-build.py'
       - 'tools/tests/test_release.py'
       - 'pom.xml'
       - '.github/workflows/cli-module-consumer.yml'
@@ -51,6 +52,7 @@ jobs:
           cli_dir=$(mktemp -d)
           unzip -q "$RUNNER_TEMP/cli-release-candidate/vernac-$RELEASE_VERSION-cli.zip" -d "$cli_dir"
           cli="$cli_dir/vernac-$RELEASE_VERSION/bin/vernac"
+          python3 tools/verify-standalone-build.py "$cli"
           workspace=examples/type-modules/application
           "$cli" build "$workspace"
           jars=("$workspace"/target/vernac-example-module-application-*.jar)

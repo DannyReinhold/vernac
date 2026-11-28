@@ -340,6 +340,7 @@ vernac check
 vernac check --warm
 vernac test --scenario app.Checks.counter
 vernac test --warm /path/to/project domain --scenario app.Checks.counter
+vernac test --warm /path/to/project domain
 vernac test /path/to/project mvc
 vernac daemon /path/to/project mvc
 vernac build /path/to/project
@@ -359,11 +360,19 @@ The next check starts a fresh process after a crash or idle exit. Discovery file
 `~/.vernac-workspaces`. The process accepts authenticated requests over loopback.
 
 `vernac daemon` and `vernac mcp` provide client-owned stdio sessions. The MCP tools
-`check_shared_saved` and `test_shared_scenario` use the same automatically started process
-as the warm CLI check and test. Warm tests require one scenario ID. They reuse generated
-bytecode when possible and invalidate the cache when precompiled project outputs change.
-Prepare Java fixtures and resources in the same way as for other CLI tests.
-IntelliJ integration, shared affected-test runs and project dependency resolution remain open.
+`check_shared_saved`, `test_shared_scenario` and `test_shared_affected` use the same
+automatically started process as the warm CLI check and test. Omitting `--scenario` runs
+the affected scenarios against the process's last successful affected run. The first run
+checks the full profile. Precompiled output changes invalidate the compiler cache and
+widen affected selection. Use `--opaque-change` or MCP's `opaqueChange: true` for other
+untracked inputs. Prepare fixtures and resources in the same way as for other CLI tests.
+
+IntelliJ offers **Tools → Vernac → Run Warm Tests**. Set `VERNAC_HOME` to the extracted
+CLI distribution before launching IntelliJ. Optionally set `VERNAC_TEST_PROFILE` and use
+the same profile when launching the CLI and MCP. Match the JDK and optional
+`VERNAC_PROJECT_CLASSPATH` across clients to share their process. The action saves documents
+and runs the named scenario or the affected scenarios. The language server handles live
+editor diagnostics and completion in its own process.
 Running the packaged application does not require the workspace daemon. The opt-in
 `vernac build --dev` path talks to the running development application.
 
@@ -374,13 +383,25 @@ same lifecycle. Build logs go to stderr. The JSON on stdout reports the workspac
 and outcome. A Maven failure exits with status 1 and includes `mavenExitCode`. Configuration and
 launcher errors exit with status 2. This is the cold path for Maven-backed applications.
 
+To use the JDK-only build, put `vernac-build.json` beside `src/main/vernac` instead of
+`pom.xml`. A runnable project specifies `{"mainClass":"app.Main"}`. Add `jars` with an
+ordered list of project-relative paths to supply resolved dependency JARs. The installed
+CLI compiles Vernac and handwritten Java for Java 21 and packages resources into
+`target/vernac-standalone.jar`. Keep the sibling `target/vernac-libs` directory when
+moving the artifact. Run it with `java -jar target/vernac-standalone.jar`.
+
+To publish a type module, provide `vernac-module.vmodule` and `groupId`, `artifactId`
+and `version` in the build descriptor. Supply the resulting module JAR and its dependency
+JARs in the consumer's `jars` list. Maven remains the build path for persistent modules,
+automatic Maven dependency resolution and Boot's repackaging layout.
+
 | Proposed command | Contract to implement and test |
 | --- | --- |
 | `vernac check` | Strict type and effect analysis for the requested revision. Supports structured diagnostics and a nonzero exit on errors. |
 | `vernac test --affected` | Compile the required inputs, run or explicitly reuse eligible scenario results, and explain selection. Default to the complete selected profile when there is no valid comparison revision. |
 | `vernac test --all` | Run every case in the selected profiles and report required versus unselected integration checks. Support machine-readable output plus JUnit XML for CI. |
 | `vernac build --dev` | Check saved sources and activate an eligible update in the running development application. The JSON result identifies both the requested revision and the revision currently served. |
-| `vernac build` | The Maven-backed path runs the project's existing clean package lifecycle. Standalone project configuration, Vernac-owned task ordering and build parity remain open. |
+| `vernac build` | Selects the Maven lifecycle or the JDK-only package build from the project descriptor. |
 
 Vernac owns task ordering, invalidation and artifact assembly decisions for supported application inputs.
 Reuse dependency resolution and Boot packaging libraries/tools as appropriate. A small edit to a
@@ -533,6 +554,8 @@ IntelliJ plugin. It checks both launcher files and the versioned Vernac librarie
 `vernac check` and one targeted scenario from the extracted POSIX launcher. The workflow archives
 the ZIP and a `release.json` with its SHA-256 checksum, source commit, run ID and attempt.
 The `vernac-cli-<version>-<attempt>` artifact is available for release dry runs as well.
+Pushes to the 0.7.0 release branch also build the candidate archives, run the shared MCP
+diagnostic and affected-test benchmarks, and retain raw samples in the workflow.
 
 The IntelliJ plugin's language server highlights keyword message selectors and offers native snippets
 while a behavior body is still being typed. The shared formatter separates native statements and
