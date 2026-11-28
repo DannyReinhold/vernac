@@ -1,8 +1,8 @@
 # Vernac build and migration tools for AI agents
 
-Baseline: implemented tooling in the 0.5.0 release line. Use this guide with
-the [AI language reference](ai-language-reference.md), the existing POM and the
-application's requirements. It is a workflow reference, not additional syntax.
+Use the application's POM to select the matching tool version. Read the section for the build,
+schema or migration step you are performing. For a model edit, start at the
+[AI task index](ai-language-reference.md).
 
 <details class="on-this-page" markdown="1">
 <summary>On this page</summary>
@@ -18,7 +18,7 @@ running a plain Java test does not verify a framework-independent application pa
 Do not replace Spring Boot with another framework based on the separation of Maven
 artifacts. See the [compiler architecture](development/compiler-architecture.md).
 
-For 0.5.4 source builds, follow the [Boot 4 migration requirements](development/spring-boot-4-baseline.md),
+For the Boot 4 baseline used in 0.6.0, follow the [Boot 4 migration requirements](development/spring-boot-4-baseline.md),
 including Jackson 3 generated DTO codecs and converters. Do not mix Security 7 with
 a Boot 3 application or select a Jackson 2 converter for these codecs.
 
@@ -34,6 +34,58 @@ Models normally live in `src/main/vernac/<namespace-as-directories>/`. Generated
 Java normally lives in `target/generated-sources/vernac/`. Edit Vernac and
 handwritten Java; do not repair generated Java by hand. Build output is not the
 source of truth for schema history.
+
+## Connect the 0.7 development CLI over MCP
+
+Configure a local stdio MCP client to launch the installed CLI. The second argument is the
+workspace and the optional third argument selects the test profile (`domain`, `mvc` or
+`postgres`). For example, use this server entry in a client that accepts `command` and `args`.
+
+```json
+{"command":"vernac","args":["mcp","/work/project","domain"]}
+```
+
+- Use `workspace_revision`, then `check_saved` or `test_affected_saved` with that revision.
+  The first test request establishes the comparison baseline. Send the returned revision next.
+- Use `check_shared_saved` with no arguments to check the latest saved files through the same
+  background process as `vernac check --warm`. The first call starts the process if needed.
+  Its returned revision belongs to that process. For session tests and overlays, get the
+  session's revision with `workspace_revision`.
+- Use `test_shared_scenario` with `{"scenario":"app.Checks.counter"}` to run one scenario
+  from saved files through that process. It returns the shared revision, the explicit
+  selection and the outcome. Assertion failures appear in `outcomes`. Invalid sources
+  return a tool error with compiler diagnostics.
+- Use `test_shared_affected` or `vernac test --warm` to run affected saved scenarios. Both
+  use the last successful affected run in the same daemon. The first run selects the
+  full profile. Set `opaqueChange: true` or pass `--opaque-change` after changes outside
+  the tracked source and precompiled output roots.
+- For unsaved edits, use `open_overlay`. Send its `client` and `revision` to
+  `check_overlay`, `test_affected_overlay`, or `test_scenario`. Use `close_overlay` when done.
+- To run affected tests in the background, use `start_affected_saved` or
+  `start_affected_overlay`. Keep the returned `runId` and poll `run_status`. Use
+  `cancel_run` to request cancellation. `CANCELLING` means the current test may still be
+  finishing. A cancelled run leaves the previous passing test baseline in place unless the
+  request explicitly invalidated it with `opaqueChange`.
+- Supply an optional unique `requestKey` when starting a background run. A retry with the same
+  key and parameters returns the original run ID while it is retained in that server process.
+- Saved-source background runs can be looked up by `runId` from a new MCP session for the same
+  workspace. If the previous process exited mid-run, the result is `INTERRUPTED`. The most recent
+  32 saved reports are retained under `target/vernac-scenario-runs-v1`, which a clean build can
+  remove. Private overlays, replay keys, and the passing test baseline start fresh on restart.
+- Use `describe_type` to inspect fields and methods. The preview tools for aggregate creation
+  and value-object fields return ordinary edit batches. Send those edits, or other source edits,
+  to `apply_checked` to publish a validated overlay revision. Overlay edits stay in memory.
+  Supply a unique `requestKey` to `apply_checked` or `apply_edits` to retrieve the original
+  response on a retry with the same arguments. The server retains the latest 32 keyed edit
+  responses and drops an overlay's responses when it closes.
+- Read the bundled task index at `vernac://docs/ai-language-reference.md` or the FAQ at
+  `vernac://docs/faq/index.md`. `search_docs` returns versioned section matches. Read those URIs
+  through the client's resource support.
+
+Read tool data from `structuredContent`. A stale revision returns a tool error containing
+`currentRevision`; inspect and reconcile the current source before retrying an edit. A failed
+scenario is a case outcome in a successful tool response. For Maven-backed JVM fixtures, prepare
+the project and supply its dependency classpath in `VERNAC_PROJECT_CLASSPATH`.
 
 ## Build and inspect
 

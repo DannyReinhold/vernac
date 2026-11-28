@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Danny Reinhold
 # SPDX-License-Identifier: Apache-2.0
-"""Measure the existing Maven path for a view edit in an isolated checkout."""
+"""Measure Maven view edit feedback against a pinned Vernac revision."""
 
 import argparse
 import hashlib
@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
+import statistics
 import subprocess
 import tempfile
 import time
@@ -18,16 +20,12 @@ from release import WORKSPACE_CASES
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path("examples/document-workspace-scenarios")
-SOURCE = Path("src/main/vernac/example/documents/documents.vernac")
-REPORT = Path("target/surefire-reports/TEST-org.vernac.generated.VernacScenariosTest.xml")
-MAVEN_ARGS = [
-    "-B", "-ntp", "-pl", str(FIXTURE), "-am",
-    "-Dtest=VernacScenariosTest", "-Dsurefire.failIfNoSpecifiedTests=false",
-]
-EXPECTED_CASES = {("example.documents." + case).replace(".", "$d")
-                  for case in WORKSPACE_CASES["default"]}
-EXPECTED_FAILURE = "example.documents.EditorView.authorizedActionIsVisible".replace(".", "$d")
+BASELINE = "efadd890acf02389e2b6b68ac6d94976026c9b95"  # v0.6.0
+DOCUMENT_WORKSPACE = Path("examples/document-workspace-scenarios")
+TEST_CLASS = "VernacScenariosTest"
+REPORT = Path(f"target/surefire-reports/TEST-org.vernac.generated.{TEST_CLASS}.xml")
+TASK_BOARD_CASES = ("TaskViews.rendersActionsForTheSelectedRow",
+                    "TaskViews.redisplaysValidationAndRejectsMissingCsrf")
 
 
 def output(*command, cwd=ROOT):
@@ -45,96 +43,135 @@ def read_cases(report):
     return cases
 
 
-def verifies(sample, failure):
-    expected = {name: "failure" if name == failure else "passed" for name in EXPECTED_CASES}
-    actual = {case["name"]: case["status"] for case in sample["cases"]}
-    expected_exit = 1 if failure else 0
-    return (sample["exit_code"] == expected_exit
-            and len(sample["cases"]) == len(expected) and actual == expected)
+def report_name(namespace, case):
+    return (namespace + "." + case).replace(".", "$d")
 
 
-def measure(worktree, evidence, command, label, *, clean=False, failure=None):
-    report = worktree / FIXTURE / REPORT
+def measure(cwd, project, evidence, command, label, expected, *, clean=False, edit=None):
+    report = project / REPORT
     report.unlink(missing_ok=True)
     goals = ["clean", "test"] if clean else ["test"]
     with (evidence / f"{label}.log").open("wb") as log:
         start = time.perf_counter()
-        result = subprocess.run([*command, *MAVEN_ARGS, *goals], cwd=worktree,
+        if edit is not None:
+            path, content = edit
+            path.write_bytes(content)
+        result = subprocess.run([*command, *goals], cwd=cwd,
                                 stdout=log, stderr=subprocess.STDOUT)
         seconds = time.perf_counter() - start
     cases = read_cases(report) if report.is_file() else []
     if report.is_file():
         (evidence / f"{label}.xml").write_bytes(report.read_bytes())
-    sample = {
-        "label": label, "seconds": seconds, "exit_code": result.returncode,
-        "expected_failure": failure, "cases": cases,
-    }
-    sample["verified"] = verifies(sample, failure)
-    return sample
+    actual = {case["name"]: case["status"] for case in cases}
+    verified = (result.returncode == int("failure" in expected.values())
+                and len(cases) == len(expected) and actual == expected)
+    return {"label": label, "seconds": seconds, "exit_code": result.returncode,
+            "expected": expected, "cases": cases, "verified": verified}
 
 
-def run(worktree, evidence, command, metadata):
-    source = worktree / FIXTURE / SOURCE
+def run(cwd, project, source, marker, expected_count, command, evidence, metadata, cases, failures, repeats):
     original = source.read_bytes()
-    # Replace both occurrences because the scenario checks the rendered response body.
-    old_label = b'"Document removed"'
-    if original.count(old_label) != 2:
-        raise ValueError("Expected the reference DocumentRemoved page label and heading")
-    edited = original.replace(old_label, b'"Removed from workspace"')
+    if original.count(marker) != expected_count:
+        raise ValueError(f"Expected {expected_count} occurrences of {marker!r} in {source}")
+    fixture_files = [project / "pom.xml"]
+    fixture_files.extend(path for path in (project / "src").rglob("*") if path.is_file())
     metadata["fixture_files"] = [
-        {"path": path.relative_to(worktree).as_posix(), "bytes": path.stat().st_size,
+        {"path": path.relative_to(project).as_posix(), "bytes": path.stat().st_size,
          "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
-        for path in sorted((worktree / FIXTURE / "src").rglob("*")) if path.is_file()
+        for path in sorted(fixture_files)
     ]
-    metadata["samples"] = []
-    for label, content, clean, failure in (
-        ("clean", original, True, None),
-        ("warm", original, False, None),
-        ("view-edit", edited, False, EXPECTED_FAILURE),
-        ("view-restore", original, False, None),
-    ):
-        if source.read_bytes() != content:
-            source.write_bytes(content)
-        sample = measure(worktree, evidence, command, label, clean=clean, failure=failure)
-        metadata["samples"].append(sample)
+    passing = dict.fromkeys(cases, "passed")
+    failing = passing | dict.fromkeys(failures, "failure")
+    samples = metadata["samples"] = []
+
+    def record(label, expected, **options):
+        sample = measure(cwd, project, evidence, command, label, expected, **options)
+        samples.append(sample)
         (evidence / "benchmark.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         print(f"{label}: {sample['seconds']:.3f}s ({'verified' if sample['verified'] else 'unexpected result'})",
               flush=True)
-        if not sample["verified"]:
+        return sample["verified"]
+
+    if not record("clean", passing, clean=True) or not record("warm", passing):
+        return 1
+    for iteration in range(1, repeats + 1):
+        edited = original.replace(marker, f'"Changed benchmark copy {iteration}"'.encode())
+        if not record(f"view-edit-{iteration}", failing, edit=(source, edited)):
             return 1
+        if not record(f"view-restore-{iteration}", passing, edit=(source, original)):
+            return 1
+    for kind in ("edit", "restore"):
+        metadata[f"{kind}_median_seconds"] = statistics.median(
+            sample["seconds"] for sample in samples if sample["label"].startswith(f"view-{kind}-"))
+    (evidence / "benchmark.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--revision", default="cac827eb45b603092f3c0ff549872589fa9c2e04")
+    parser.add_argument("--revision", default=BASELINE)
+    parser.add_argument("--vernac-version", default="0.6.0")
+    parser.add_argument("--task-board", type=Path, help="Project generated by the 0.6.0 Spring Boot wizard")
     parser.add_argument("--maven", default="mvn", help="Maven executable")
     parser.add_argument("--settings", type=Path, help="Optional Maven settings file")
+    parser.add_argument("--maven-repository", type=Path, help="Optional Maven dependency cache")
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--repeats", type=int, default=3, help="Number of changed and restored view pairs")
     parser.add_argument("--dependency-cache", required=True, help="Describe the initial Maven cache state")
     parser.add_argument("--output", type=Path, required=True, help="New directory for JSON, logs and XML")
     args = parser.parse_args()
+    if args.repeats < 1:
+        parser.error("--repeats must be positive")
 
     evidence = args.output.resolve()
-    command = [str(Path(args.maven).resolve()) if Path(args.maven).is_file() else args.maven]
+    executable = Path(args.maven)
+    command = [str(executable.resolve()) if executable.is_file() else args.maven, "-B", "-ntp"]
     if args.settings:
         command.extend(("-s", str(args.settings.resolve(strict=True))))
+    if args.maven_repository:
+        command.append(f"-Dmaven.repo.local={args.maven_repository.resolve(strict=True)}")
+    if args.offline:
+        command.append("-o")
     revision = output("git", "rev-parse", "--verify", "--end-of-options", args.revision + "^{commit}")
+    allowed_cpus = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+    processor = platform.processor()
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.is_file():
+        processor = next((line.partition(":")[2].strip() for line in cpuinfo.read_text().splitlines()
+                          if line.startswith("model name")), processor)
     metadata = {
-        "revision": revision,
-        "platform": platform.platform(),
-        "processor": platform.processor(),
-        "logical_cpus": os.cpu_count(),
-        "maven_and_jdk": output(*command, "--version"),
-        "profile": "default",
-        "dependency_cache": args.dependency_cache,
-        "maven_args": MAVEN_ARGS,
+        "revision": revision, "vernac_version": args.vernac_version,
+        "platform": platform.platform(), "processor": processor,
+        "logical_cpus": os.cpu_count(), "allowed_cpus": allowed_cpus,
+        "maven_and_jdk": output(command[0], "--version"), "dependency_cache": args.dependency_cache,
     }
     evidence.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="vernac-maven-baseline-") as directory:
         worktree = Path(directory) / "checkout"
+        if args.task_board:
+            # Keep the same template and migration inputs across versions.
+            shutil.copytree(args.task_board, worktree, ignore=shutil.ignore_patterns("target", ".git", ".idea"))
+            source, = (worktree / "src/main/vernac").rglob("tasks.vernac")
+            namespace = source.relative_to(worktree / "src/main/vernac").parent.as_posix().replace("/", ".")
+            cases = [report_name(namespace, case) for case in TASK_BOARD_CASES]
+            command.extend((f"-Dvernac.version={args.vernac_version}", "-Dvernac.testProfile=mvc",
+                            f"-Dtest={TEST_CLASS}#" + "+".join(cases)))
+            metadata.update(workload="task-board", profile="mvc", maven_command=command)
+            return run(worktree, worktree, source, b'"A fresh page."', 1, command, evidence,
+                       metadata, cases, cases, args.repeats)
+
         output("git", "worktree", "add", "--detach", str(worktree), revision)
         try:
-            return run(worktree, evidence, command, metadata)
+            project = worktree / DOCUMENT_WORKSPACE
+            source = project / "src/main/vernac/example/documents/documents.vernac"
+            cases = [report_name("example.documents", case) for case in WORKSPACE_CASES["default"]]
+            failure = report_name("example.documents", "EditorView.authorizedActionIsVisible")
+            command.extend(("-pl", str(DOCUMENT_WORKSPACE), "-am", f"-Drevision={args.vernac_version}",
+                            "-Dsurefire.failIfNoSpecifiedTests=false",
+                            f"-Dtest={TEST_CLASS}#" + "+".join(cases)))
+            metadata.update(workload="document-workspace", profile="default", maven_command=command)
+            return run(worktree, project, source, b'"Document removed"', 2, command, evidence,
+                       metadata, cases, [failure], args.repeats)
         finally:
             output("git", "worktree", "remove", "--force", str(worktree))
 

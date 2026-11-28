@@ -1,8 +1,10 @@
 name: Vernac Release
 
-run-name: Vernac ${{ inputs.version }} (dry-run=${{ inputs.dry_run }})
+run-name: Vernac ${{ inputs.version || '0.7.0' }} ${{ github.event_name == 'push' && 'release candidate' || 'release workflow' }}
 
 on:
+  push:
+    branches: ['feature/0.7.0']
   workflow_dispatch:
     inputs:
       version:
@@ -43,8 +45,8 @@ jobs:
           --health-cmd "pg_isready -U vernac -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      RELEASE_VERSION: ${{ inputs.version }}
-      DRY_RUN: ${{ inputs.dry_run }}
+      RELEASE_VERSION: ${{ inputs.version || '0.7.0' }}
+      DRY_RUN: ${{ github.event_name == 'push' || inputs.dry_run }}
       VERNAC_PG_TEST_URL: jdbc:postgresql://localhost:5432/postgres
       VERNAC_PG_TEST_USER: vernac
       VERNAC_PG_TEST_PASSWORD: ephemeral-ci-only
@@ -129,6 +131,25 @@ jobs:
           path: ${{ runner.temp }}/vernac-scenario-reports/
           if-no-files-found: error
 
+      - name: Build and verify the installed CLI candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -Drevision="$RELEASE_VERSION" -pl vernac-compiler -am -Pcli-distribution -DskipTests package
+          mvn -B -ntp -Drevision="$RELEASE_VERSION" -pl vernac-runtime-jdbc -am -DskipTests install
+          python3 tools/release.py cli-candidate --directory cli-release-candidate
+          install=$(mktemp -d)
+          unzip -q "cli-release-candidate/vernac-$RELEASE_VERSION-cli.zip" -d "$install"
+          python3 tools/verify-standalone-build.py "$install/vernac-$RELEASE_VERSION/bin/vernac"
+
+      - name: Archive CLI candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: vernac-cli-${{ env.RELEASE_VERSION }}-${{ github.run_attempt }}
+          path: cli-release-candidate/
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Prepare plugin candidate
         id: candidate
         shell: bash
@@ -140,12 +161,47 @@ jobs:
       - name: Archive plugin candidate
         uses: actions/upload-artifact@v4
         with:
-          name: vernac-plugin-${{ inputs.version }}-${{ github.run_attempt }}
+          name: vernac-plugin-${{ env.RELEASE_VERSION }}-${{ github.run_attempt }}
           path: release-candidate/
           if-no-files-found: error
           retention-days: 90
 
+      - name: Check two editor sessions through the packaged shared daemon
+        shell: bash
+        run: |
+          install=$(mktemp -d)
+          unzip -q "cli-release-candidate/vernac-$RELEASE_VERSION-cli.zip" -d "$install"
+          unzip -q "release-candidate/vernac-intellij-$RELEASE_VERSION-plugin.zip" -d "$install/plugin"
+          timeout 90 python3 tools/verify-shared-editor.py "$install/vernac-$RELEASE_VERSION/bin/vernac" \
+            "$install/plugin/vernac-intellij/server/vernac-lsp.jar"
+
+      - name: Measure shared workspace diagnostics and affected scenarios
+        id: performance
+        shell: bash
+        run: |
+          set -uo pipefail
+          evidence="$RUNNER_TEMP/vernac-performance"
+          install="$RUNNER_TEMP/vernac-performance-cli"
+          mkdir -p "$evidence"
+          unzip -q "cli-release-candidate/vernac-$RELEASE_VERSION-cli.zip" -d "$install" || exit 1
+          launcher="$install/vernac-$RELEASE_VERSION/bin/vernac"
+          status=0
+          python3 tools/benchmark-saved-scenarios.py --transport mcp-shared --launcher "$launcher" \
+            --workload view-diagnostics --max-p95-ms 100 > "$evidence/diagnostics.json" || status=1
+          python3 tools/benchmark-saved-scenarios.py --transport mcp-shared --launcher "$launcher" \
+            --workload delete-behavior --max-p95-ms 500 > "$evidence/affected-scenarios.json" || status=1
+          exit "$status"
+
+      - name: Archive performance samples
+        if: ${{ !cancelled() && steps.performance.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vernac-performance-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vernac-performance/
+          if-no-files-found: error
+
       - name: Build and sign or upload
+        if: github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
@@ -161,18 +217,56 @@ jobs:
             -Dgpg.signer=bc -pl "$modules" -am clean "$goal"
 
       - name: Record Central result
+        if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
           if [[ "$DRY_RUN" == "true" ]]; then
-            echo "Build/signing passed. Nothing uploaded. Plugin ZIP is available as a workflow artifact." >> "$GITHUB_STEP_SUMMARY"
+            echo "Build/signing passed. CLI and plugin ZIPs are available as workflow artifacts. Central and Marketplace were not updated." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Central validation passed. Publish the EXISTING deployment in the Central Portal now. The plugin job waits up to 30 minutes for repository availability." >> "$GITHUB_STEP_SUMMARY"
             echo "If publication takes longer, run Publish IntelliJ Plugin with this run ID and candidate attempt; do not rerun Maven deployment." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  windows-cli:
+    name: Windows CLI candidate
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_VERSION: ${{ inputs.version || '0.7.0' }}
+    steps:
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: vernac-cli-${{ env.RELEASE_VERSION }}-${{ github.run_attempt }}
+          path: cli-candidate
+      - name: Run the installed Windows launcher
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'Vernac CLI with spaces'
+          Expand-Archive "cli-candidate/vernac-$env:RELEASE_VERSION-cli.zip" $install
+          $cli = Join-Path $install "vernac-$env:RELEASE_VERSION/bin/vernac.cmd"
+          $workspace = Join-Path $env:RUNNER_TEMP 'Vernac workspace with spaces'
+          New-Item -ItemType Directory -Force "$workspace/src/main/vernac/app", "$workspace/src/test/vernac/app" | Out-Null
+          Set-Content "$workspace/src/main/vernac/app/counter.vernac" 'namespace app; value Counter(int);'
+          Set-Content "$workspace/src/test/vernac/app/checks.vernac" 'namespace app; suite Checks { scenario counter { given n = Counter(1); expect n.intValue equals 1; } }'
+          $check = & $cli check $workspace domain
+          if ($LASTEXITCODE -ne 0 -or -not ($check | ConvertFrom-Json).valid) { throw "CLI check did not pass: $check" }
+          Push-Location $workspace
+          try {
+            $test = & $cli test --scenario 'app.Checks.counter'
+            if ($LASTEXITCODE -ne 0 -or ($test | ConvertFrom-Json).outcomes.'app.Checks.counter' -ne 'PASSED') {
+              throw "CLI scenario did not pass: $test"
+            }
+          } finally { Pop-Location }
+
   marketplace:
     name: Marketplace
-    needs: release
+    if: github.event_name == 'workflow_dispatch'
+    needs: [release, windows-cli]
     uses: ./.github/workflows/publish-plugin.yml
     with:
       version: ${{ inputs.version }}

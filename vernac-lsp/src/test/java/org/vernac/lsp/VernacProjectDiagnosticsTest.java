@@ -7,10 +7,14 @@ import org.eclipse.lsp4j.services.LanguageClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.vernac.compiler.pipeline.ScenarioCli;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -54,6 +58,99 @@ class VernacProjectDiagnosticsTest {
                 new TextDocumentIdentifier(path.toUri().toString())));
     }
     List<Diagnostic> diagnostics(Path path) { return client.latest.get(path.toUri().toString()).getDiagnostics(); }
+
+    @Test
+    void cliMcpAndEditorAgreeOnNativeModelChangesThatBreakAScenario() throws Exception {
+        Path model = file("billing", "invoice", """
+                value Status = OPEN | PAID;
+                value Price(int amount);
+                id InvoiceId;
+                aggregate Invoice[InvoiceId](Price price) validates {
+                    require (self totalWith: 0 factor: 1) >= 0 else NegativeTotal.
+                } behavior {
+                    read int totalWith(int extra, int factor) vernac {
+                        return (self price amount + extra) * factor.
+                    }
+                };
+                """);
+        Path scenario = directory.resolve("src/test/vernac/billing/scenarios.vernac");
+        Files.createDirectories(scenario.getParent());
+        Files.writeString(scenario, """
+                namespace billing;
+                suite InvoiceLifecycle {
+                    scenario opens {
+                        given status = Status.OPEN;
+                        expect status equals Status.OPEN;
+                    }
+                }
+                """);
+        String valid = Files.readString(model);
+        String changed = valid.replace("OPEN | PAID", "DRAFT | PAID");
+        open(model);
+        open(scenario);
+        assertTrue(diagnostics(scenario).isEmpty(), () -> diagnostics(scenario).toString());
+        assertTrue(diagnostics(model).isEmpty(), () -> diagnostics(model).toString());
+
+        change(model, changed, 2);
+        List<Diagnostic> editor = diagnostics(scenario);
+        assertFalse(editor.isEmpty());
+        assertEquals(valid, Files.readString(model));
+        var json = JsonMapper.builder().build();
+        assertTrue(json.readTree(runCli("check", "", 0).getFirst()).get("valid").asBoolean());
+
+        Files.writeString(model, changed);
+        JsonNode check = json.readTree(runCli("check", "", 1).getFirst());
+        assertFalse(check.get("valid").asBoolean());
+        List<String> replies = runCli("mcp", """
+                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+                {"jsonrpc":"2.0","method":"notifications/initialized"}
+                {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_saved","arguments":{"revision":0}}}
+                """, 0);
+        assertEquals(2, replies.size());
+        JsonNode mcp = json.readTree(replies.getLast()).get("result");
+        assertFalse(mcp.get("isError").asBoolean());
+        assertEquals(check, mcp.get("structuredContent"));
+
+        JsonNode problems = check.get("diagnostics");
+        assertEquals(editor.size(), problems.size());
+        for (JsonNode problem : problems) {
+            JsonNode location = problem.get("location");
+            assertEquals(directory.relativize(scenario), Path.of(location.get("sourceName").asText()));
+            assertEquals("ERROR", problem.get("severity").asText());
+            assertTrue(editor.stream().anyMatch(diagnostic ->
+                    diagnostic.getMessage().equals(problem.get("message").asText())
+                            && diagnostic.getSeverity() == DiagnosticSeverity.Error
+                            && diagnostic.getRange().getStart().equals(new Position(
+                                    location.get("line").asInt() - 1, location.get("column").asInt() - 1))),
+                    problem.toString());
+        }
+
+        change(model, valid, 3);
+        assertTrue(diagnostics(scenario).isEmpty());
+        change(model, changed, 2);
+        assertTrue(diagnostics(scenario).isEmpty());
+        close(model);
+        assertEquals(editor, diagnostics(scenario));
+    }
+
+    private List<String> runCli(String command, String requests, int exitCode) throws Exception {
+        Path input = Files.createTempFile(directory, "cli-input-", ".jsonl");
+        Path output = Files.createTempFile(directory, "cli-output-", ".jsonl");
+        Path errors = Files.createTempFile(directory, "cli-errors-", ".log");
+        Files.writeString(input, requests);
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        var process = new ProcessBuilder(java.toString(), "-cp", System.getProperty("java.class.path"),
+                ScenarioCli.class.getName(), command, directory.toString(), "domain")
+                .redirectInput(input.toFile()).redirectOutput(output.toFile()).redirectError(errors.toFile())
+                .start();
+        try {
+            assertTrue(process.waitFor(30, TimeUnit.SECONDS), "Timed out waiting for vernac " + command);
+            assertEquals(exitCode, process.exitValue(), Files.readString(output) + Files.readString(errors));
+            return Files.readAllLines(output);
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+        }
+    }
 
     @Test
     void scenarioDiagnosticsFollowUnsavedTestAndModelEdits() throws Exception {
@@ -478,6 +575,246 @@ class VernacProjectDiagnosticsTest {
                 "adapter Api inbound http uses Find finder {base \"/\"; access aut", 4));
         assertFalse(completionsAtEnd(document, adapter + "home {GET \"/\"; acc", 5).contains("access"));
         assertFalse(completionsAtEnd(document, adapter + "access public; acc", 6).contains("access"));
+    }
+
+    @Test
+    void highlightsNativeSelectorsAndOffersNativeSnippetsInAnUnfinishedBody() throws Exception {
+        String declaration = "id InvoiceId; aggregate Invoice[InvoiceId]() behavior { read BigDecimal tax(int amount) ";
+        String body = declaration + "vernac { let net = amount asDecimal. return net roundedTo: 2 mode: RoundingMode HALF_UP. } };";
+        Path model = file("pages", "invoice", body);
+        open(model);
+        assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
+        var document = new TextDocumentIdentifier(model.toUri().toString());
+        var service = server.getTextDocumentService();
+        var tokens = service.semanticTokensFull(new SemanticTokensParams(document)).join().getData();
+        Map<String, String> categories = new HashMap<>();
+        int line = 0, column = 0;
+        for (int i = 0; i < tokens.size(); i += 5) {
+            int deltaLine = tokens.get(i);
+            line += deltaLine;
+            column = deltaLine == 0 ? column + tokens.get(i + 1) : tokens.get(i + 1);
+            if (line == 1) {
+                categories.put(body.substring(column, column + tokens.get(i + 2)),
+                        VernacLanguageServer.TOKEN_TYPES.get(tokens.get(i + 3)));
+            }
+        }
+        assertEquals(SemanticTokenTypes.Keyword, categories.get("vernac"));
+        assertEquals(SemanticTokenTypes.Keyword, categories.get("let"));
+        assertEquals(SemanticTokenTypes.Function, categories.get("asDecimal"));
+        assertEquals(SemanticTokenTypes.Function, categories.get("roundedTo"));
+        assertEquals(SemanticTokenTypes.Function, categories.get("mode"));
+        assertEquals(SemanticTokenTypes.EnumMember, categories.get("HALF_UP"));
+
+        var nativeItems = completionsAtEnd(document, declaration + "vernac { if amount > 0 { ", 2);
+        assertTrue(nativeItems.containsAll(List.of("let", "require", "return", "if", "match", "collect:into:",
+                "roundedTo:mode:", "ifTrue:ifFalse:")), nativeItems.toString());
+        assertFalse(nativeItems.contains("namespace"));
+        assertFalse(completionsAtEnd(document, declaration + "{ ", 3).contains("collect:into:"));
+        assertFalse(completionsAtEnd(document, body + " ", 4).contains("collect:into:"));
+    }
+
+    @Test
+    void navigatesNativeBindingsInTheUnsavedBufferWithLexicalScope() throws Exception {
+        Path model = file("billing", "invoice", """
+                id InvoiceId;
+                value Item(int amount) list Items;
+                aggregate Invoice[InvoiceId](Items items) behavior {
+                    read int total(int bonus) vernac {
+                        let net = self items sumBy: [item | item amount + bonus].
+                        if net > 0 {
+                            let branch = net + 1.
+                            return branch.
+                        }
+                        return net.
+                    }
+                };
+                """);
+        open(model);
+        assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
+        String text = Files.readString(model);
+        assertBinding(model, text, "return branch", "branch", "let branch");
+        assertBinding(model, text, "return net", "net", "let net");
+        assertBinding(model, text, "item amount", "item", "[item");
+        assertBinding(model, text, "+ bonus", "bonus", "int bonus");
+
+        String unsaved = text.replace("let net", "/* 🧭 */ let net").replace("return net.", "return branch.");
+        change(model, unsaved, 2);
+        assertBinding(model, unsaved, "let branch = net", "net", "let net");
+        int escaped = unsaved.lastIndexOf("return branch") + "return ".length();
+        Position cursor = positionOf(unsaved, escaped);
+        assertEquals(List.of(), definition(model, cursor.getLine(), cursor.getCharacter()));
+    }
+
+    @Test
+    void navigatesMatchBindingsAndUseCaseInputs() throws Exception {
+        Path model = file("billing", "quote", """
+                value Rate(int amount);
+                value Quote(Rate? rate);
+                usecase Estimate(Quote) returns Quote behavior {
+                    execute vernac {
+                        require match quote rate {
+                            present found => found amount >= 0
+                            absent => true
+                        } else NegativeRate.
+                        return quote.
+                    }
+                }
+                """);
+        open(model);
+        String text = Files.readString(model);
+        assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
+        assertBinding(model, text, "found amount", "found", "present found");
+        int input = text.indexOf("Estimate(Quote)") + "Estimate(".length();
+        var source = positionOf(text, text.indexOf("quote rate"));
+        assertEquals(List.of(new Location(model.toUri().toString(),
+                        new Range(positionOf(text, input), positionOf(text, input + "Quote".length())))),
+                definition(model, source.getLine(), source.getCharacter()));
+    }
+
+    @Test
+    void navigatesTypedFieldPathsAndKeywordPartsInNativeBehaviorsAndRules() throws Exception {
+        file("billing", "unrelated", "value Tax(int amount);");
+        Path price = file("billing", "price", "value Price(int amount);");
+        Path model = file("billing", "invoice", """
+                id InvoiceId;
+                aggregate Invoice[InvoiceId](Price price) validates {
+                    require (self totalWith: 0 factor: 1) >= 0 else NegativeTotal.
+                } behavior {
+                    read int totalWith(int extra, int factor) vernac {
+                        return (self price amount + extra) * factor.
+                    }
+                    read int withBonus(int factor) vernac {
+                        return self totalWith: 1 factor: factor.
+                    }
+                };
+                """);
+        open(price);
+        open(model);
+        assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
+        String text = Files.readString(model);
+        String priceText = Files.readString(price);
+        assertNativeTarget(model, text, "price amount", "price", model, text, "Price price");
+        assertNativeTarget(model, text, "price amount", "amount", price, priceText, "int amount");
+        assertNativeTarget(model, text, "totalWith: 0", "totalWith:", model, text, "read int totalWith");
+        assertNativeTarget(model, text, "factor: 1", "factor:", model, text, "int factor");
+        assertNativeTarget(model, text, "totalWith: 1", "totalWith:", model, text, "read int totalWith");
+
+        String unsavedPrice = priceText.replace("value Price", "\nvalue Price");
+        change(price, unsavedPrice, 2);
+        String unsaved = text.replace("return (self price", "/* 🧭 */ return (self price")
+                .replace("factor: factor.", "factor: false.");
+        change(model, unsaved, 2);
+        assertFalse(diagnostics(model).isEmpty());
+        assertNativeTarget(model, unsaved, "price amount", "amount", price, unsavedPrice, "int amount");
+        assertNativeTarget(model, unsaved, "factor: false", "factor:", model, unsaved, "int factor");
+    }
+
+    @Test
+    void completesTypedFieldsAndKeywordMessagesFromUnsavedNativeExpressions() throws Exception {
+        file("billing", "tax", "value Tax(int subtotalTax);");
+        Path price = file("billing", "price", "value Price(int amount);");
+        Path model = file("billing", "invoice", """
+                id InvoiceId;
+                aggregate Invoice[InvoiceId](mut Price price) validates {
+                    require (self totalWith: 0 fa: 1) >= 0 else NegativeTotal.
+                } behavior {
+                    read int totalWith(int extra, int factor) vernac {
+                        return (self price amount + extra) * factor.
+                    }
+                    modify void replaceWith(Price next) vernac {
+                        self price = next.
+                    }
+                    read int withBonus(int factor) vernac {
+                        return self totalWith: 1 factor: factor.
+                    }
+                };
+                """);
+        open(model);
+        String text = Files.readString(model);
+        var keywordPart = nativeCompletion(model, text, " fa:", " fa", "factor");
+        assertEquals("factor", keywordPart.getTextEdit().getLeft().getNewText());
+
+        String partial = text.replace("return self totalWith: 1 factor: factor.", "return self tot.");
+        change(model, partial, 2);
+        var selector = nativeCompletion(model, partial, "self tot.", "self tot", "totalWith:factor:");
+        assertEquals("totalWith: ${1:extra} factor: ${2:factor}", selector.getTextEdit().getLeft().getNewText());
+        assertEquals(InsertTextFormat.Snippet, selector.getInsertTextFormat());
+        assertEquals("tot", partial.lines().toList().get(selector.getTextEdit().getLeft().getRange().getStart().getLine())
+                .substring(selector.getTextEdit().getLeft().getRange().getStart().getCharacter(),
+                        selector.getTextEdit().getLeft().getRange().getEnd().getCharacter()));
+
+        String selectorPrefix = partial.replace("self price = next.", "self repl.");
+        change(model, selectorPrefix, 3);
+        nativeCompletion(model, selectorPrefix, "self repl.", "self repl", "replaceWith:");
+
+        String unsavedPrice = Files.readString(price).replace("amount", "subtotal");
+        open(price, unsavedPrice);
+        String fieldPrefix = text.replace("self price amount", "self price sub");
+        change(model, fieldPrefix, 4);
+        var field = nativeCompletion(model, fieldPrefix, "price sub", "price sub", "subtotal");
+        assertEquals(CompletionItemKind.Field, field.getKind());
+        assertEquals("subtotal", field.getTextEdit().getLeft().getNewText());
+
+        String partialKeyword = fieldPrefix.replace("totalWith: 1 factor: factor.", "totalWith: 1 fa.");
+        change(model, partialKeyword, 5);
+        var suffix = nativeCompletion(model, partialKeyword, "1 fa.", "1 fa", "factor:");
+        assertEquals("factor: ${1:factor}", suffix.getTextEdit().getLeft().getNewText());
+
+        String emptyField = fieldPrefix.replace("self price sub", "self price ");
+        change(model, emptyField, 6);
+        nativeCompletion(model, emptyField, "price  +", "price ", "subtotal");
+    }
+
+    @Test
+    void completesNativeUseCasePortSelectorsForTheCurrentEffect() throws Exception {
+        Path model = file("billing", "inventory", """
+                value ItemNumber(int value);
+                port Inventory { ItemNumber lookup(ItemNumber number); void remove(ItemNumber number); }
+                usecase Remove(ItemNumber) returns ItemNumber uses Inventory behavior {
+                    execute vernac {
+                        let current = inventory lo.
+                        inventory re.
+                        return current.
+                    }
+                }
+                """);
+        open(model);
+        String text = Files.readString(model);
+        nativeCompletion(model, text, "inventory lo.", "inventory lo", "lookup:");
+        String statement = text.replace("inventory lo.", "inventory lookup: itemNumber.");
+        change(model, statement, 2);
+        nativeCompletion(model, statement, "inventory re.", "inventory re", "remove:");
+    }
+
+    private CompletionItem nativeCompletion(Path source, String text, String usage, String typed, String label) {
+        var at = positionOf(text, text.indexOf(usage) + typed.length());
+        var items = server.getTextDocumentService()
+                .completion(new CompletionParams(new TextDocumentIdentifier(source.toUri().toString()), at)).join().getLeft();
+        return items.stream().filter(item -> item.getLabel().equals(label)).findFirst()
+                .orElseThrow(() -> new AssertionError("Missing " + label + " in "
+                        + items.stream().map(CompletionItem::getLabel).toList()));
+    }
+
+    private void assertNativeTarget(Path source, String sourceText, String usage, String selector,
+                                    Path target, String targetText, String declaration) {
+        var at = positionOf(sourceText, sourceText.indexOf(usage) + usage.indexOf(selector));
+        var targetPosition = positionOf(targetText, targetText.indexOf(declaration));
+        assertEquals(List.of(new Location(target.toUri().toString(), new Range(targetPosition, targetPosition))),
+                definition(source, at.getLine(), at.getCharacter()));
+    }
+
+    private void assertBinding(Path file, String text, String usage, String name, String declaration) {
+        int reference = text.indexOf(usage) + usage.lastIndexOf(name);
+        int target = text.indexOf(declaration) + declaration.lastIndexOf(name);
+        var at = positionOf(text, reference);
+        var locations = definition(file, at.getLine(), at.getCharacter());
+        assertEquals(List.of(new Location(file.toUri().toString(),
+                new Range(positionOf(text, target), positionOf(text, target + name.length())))), locations);
+    }
+
+    private static Position positionOf(String text, int offset) {
+        String prefix = text.substring(0, offset);
+        return new Position((int) prefix.chars().filter(c -> c == '\n').count(), offset - prefix.lastIndexOf('\n') - 1);
     }
 
     private List<String> completionsAtEnd(TextDocumentIdentifier document, String line, int version) {

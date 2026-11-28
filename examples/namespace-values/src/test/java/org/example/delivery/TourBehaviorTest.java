@@ -20,14 +20,14 @@ class TourBehaviorTest {
         assertTrue(tour.note().isEmpty());
     }
 
-    @Test void rejectsInvalidCreationAndDoesNotPromiseMutationRollback() {
+    @Test void rejectsInvalidCreationAndPreservesTheExistingChildAfterAnInvalidChange() {
         assertThrows(DomainValidationException.class,
                 () -> Stop.create(Address.of("Bremen"), Units.of(-1)));
         var stop = Stop.create(Address.of("Bremen"), Units.of(10));
         var tour = Tour.create(TourName.of("Morning tour"), Stops.of(stop));
         assertThrows(DomainValidationException.class,
                 () -> tour.changeDelivery(stop.id(), Units.of(-1)));
-        // Current contract: validation rejects the operation but does not restore state.
-        assertEquals(-1, stop.units().intValue());
+        assertSame(stop, tour.stops().by(stop.id()).orElseThrow());
+        assertEquals(10, stop.units().intValue());
     }
 }

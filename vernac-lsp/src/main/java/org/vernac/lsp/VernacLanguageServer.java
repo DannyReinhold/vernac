@@ -31,6 +31,15 @@ public class VernacLanguageServer implements LanguageServer, LanguageClientAware
     private final VernacWorkspaceService workspaceService = new VernacWorkspaceService(projects);
     private LanguageClient client;
     private boolean canRegisterFileWatcher;
+    private final Runnable detach;
+
+    public VernacLanguageServer() {
+        this(() -> System.exit(0));
+    }
+
+    VernacLanguageServer(Runnable detach) {
+        this.detach = detach;
+    }
 
     @Override
     public CompletableFuture<InitializeResult> initialize(InitializeParams params) {
@@ -90,7 +99,7 @@ public class VernacLanguageServer implements LanguageServer, LanguageClientAware
 
     @Override
     public void exit() {
-        System.exit(0);
+        detach.run();
     }
 
     @Override
