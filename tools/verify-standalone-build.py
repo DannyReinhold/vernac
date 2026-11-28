@@ -92,7 +92,9 @@ public class Main {
         installed_version = launcher.parent.parent.name.removeprefix("vernac-")
         write(persistent, "vernac-build.json", json.dumps({
             "groupId": "example.modules", "artifactId": "billing", "version": "1.0.0",
-            "dependencies": [f"org.vernac:vernac-runtime-jdbc:{installed_version}"]}))
+            "dependencies": [f"org.vernac:vernac-runtime-jdbc:{installed_version}",
+                             "org.springframework:spring-jdbc:7.0.10",
+                             "org.springframework:spring-context:7.0.10"]}))
         artifact = Path(build(launcher, persistent)["artifact"])
         with ZipFile(artifact) as archive:
             entries = archive.namelist()
