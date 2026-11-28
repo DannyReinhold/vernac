@@ -161,7 +161,7 @@ class ScenarioDaemonLauncherTest {
     }
 
     @Test
-    void cliAndMcpRunOneSavedScenarioInTheSameWarmWorkspace() throws Exception {
+    void cliAndMcpRunSavedScenariosInTheSameWarmWorkspace() throws Exception {
         Path workspace = root.resolve("workspace");
         Path model = Files.createDirectories(workspace.resolve("src/main/vernac/app")).resolve("model.vernac");
         Files.writeString(model, "namespace app; value Counter(int);");
@@ -170,13 +170,14 @@ class ScenarioDaemonLauncherTest {
                 namespace app;
                 suite Checks {
                     scenario chosen { given n = Counter(1); expect n.intValue equals 1; }
-                    scenario other { given n = Counter(2); expect n.intValue equals 3; }
+                    scenario other { given n = Counter(2); expect n.intValue equals 2; }
                 }
                 """;
         Files.writeString(tests, source);
         String scenario = "app.Checks.chosen";
         List<String> check = List.of("check", "--warm", workspace.toString(), "domain");
         List<String> test = List.of("test", "--warm", workspace.toString(), "domain", "--scenario", scenario);
+        List<String> affected = List.of("test", "--warm", workspace.toString(), "domain");
         List<String> mcp = List.of("mcp", workspace.toString(), "domain");
         String request = """
                 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
@@ -191,6 +192,11 @@ class ScenarioDaemonLauncherTest {
             assertEquals("PASSED", passing.path("outcomes").path(scenario).asText());
             assertEquals(1, passing.path("outcomes").size());
             assertEquals("EXPLICIT_SELECTION", passing.at("/selected/0/reason").asText());
+            assertEquals(2, runCli(affected, 0).path("outcomes").size());
+            String requestAffected = request.replace("test_shared_scenario", "test_shared_affected")
+                    .replace(",\"arguments\":{\"scenario\":\"app.Checks.chosen\"}", "");
+            var unchanged = runCliOutput(mcp, 0, requestAffected).lines().map(json::readTree).toList().getLast();
+            assertTrue(unchanged.at("/result/structuredContent/outcomes").isEmpty());
 
             Files.writeString(tests, source.replace("equals 1", "equals 9"));
             var failed = runCliOutput(mcp, 0, request).lines().map(json::readTree).toList().getLast().get("result");
@@ -199,6 +205,8 @@ class ScenarioDaemonLauncherTest {
             assertEquals("FAILED", report.path("outcomes").path(scenario).asText());
             assertEquals(1, report.path("revision").asLong());
             assertEquals(report, runCli(test, 1));
+            var selectedAfterFailure = runCli(affected, 1);
+            assertEquals(2, selectedAfterFailure.path("outcomes").size());
 
             Files.writeString(model, "namespace app; value Counter(Missing);");
             var invalid = runCli(test, 1);

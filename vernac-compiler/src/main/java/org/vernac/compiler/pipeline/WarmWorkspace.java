@@ -44,7 +44,7 @@ final class WarmWorkspace {
     private static final int START_MILLIS = 10_000;
     private static final int REPLY_MILLIS = 60_000;
     private static final int MAX_REPLY = 16 * 1024 * 1024;
-    private static final String PROTOCOL = "vernac-workspace-v2";
+    private static final String PROTOCOL = "vernac-workspace-v3";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HexFormat HEX = HexFormat.of();
 
@@ -52,23 +52,29 @@ final class WarmWorkspace {
 
     record Endpoint(int port, String token, long pid) { }
 
+    private record Request(String operation, String scenario, boolean opaqueChange) { }
+
     static JsonNode check(Path root, String profile) throws IOException {
-        return request(root, profile, null);
+        return request(root, profile, new Request("check", "", false));
     }
 
     static JsonNode testScenario(Path root, String profile, String scenario) throws IOException {
         if (scenario == null || scenario.isBlank()) throw new IllegalArgumentException("Expected a scenario ID");
-        return request(root, profile, scenario);
+        return request(root, profile, new Request("scenario", scenario, false));
     }
 
-    private static JsonNode request(Path root, String profile, String scenario) throws IOException {
+    static JsonNode testAffected(Path root, String profile, boolean opaqueChange) throws IOException {
+        return request(root, profile, new Request("affected", "", opaqueChange));
+    }
+
+    private static JsonNode request(Path root, String profile, Request operation) throws IOException {
         root = root.toRealPath();
         Path directory = directory(root, profile);
-        var reply = tryRequest(directory, scenario);
+        var reply = tryRequest(directory, operation);
         if (reply != null) return reply;
 
         try (var startup = lockFile(directory, "startup.lock"); var lock = startup.lock()) {
-            reply = tryRequest(directory, scenario);
+            reply = tryRequest(directory, operation);
             if (reply != null) return reply;
             Path java = Path.of(System.getProperty("java.home"), "bin", "java");
             if (!Files.isRegularFile(java)) java = java.resolveSibling("java.exe");
@@ -81,7 +87,7 @@ final class WarmWorkspace {
             child.getOutputStream().close();
             long deadline = System.nanoTime() + START_MILLIS * 1_000_000L;
             while (System.nanoTime() < deadline) {
-                reply = tryRequest(directory, scenario);
+                reply = tryRequest(directory, operation);
                 if (reply != null) return reply;
                 if (!child.isAlive() && child.exitValue() != 0)
                     throw new IOException("The warm Vernac workspace failed to start (exit " + child.exitValue() + ")");
@@ -137,7 +143,7 @@ final class WarmWorkspace {
         return FileChannel.open(directory.resolve(name), CREATE, WRITE, NOFOLLOW_LINKS);
     }
 
-    private static JsonNode tryRequest(Path directory, String scenario) throws IOException {
+    private static JsonNode tryRequest(Path directory, Request operation) throws IOException {
         Path file = directory.resolve("endpoint");
         if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) return null;
         Endpoint endpoint;
@@ -153,8 +159,9 @@ final class WarmWorkspace {
                 var request = new DataOutputStream(socket.getOutputStream());
                 request.writeUTF(PROTOCOL);
                 request.writeUTF(endpoint.token());
-                request.writeBoolean(scenario != null);
-                if (scenario != null) request.writeUTF(scenario);
+                request.writeUTF(operation.operation());
+                request.writeUTF(operation.scenario());
+                request.writeBoolean(operation.opaqueChange());
                 request.flush();
                 var input = new DataInputStream(socket.getInputStream());
                 if (!input.readBoolean()) return null;
@@ -204,6 +211,7 @@ final class WarmWorkspace {
         var executor = ScenarioDaemonLauncher.executor(root, ScenarioDaemonLauncher.classpath());
         Map<Path, ProjectOutput> previousOutputs = null;
         long revisionBase = 0;
+        boolean changedOutputs = false;
         while (true) {
             Socket connection;
             try {
@@ -217,7 +225,7 @@ final class WarmWorkspace {
                 var output = new DataOutputStream(socket.getOutputStream());
                 boolean valid = PROTOCOL.equals(input.readUTF()) && MessageDigest.isEqual(
                         endpoint.token().getBytes(StandardCharsets.UTF_8), input.readUTF().getBytes(StandardCharsets.UTF_8));
-                String scenario = valid && input.readBoolean() ? input.readUTF() : null;
+                Request request = valid ? new Request(input.readUTF(), input.readUTF(), input.readBoolean()) : null;
                 output.writeBoolean(valid);
                 output.flush();
                 if (!valid) continue;
@@ -235,15 +243,23 @@ final class WarmWorkspace {
                             revisionBase = Math.incrementExact(revision);
                         }
                     }
-                    if (scenario == null) {
+                    if (request.operation().equals("check")) {
                         var check = workspace.check(workspace.revision());
                         reply = Map.of("revision", Math.addExact(revisionBase, check.revision()),
                                 "valid", check.valid(), "diagnostics", check.diagnostics());
                     } else {
                         var outputs = projectOutputs(root);
-                        if (!Objects.equals(outputs, previousOutputs)) executor.invalidate();
+                        if (previousOutputs != null && !Objects.equals(outputs, previousOutputs)) {
+                            executor.invalidate();
+                            changedOutputs = true;
+                        }
                         previousOutputs = outputs;
-                        var run = workspace.runScenario(workspace.revision(), scenario);
+                        var run = switch (request.operation()) {
+                            case "scenario" -> workspace.runScenario(workspace.revision(), request.scenario());
+                            case "affected" -> workspace.run(workspace.revision(), changedOutputs || request.opaqueChange());
+                            default -> throw new IllegalArgumentException("Unknown warm workspace operation");
+                        };
+                        if (request.operation().equals("affected")) changedOutputs = false;
                         reply = new ScenarioRunSession.Run(Math.addExact(revisionBase, run.revision()),
                                 run.selected(), run.outcomes());
                     }

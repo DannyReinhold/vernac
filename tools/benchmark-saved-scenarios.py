@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -151,6 +152,11 @@ def measure_session(java, cp, workload, warmups, edits, transport, launcher):
         else:
             command = [str(launcher), "mcp", str(project), "mvc"]
             environment = os.environ | {"VERNAC_PROJECT_CLASSPATH": cp, "JAVA_HOME": str(Path(java).parent.parent)}
+            if transport == "mcp-shared":
+                home = project / "daemon-home"
+                home.mkdir()
+                options = environment.get("JAVA_TOOL_OPTIONS", "")
+                environment["JAVA_TOOL_OPTIONS"] = f'{options} "-Duser.home={home}"'.strip()
         with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as daemon_log:
             start = time.perf_counter_ns()
             with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -166,6 +172,8 @@ def measure_session(java, cp, workload, warmups, edits, transport, launcher):
                         def request(revision, diagnostics):
                             if transport == "mcp-background":
                                 return client.background_result(revision)
+                            if transport == "mcp-shared":
+                                return client.tool("check_shared_saved" if diagnostics else "test_shared_affected")
                             return client.tool("check_saved" if diagnostics else "test_affected_saved",
                                                revision=revision)
                     cold = measure_response(request, workload, 0, start)
@@ -187,6 +195,13 @@ def measure_session(java, cp, workload, warmups, edits, transport, launcher):
                     daemon_log.seek(0)
                     sys.stderr.write(daemon_log.read())
                     raise
+                finally:
+                    if transport == "mcp-shared":
+                        for endpoint in home.glob(".vernac-workspaces/*/endpoint"):
+                            try:
+                                os.kill(json.loads(endpoint.read_text(encoding="utf-8"))["pid"], signal.SIGTERM)
+                            except ProcessLookupError:
+                                pass
         times = sorted(sample["ms"] for sample in samples)
         return {"cold": cold, "samples": samples, "p50_ms": statistics.median(times),
                 "p95_ms": times[math.ceil(.95 * edits) - 1]}
@@ -206,7 +221,7 @@ def main():
     parser.add_argument("--sessions", type=positive_int, default=3)
     parser.add_argument("--warmups", type=positive_int, default=20)
     parser.add_argument("--edits", type=positive_int, default=100)
-    parser.add_argument("--transport", choices=("daemon", "mcp", "mcp-background"), default="daemon")
+    parser.add_argument("--transport", choices=("daemon", "mcp", "mcp-background", "mcp-shared"), default="daemon")
     parser.add_argument("--launcher", type=Path, help="path to the extracted Vernac launcher for MCP")
     parser.add_argument("--max-p95-ms", type=positive_int, help="return status 1 if any session misses this budget")
     args = parser.parse_args()

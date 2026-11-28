@@ -321,6 +321,7 @@ See <a href="https://vernac.org/tutorials/what-is-ddd.html">What is DDD?</a> and
     </extensions>
     <actions>
         <group id="org.vernac.Tools" text="Vernac" popup="true">
+            <action id="org.vernac.RunWarmTests" class="org.vernac.intellij.VernacWarmTestAction"/>
             <action id="org.vernac.DiagnoseJava" class="org.vernac.intellij.VernacDiagnoseJavaAction"/>
             <action id="org.vernac.GeneratedDebug" class="org.vernac.intellij.debug.VernacGeneratedDebugAction"
                     description="Show generated Java and raw access objects; disable Vernac facade stepping filters"/>
