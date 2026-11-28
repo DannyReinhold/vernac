@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'examples/type-modules/**'
+      - 'examples/namespace-values/**'
       - 'vernac-compiler/**'
       - 'vernac-maven-plugin/**'
       - 'vernac-runtime*/**'
@@ -42,6 +43,8 @@ jobs:
         run: |
           python3 -m unittest discover -s tools/tests -v -b
           python3 tools/release.py cli-candidate --directory "$RUNNER_TEMP/cli-release-candidate"
+      - name: Verify the namespace example
+        run: mvn -B -ntp -Drevision="$RELEASE_VERSION" -pl examples/namespace-values test
       - name: Install only the producer modules
         run: mvn -B -ntp -Drevision="$RELEASE_VERSION" -f examples/type-modules/pom.xml -pl providers -am clean install
       - name: Package and start the separate consumer through the installed CLI
