@@ -66,6 +66,42 @@ public class Main {
         assert artifact.read_bytes() == published_bytes
         print("Standalone producer, separate consumer, runnable package and failed rebuild verified.")
 
+        transitive = Path(directory) / "transitive"
+        write(transitive, "vernac-build.json", json.dumps({
+            "mainClass": "app.Main", "dependencies": ["tools.jackson.core:jackson-databind:3.1.7"]}))
+        write(transitive, "src/main/vernac/app/title.vernac", "namespace app; value Title(String);")
+        write(transitive, "src/main/java/app/Main.java", """
+package app;
+
+public class Main {
+    public static void main(String[] args) {
+        var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        System.out.println(mapper.writeValueAsString(app.domain.Title.of("transitive").string()));
+    }
+}
+""")
+        artifact = Path(build(launcher, transitive)["artifact"])
+        completed = subprocess.run(["java", "-jar", artifact], capture_output=True, text=True, timeout=30)
+        assert completed.returncode == 0 and completed.stdout.strip() == '"transitive"', completed.stderr
+        print("Standalone coordinate and transitive runtime dependency verified.")
+
+        persistent = Path(directory) / "billing"
+        example = Path(__file__).resolve().parent.parent / "examples/persistent-modules/billing"
+        shutil.copytree(example / "src/main", persistent / "src/main")
+        shutil.copyfile(example / "vernac-module.vmodule", persistent / "vernac-module.vmodule")
+        installed_version = launcher.parent.parent.name.removeprefix("vernac-")
+        write(persistent, "vernac-build.json", json.dumps({
+            "groupId": "example.modules", "artifactId": "billing", "version": "1.0.0",
+            "dependencies": [f"org.vernac:vernac-runtime-jdbc:{installed_version}",
+                             "org.springframework:spring-jdbc:7.0.10",
+                             "org.springframework:spring-context:7.0.10"]}))
+        artifact = Path(build(launcher, persistent)["artifact"])
+        with ZipFile(artifact) as archive:
+            entries = archive.namelist()
+            assert any(name.endswith("/persistence.json") for name in entries)
+            assert not any(name.startswith("db/migration/") for name in entries)
+        print("Standalone persistent module packaged its reviewed migration history.")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

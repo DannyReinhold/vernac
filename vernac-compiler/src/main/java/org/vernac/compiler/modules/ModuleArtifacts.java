@@ -13,6 +13,7 @@ import static org.vernac.compiler.modules.ModuleDescriptor.*;
 
 /** Reads data-only contracts from the resolved Maven classpath. */
 public final class ModuleArtifacts {
+    public static final String STANDALONE_BUILD = "vernac-build.json";
     private ModuleArtifacts() { }
     public static List<ModuleDescriptor> read(List<Path> classpath) throws IOException {
         List<ModuleDescriptor> result=new ArrayList<>();Set<Path> seen=new HashSet<>();
@@ -101,9 +102,12 @@ public final class ModuleArtifacts {
     private static String namespace(String name) {return name.substring(0,name.lastIndexOf('.'));}
     private static String simple(String name) {return name.substring(name.lastIndexOf('.')+1);}
     public static Path projectDirectory(Path sourceRoot) {
-        for(Path path=sourceRoot.toAbsolutePath();path!=null;path=path.getParent()) if(Files.isRegularFile(path.resolve("pom.xml"))||Files.isRegularFile(path.resolve(ModuleDefinition.FILE)))return path;
+        for(Path path=sourceRoot.toAbsolutePath();path!=null;path=path.getParent()) if(isProjectDirectory(path)||Files.isRegularFile(path.resolve(ModuleDefinition.FILE)))return path;
         Path absolute=sourceRoot.toAbsolutePath();
         return absolute.endsWith(Path.of("src","main","vernac")) ? absolute.getParent().getParent().getParent() : absolute;
+    }
+    public static boolean isProjectDirectory(Path path) {
+        return Files.isRegularFile(path.resolve("pom.xml")) || Files.isRegularFile(path.resolve(STANDALONE_BUILD));
     }
     /** Build-written editor input: no independent dependency resolution in the LSP. */
     public static List<ModuleDescriptor> editorModules(Path sourceRoot) throws IOException {

@@ -250,9 +250,9 @@ final class VernacProjectDiagnostics {
             if (root == null) {
                 diagnostics.get(entry.getValue().uri()).add(problem(
                         entry.getKey().toString().endsWith(".vapplication")
-                            ? "Application definitions must be named vernac-application.vapplication and stored beside the Maven project's pom.xml."
+                            ? "Application definitions must be named vernac-application.vapplication and stored beside pom.xml or vernac-build.json."
                             : entry.getKey().toString().endsWith(".vmodule")
-                            ? "Place vernac-module.vmodule in its source namespace directory or beside the Maven project's pom.xml."
+                            ? "Place vernac-module.vmodule in its source namespace directory or beside pom.xml or vernac-build.json."
                             : "Place this file below a workspace src/main/vernac or src/test/vernac directory."));
             } else roots.add(root);
         }
@@ -517,11 +517,13 @@ final class VernacProjectDiagnostics {
                 return candidate.getParent().getParent().resolve("src/main/vernac");
         if(file.getFileName().toString().endsWith(".vapplication")) {
             return file.getFileName().toString().equals(org.vernac.compiler.application.ApplicationDefinition.FILE)
-                    && Files.isRegularFile(file.getParent().resolve("pom.xml")) ? file.getParent().resolve("src/main/vernac") : null;
+                    && org.vernac.compiler.modules.ModuleArtifacts.isProjectDirectory(file.getParent())
+                    ? file.getParent().resolve("src/main/vernac") : null;
         }
         if(file.getFileName().toString().endsWith(".vmodule")) {
             if (!file.getFileName().toString().equals(org.vernac.compiler.modules.ModuleDefinition.FILE)) return null;
-            if (Files.isRegularFile(file.getParent().resolve("pom.xml"))) return file.getParent().resolve("src/main/vernac");
+            if (org.vernac.compiler.modules.ModuleArtifacts.isProjectDirectory(file.getParent()))
+                return file.getParent().resolve("src/main/vernac");
         }
         for (Path candidate = file.getParent(); candidate != null; candidate = candidate.getParent()) {
             if(candidate.endsWith(Path.of("target","vernac-module-contracts"))) return candidate.getParent().getParent().resolve("src/main/vernac");

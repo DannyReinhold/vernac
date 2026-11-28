@@ -136,6 +136,7 @@ jobs:
         run: |
           set -euo pipefail
           mvn -B -ntp -Drevision="$RELEASE_VERSION" -pl vernac-compiler -am -Pcli-distribution -DskipTests package
+          mvn -B -ntp -Drevision="$RELEASE_VERSION" -pl vernac-runtime-jdbc -am -DskipTests install
           python3 tools/release.py cli-candidate --directory cli-release-candidate
           install=$(mktemp -d)
           unzip -q "cli-release-candidate/vernac-$RELEASE_VERSION-cli.zip" -d "$install"
@@ -164,6 +165,15 @@ jobs:
           path: release-candidate/
           if-no-files-found: error
           retention-days: 90
+
+      - name: Check two editor sessions through the packaged shared daemon
+        shell: bash
+        run: |
+          install=$(mktemp -d)
+          unzip -q "cli-release-candidate/vernac-$RELEASE_VERSION-cli.zip" -d "$install"
+          unzip -q "release-candidate/vernac-intellij-$RELEASE_VERSION-plugin.zip" -d "$install/plugin"
+          timeout 90 python3 tools/verify-shared-editor.py "$install/vernac-$RELEASE_VERSION/bin/vernac" \
+            "$install/plugin/vernac-intellij/server/vernac-lsp.jar"
 
       - name: Measure shared workspace diagnostics and affected scenarios
         id: performance

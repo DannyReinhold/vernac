@@ -17,7 +17,9 @@ import java.util.Set;
 
 /** CLI for a saved workspace check, test run, application build or local daemon session. */
 public final class ScenarioCli {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final class Json {
+        private static final JsonMapper MAPPER = JsonMapper.builder().build();
+    }
 
     private ScenarioCli() { }
 
@@ -30,6 +32,18 @@ public final class ScenarioCli {
     private static int execute(String[] args, PrintStream output) {
         try {
             if (args.length < 1) return usage(output);
+            if (args[0].equals("editor")) {
+                if (args.length < 3 || args.length > 4
+                        || args.length == 4 && !ScenarioDaemonLauncher.PROFILES.contains(args[3])) return 2;
+                try {
+                    WarmWorkspace.bridgeEditor(Path.of(args[1]), args.length == 4 ? args[3] : null,
+                            Path.of(args[2]), System.in, output);
+                    return 0;
+                } catch (IOException | RuntimeException failure) {
+                    System.err.println("Vernac editor bridge: " + failure.getMessage());
+                    return 2;
+                }
+            }
             if (args[0].equals("build")) return build(args, output);
             if (!Set.of("check", "test", "daemon", "mcp").contains(args[0])) return usage(output);
             boolean test = args[0].equals("test");
@@ -111,13 +125,10 @@ public final class ScenarioCli {
         }
         Path root = (workspace == null ? Path.of(".") : workspace).toRealPath();
         if (development) {
-            var reply = JSON.readTree(DevelopmentBuildServer.build(root));
-            write(output, reply);
-            return switch (reply.path("status").asText()) {
-                case "activated" -> 0;
-                case "invalid", "rebuild_required" -> 1;
-                default -> 2;
-            };
+            var reply = DevelopmentBuildServer.request(root);
+            output.writeBytes(reply.json());
+            output.println();
+            return reply.exitCode();
         }
         if (Files.isRegularFile(root.resolve(StandaloneProjectBuild.DESCRIPTOR))) {
             if (Files.isRegularFile(root.resolve("pom.xml")))
@@ -150,6 +161,6 @@ public final class ScenarioCli {
     }
 
     private static void write(PrintStream output, Object result) {
-        output.println(JSON.writeValueAsString(result));
+        output.println(Json.MAPPER.writeValueAsString(result));
     }
 }

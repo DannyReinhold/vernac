@@ -8,7 +8,11 @@ import org.vernac.compiler.modules.ModuleArtifacts;
 import org.vernac.compiler.modules.ModuleContracts;
 import org.vernac.compiler.modules.ModuleDefinition;
 import org.vernac.compiler.modules.ModuleDescriptor;
+import org.vernac.compiler.modules.ModulePersistence;
+import org.vernac.compiler.persistence.SchemaBuilder;
+import org.vernac.compiler.persistence.SchemaHistory;
 import org.vernac.compiler.persistence.SchemaModel;
+import org.vernac.compiler.persistence.SqlNames;
 import org.vernac.runtime.ValueObject;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -36,15 +40,16 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 /** Builds conventional source and resource roots with the JDK and an explicit local classpath. */
 final class StandaloneProjectBuild {
-    static final String DESCRIPTOR = "vernac-build.json";
+    static final String DESCRIPTOR = ModuleArtifacts.STANDALONE_BUILD;
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    record Configuration(String mainClass, List<String> jars, String groupId, String artifactId, String version) { }
+    record Configuration(String mainClass, List<String> jars, String groupId, String artifactId, String version,
+                         List<String> dependencies, Boolean development) { }
 
     private StandaloneProjectBuild() { }
 
     static Path packageProject(Path root) throws IOException {
-        var config = JSON.readValue(Files.readString(root.resolve(DESCRIPTOR)), Configuration.class);
+        var config = configuration(root);
         if (config.mainClass() != null && !config.mainClass().matches("[a-zA-Z_$][a-zA-Z0-9_$]*(\\.[a-zA-Z_$][a-zA-Z0-9_$]*)*"))
             throw new IllegalArgumentException("Expected a Java mainClass in " + DESCRIPTOR);
         var module = root.resolve(ModuleDefinition.FILE);
@@ -53,12 +58,14 @@ final class StandaloneProjectBuild {
         var dependencies = new ArrayList<Path>();
         dependencies.add(library(ValueObject.class));
         dependencies.add(library(org.jspecify.annotations.NullMarked.class));
-        for (String dependency : config.jars() == null ? List.<String>of() : config.jars()) {
-            var path = root.resolve(dependency).normalize();
-            if (Path.of(dependency).isAbsolute() || !path.startsWith(root) || !path.toString().endsWith(".jar")
-                    || !Files.isRegularFile(path) || !path.toRealPath().startsWith(root))
-                throw new IllegalArgumentException("Expected a local dependency JAR inside the project: " + dependency);
-            dependencies.add(path.toRealPath());
+        var projectDependencies = projectDependencies(root, config);
+        dependencies.addAll(projectDependencies);
+        var development = Boolean.TRUE.equals(config.development()) ? DevelopmentWorkspace.captureStandalone(root, projectDependencies) : null;
+        if (development != null) {
+            if (Files.isRegularFile(module)) throw new IOException("Development builds require a runnable application");
+            dependencies.add(library(DevelopmentBuildServer.class));
+            for (var file : files(library(DevelopmentBuildServer.class).getParent()))
+                if (file.toString().endsWith(".jar") && !dependencies.contains(file)) dependencies.add(file);
         }
 
         Path output = directory(root.resolve("target"));
@@ -73,17 +80,23 @@ final class StandaloneProjectBuild {
             }
             var sourceRoot = root.resolve("src/main/vernac");
             var modules = ModuleArtifacts.read(classpath);
-            if (modules.stream().anyMatch(ModuleDescriptor::persistent))
-                throw new IllegalArgumentException("Persistent module consumers require the Maven build");
             var compiler = new VernacCompiler();
             var project = compiler.analyzeProject(sourceRoot, modules);
-            var result = compiler.generate(project, SchemaModel.empty(), Map.of());
 
             Path application = root.resolve(ApplicationDefinition.FILE);
             var definition = Files.isRegularFile(application)
                     ? ApplicationDefinition.parse(application, Files.readString(application))
                     : new ApplicationDefinition("internal", List.of(), List.of());
             boolean publishesModule = Files.isRegularFile(module);
+            if (development != null && !modules.isEmpty())
+                throw new IOException("Development builds do not support Vernac module dependencies");
+            definition.requireBuildSupport();
+            var history = root.resolve("src/main/vernac-schema/history");
+            var migrations = root.resolve(publishesModule ? "src/main/vernac-schema/migration" : "src/main/resources/db/migration");
+            var previous = new SchemaHistory(history, migrations).read();
+            var options = new SchemaBuilder.Options(publishesModule,
+                    !publishesModule && ApplicationBindings.requiresDelivery(definition, project, modules));
+            var result = compiler.generate(project, previous, Map.of(), options);
             var composition = ApplicationBindings.generate(definition, project, modules,
                     result.generatedFiles(), publishesModule);
             GeneratedSourceWriter.write(composition.files(), generated, result.debugMap());
@@ -99,8 +112,20 @@ final class StandaloneProjectBuild {
             Path resources = root.resolve("src/main/resources");
             for (var file : files(resources))
                 Files.copy(file, asset(classes, resources.relativize(file).toString()));
-            if (composition.configuration().isPresent())
+            if (composition.configuration().isPresent()) {
                 Files.writeString(asset(classes, ApplicationBindings.IMPORTS), composition.configuration().get() + "\n");
+                if (modules.stream().anyMatch(ModuleDescriptor::persistent)) {
+                    var schema = new SchemaBuilder(project, previous, Map.of(), options).build();
+                    var owned = new java.util.TreeSet<String>();
+                    for (var source : files(history)) {
+                        if (source.toString().endsWith(".json"))
+                            addOwned(owned, SchemaModel.JSON.readValue(Files.readString(source), SchemaHistory.Snapshot.class).model());
+                    }
+                    addOwned(owned, schema);
+                    ModuleDescriptor.write(asset(classes, ApplicationBindings.schemaResource(definition.name())),
+                            Map.of("schema", schema, "ownedTables", owned));
+                }
+            }
             ModuleDescriptor.write(asset(classes, RoleDeclarations.RESOURCE), new RoleDeclarations().catalog(project));
             for (var view : project.webTemplates().entrySet())
                 Files.writeString(asset(classes, "templates/" + view.getKey()), view.getValue());
@@ -110,9 +135,22 @@ final class StandaloneProjectBuild {
                     throw new IllegalArgumentException("Published modules require groupId, artifactId and version");
                 var descriptor = ModuleContracts.publish(ModuleDefinition.parse(module, Files.readString(module)), project,
                         composition.files(), config.groupId(), config.artifactId(), config.version(), modules);
-                if (descriptor.persistent())
-                    throw new IllegalArgumentException("Publishing persistent modules requires the Maven build");
+                if (descriptor.persistent() || files(history).stream().anyMatch(path -> path.toString().endsWith(".json"))) {
+                    if (Files.exists(resources.resolve("db/migration")))
+                        throw new IOException("Published module SQL belongs in src/main/vernac-schema/migration");
+                    var schema = new SchemaBuilder(project, previous, Map.of(), options).build();
+                    var bundle = ModulePersistence.prepare(descriptor.module(), schema, history, migrations);
+                    ModulePersistence.verify(bundle.descriptor(), bundle.resources());
+                    for (var file : bundle.resources().entrySet())
+                        Files.write(asset(classes, file.getKey()), file.getValue());
+                    if (!descriptor.persistent()) descriptor = descriptor.withPersistentHistory();
+                }
                 ModuleDescriptor.write(asset(classes, ModuleDescriptor.RESOURCE), descriptor);
+            }
+            if (development != null) {
+                if (!development.fingerprint().equals(development.refresh().fingerprint()))
+                    throw new IOException("Development inputs changed during packaging. Rebuild and retry.");
+                Files.writeString(asset(classes, DevelopmentWorkspace.BASELINE_RESOURCE), development.fingerprint() + "\n");
             }
             var manifest = new Manifest();
             var attributes = manifest.getMainAttributes();
@@ -124,19 +162,53 @@ final class StandaloneProjectBuild {
                 manifestEntries.add("vernac-libs/" + publishLibrary(dependency, libraries));
             attributes.put(Attributes.Name.CLASS_PATH, String.join(" ", manifestEntries));
             Path archive = staging.resolve("application.jar");
-            try (var jar = new JarOutputStream(Files.newOutputStream(archive), manifest)) {
-                for (Path file : files(classes)) {
-                    jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
-                    Files.copy(file, jar);
+            try (var jar = new JarOutputStream(Files.newOutputStream(archive), manifest);
+                 var entries = Files.walk(classes)) {
+                for (Path file : entries.filter(path -> !path.equals(classes)).sorted().toList()) {
+                    String name = classes.relativize(file).toString().replace('\\', '/');
+                    boolean directory = Files.isDirectory(file, NOFOLLOW_LINKS);
+                    jar.putNextEntry(new JarEntry(directory ? name + "/" : name));
+                    if (!directory) Files.copy(file, jar);
                     jar.closeEntry();
                 }
             }
+            Path index = staging.resolve("vernac-module-index.json");
+            ModuleDescriptor.write(index, modules);
+            Files.move(index, output.resolve(index.getFileName()), ATOMIC_MOVE, REPLACE_EXISTING);
             return Files.move(archive, output.resolve("vernac-standalone.jar"), ATOMIC_MOVE, REPLACE_EXISTING);
         } finally {
             try (var paths = Files.walk(staging)) {
                 for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
+    }
+
+    private static void addOwned(java.util.Set<String> owned, SchemaModel schema) {
+        schema.tables().forEach(table ->
+                owned.add(SqlNames.physical(table.namespace()) + "/" + SqlNames.physical(table.name())));
+    }
+
+    static Configuration configuration(Path root) throws IOException {
+        try {
+            var configuration = JSON.readValue(Files.readString(root.resolve(DESCRIPTOR)), Configuration.class);
+            if (configuration == null) throw new IOException("Missing standalone build configuration");
+            return configuration;
+        } catch (tools.jackson.core.JacksonException failure) {
+            throw new IOException("Invalid " + DESCRIPTOR + ": " + failure.getOriginalMessage(), failure);
+        }
+    }
+
+    static List<Path> projectDependencies(Path root, Configuration config) throws IOException {
+        var dependencies = new ArrayList<Path>();
+        for (String dependency : config.jars() == null ? List.<String>of() : config.jars()) {
+            var path = root.resolve(dependency).normalize();
+            if (Path.of(dependency).isAbsolute() || !path.startsWith(root) || !path.toString().endsWith(".jar")
+                    || !Files.isRegularFile(path) || !path.toRealPath().startsWith(root))
+                throw new IllegalArgumentException("Expected a local dependency JAR inside the project: " + dependency);
+            dependencies.add(path.toRealPath());
+        }
+        dependencies.addAll(StandaloneDependencies.resolve(config.dependencies()));
+        return List.copyOf(dependencies);
     }
 
     private static String publishLibrary(Path copy, Path libraries) throws IOException {
@@ -192,7 +264,7 @@ final class StandaloneProjectBuild {
         if (sources.isEmpty()) throw new IOException("No Java sources to compile");
         var compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) throw new IOException("Standalone builds require a JDK");
-        var arguments = new ArrayList<>(List.of("--release", "21", "-encoding", "UTF-8", "-proc:none",
+        var arguments = new ArrayList<>(List.of("--release", "21", "-encoding", "UTF-8", "-parameters", "-proc:none",
                 "-d", output.toString(), "-classpath",
                 String.join(java.io.File.pathSeparator, classpath.stream().map(Path::toString).toList())));
         sources.forEach(source -> arguments.add(source.toString()));

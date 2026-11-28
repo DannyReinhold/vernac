@@ -263,8 +263,9 @@ editor buffer and closes it to verify that diagnostics follow the saved sources 
 The language server now uses the daemon's revision store to capture production and scenario
 sources together for each workspace. Open buffers take precedence over disk, and obsolete LSP
 document versions cannot replace them. Parsing, scenario diagnostics and source positions use
-that capture. The language server hosts its own private store in process and keeps editor error
-recovery and typed references. Connecting editor clients to the same daemon process remains open.
+that capture. With a matching CLI installed and `VERNAC_HOME` configured, IntelliJ starts
+the language server session inside the shared workspace daemon. Each editor connection has
+its own buffers, error recovery and typed references. Closing an editor releases that session.
 
 ### Structured model operations for agents
 
@@ -371,8 +372,9 @@ IntelliJ offers **Tools → Vernac → Run Warm Tests**. Set `VERNAC_HOME` to th
 CLI distribution before launching IntelliJ. Optionally set `VERNAC_TEST_PROFILE` and use
 the same profile when launching the CLI and MCP. Match the JDK and optional
 `VERNAC_PROJECT_CLASSPATH` across clients to share their process. The action saves documents
-and runs the named scenario or the affected scenarios. The language server handles live
-editor diagnostics and completion in its own process.
+and runs the named scenario or the affected scenarios. The same configuration routes
+live diagnostics, completion and navigation through a private editor session in the daemon.
+Without `VERNAC_HOME`, IntelliJ starts its bundled language server directly.
 Running the packaged application does not require the workspace daemon. The opt-in
 `vernac build --dev` path talks to the running development application.
 
@@ -384,16 +386,20 @@ and outcome. A Maven failure exits with status 1 and includes `mavenExitCode`. C
 launcher errors exit with status 2. This is the cold path for Maven-backed applications.
 
 To use the JDK-only build, put `vernac-build.json` beside `src/main/vernac` instead of
-`pom.xml`. A runnable project specifies `{"mainClass":"app.Main"}`. Add `jars` with an
-ordered list of project-relative paths to supply resolved dependency JARs. The installed
+`pom.xml`. A runnable project specifies `{"mainClass":"app.Main"}`. Add `dependencies`
+with exact Maven coordinates to resolve the runtime classpath, including transitive dependencies,
+from the local Maven repository or Maven Central. Add `jars` for project-relative JAR
+files, including modules that have not been installed or published. The installed
 CLI compiles Vernac and handwritten Java for Java 21 and packages resources into
 `target/vernac-standalone.jar`. Keep the sibling `target/vernac-libs` directory when
 moving the artifact. Run it with `java -jar target/vernac-standalone.jar`.
 
 To publish a type module, provide `vernac-module.vmodule` and `groupId`, `artifactId`
 and `version` in the build descriptor. Supply the resulting module JAR and its dependency
-JARs in the consumer's `jars` list. Maven remains the build path for persistent modules,
-automatic Maven dependency resolution and Boot's repackaging layout.
+JARs in the consumer's `jars` list. For a persistent module, place reviewed history in
+`src/main/vernac-schema/history` and module migrations in `src/main/vernac-schema/migration`.
+The build verifies and packages them under the module's identity. An activating
+application supplies the JDBC starter and the modules' runtime dependencies.
 
 | Proposed command | Contract to implement and test |
 | --- | --- |
@@ -464,6 +470,13 @@ The opt-in Maven build writes the baseline into the packaged application. Start 
 matching saved workspace before editing. The compiler stays warm in the application JVM. The CLI
 sends a build request over an authenticated loopback connection using the workspace's
 `.vernac-dev` directory. Exclude this local directory from version control.
+
+For a standalone development package, set `"development":true` in `vernac-build.json`
+and run `vernac build`. Use the same Spring configuration and launch the resulting
+`target/vernac-standalone.jar` from the workspace. The package records the build
+descriptor and resolved dependency files in the baseline fingerprint. Changes to their
+contents require rebuilding. The live-update path supports single applications without Vernac
+module dependencies.
 
 `activated` exits with status 0. `invalid` and `rebuild_required` exit with status 1 and keep the
 last valid revision live. Transport or execution errors exit with status 2. Changes to Java,
