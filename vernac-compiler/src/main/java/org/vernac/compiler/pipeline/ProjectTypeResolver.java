@@ -43,8 +43,10 @@ public final class ProjectTypeResolver {
         return List.copyOf(completions);
     }
 
-    ResolvedProject resolveSnapshot(VernacProject project, Map<Path, String> configuration) {
-        return resolve(project, false, configuration, false);
+    ResolvedProject resolveSnapshot(VernacProject project, Map<Path, String> configuration,
+                                    Consumer<NativeValidationCompiler.ModelRelation> relations) {
+        return resolve(project, false, configuration, false,
+                new NativeValidationCompiler.Editor(null, null, null, relations));
     }
 
     private ResolvedProject resolve(VernacProject project, boolean strict, Map<Path, String> configurationSnapshots,

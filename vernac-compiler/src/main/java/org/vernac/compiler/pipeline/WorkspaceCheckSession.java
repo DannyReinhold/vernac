@@ -4,11 +4,13 @@ package org.vernac.compiler.pipeline;
 
 import org.vernac.compiler.analyzer.CompilerDiagnostic;
 import org.vernac.compiler.analyzer.SemanticValidationException;
+import org.vernac.compiler.generator.NativeValidationCompiler;
 import org.vernac.compiler.modules.ModuleArtifacts;
 import org.vernac.compiler.modules.ModuleDescriptor;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -16,8 +18,12 @@ import java.util.Optional;
 /** Checks isolated source revisions against fixed module inputs. */
 public final class WorkspaceCheckSession {
     public record Check(long revision, Optional<ResolvedProject> project, List<CompilerDiagnostic> diagnostics,
-                        VernacProjectLoader.ParseStatistics parsing, boolean reusedCheck) {
-        public Check { diagnostics = List.copyOf(diagnostics); }
+                        VernacProjectLoader.ParseStatistics parsing, boolean reusedCheck,
+                        List<NativeValidationCompiler.ModelRelation> nativeRelations) {
+        public Check {
+            diagnostics = List.copyOf(diagnostics);
+            nativeRelations = List.copyOf(nativeRelations);
+        }
     }
 
     private final VernacProjectLoader.ParseSession parser;
@@ -36,15 +42,17 @@ public final class WorkspaceCheckSession {
     public synchronized Check check(VersionedSources.Snapshot snapshot) throws IOException {
         if (snapshot.equals(last)) {
             return new Check(result.revision(), result.project(), result.diagnostics(),
-                    new VernacProjectLoader.ParseStatistics(0, 0), true);
+                    new VernacProjectLoader.ParseStatistics(0, 0), true, result.nativeRelations());
         }
         Check checked;
         try {
             var project = ModuleArtifacts.merge(parser.loadSnapshot(snapshot.sources()), modules);
-            var resolved = resolver.resolveSnapshot(project, configuration);
-            checked = new Check(snapshot.revision(), Optional.of(resolved), resolved.diagnostics(), parser.statistics(), false);
+            var relations = new ArrayList<NativeValidationCompiler.ModelRelation>();
+            var resolved = resolver.resolveSnapshot(project, configuration, relations::add);
+            checked = new Check(snapshot.revision(), Optional.of(resolved), resolved.diagnostics(), parser.statistics(), false,
+                    relations);
         } catch (SemanticValidationException failure) {
-            checked = new Check(snapshot.revision(), Optional.empty(), failure.diagnostics(), parser.statistics(), false);
+            checked = new Check(snapshot.revision(), Optional.empty(), failure.diagnostics(), parser.statistics(), false, List.of());
         }
         last = snapshot;
         result = checked;

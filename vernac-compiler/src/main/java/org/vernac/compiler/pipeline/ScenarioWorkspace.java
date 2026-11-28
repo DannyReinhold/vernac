@@ -141,6 +141,11 @@ public final class ScenarioWorkspace {
         return new QueriedType(revision, type);
     }
 
+    Map<String, Object> inspect(long revision, String operation, tools.jackson.databind.JsonNode request)
+            throws IOException {
+        return planning.inspection(inputs(revision), root, configuration, modules).query(revision, operation, request);
+    }
+
     VersionedSources.Put previewAddValueField(long revision, Path path, String identity, String name,
                                               String type, boolean optional) {
         var snapshot = sources.snapshot(revision);

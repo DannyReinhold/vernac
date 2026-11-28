@@ -44,6 +44,7 @@ public final class ScenarioCli {
                     return 2;
                 }
             }
+            if (args[0].equals("model")) return model(args, output);
             if (args[0].equals("build")) return build(args, output);
             if (!Set.of("check", "test", "daemon", "mcp").contains(args[0])) return usage(output);
             boolean test = args[0].equals("test");
@@ -114,6 +115,48 @@ public final class ScenarioCli {
         }
     }
 
+    private static int model(String[] args, PrintStream output) throws IOException {
+        if (args.length < 2) return usage(output);
+        var operation = switch (args[1]) {
+            case "list" -> "listSymbols";
+            case "describe" -> "describeSymbol";
+            case "relationships" -> "findRelationships";
+            default -> null;
+        };
+        if (operation == null) return usage(output);
+        var fields = switch (operation) {
+            case "listSymbols" -> Set.of("namespace", "module", "kind", "query", "offset", "limit");
+            case "describeSymbol" -> Set.of("symbol");
+            default -> Set.of("symbol", "direction", "kind", "offset", "limit");
+        };
+        var request = Json.MAPPER.createObjectNode();
+        var seen = new java.util.HashSet<String>();
+        Path root = Path.of(".");
+        String profile = null;
+        for (int index = 2; index < args.length; index += 2) {
+            String flag = args[index];
+            if (!flag.startsWith("--") || index + 1 == args.length || !seen.add(flag)) return usage(output);
+            String value = args[index + 1];
+            String key = flag.substring(2);
+            switch (key) {
+                case "workspace" -> root = Path.of(value);
+                case "profile" -> {
+                    if (!ScenarioDaemonLauncher.PROFILES.contains(value)) return usage(output);
+                    profile = value;
+                }
+                default -> {
+                    if (!fields.contains(key)) return usage(output);
+                    if (key.equals("offset") || key.equals("limit")) request.put(key, Integer.parseInt(value));
+                    else request.put(key, value);
+                }
+            }
+        }
+        var reply = WarmWorkspace.inspect(root, profile, operation, request);
+        write(output, reply);
+        if (!reply.has("error")) return 0;
+        return reply.path("error").asText().equals("diagnostics") ? 1 : 2;
+    }
+
     private static int build(String[] args, PrintStream output) throws IOException {
         boolean development = false;
         Path workspace = null;
@@ -156,7 +199,8 @@ public final class ScenarioCli {
     private static int usage(PrintStream output) {
         write(output, Map.of("error", "usage", "message",
                 "Usage: vernac <check [--warm]|test [--warm]|daemon|mcp> [workspace [domain|mvc|postgres]]"
-                        + " [--scenario <id> | --opaque-change (warm affected tests only)] or vernac build [--dev] [workspace]"));
+                        + " [--scenario <id> | --opaque-change (warm affected tests only)] or vernac build [--dev] [workspace]"
+                        + " or vernac model <list|describe|relationships> [--workspace <path>] [--profile <profile>] [--symbol <id>] [filters]"));
         return 2;
     }
 

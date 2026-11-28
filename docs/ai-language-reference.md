@@ -8,6 +8,7 @@ narrow the next lookup.
 
 | Task | Read |
 | --- | --- |
+| Find a use case, permission, event or scenario on 0.7.0 | [Inspect the model without reading every file](ai/inspect-model.md) |
 | Start in an empty directory | [A minimal POM, task model and executable Vernac test](ai/start-model.md) |
 | Change a state transition | [Add reopening and test identity and state](ai/change-aggregate.md) |
 | Filter a repository result | [Add a typed query and call the generated interface](ai/add-query.md) |
@@ -15,7 +16,7 @@ narrow the next lookup.
 | Check the action on a particular row | [Test a view action through the rendered form](ai/test-view-action.md) |
 | Generate or review a migration | [Build and migration commands](ai-tools-reference.md#generate-the-initial-or-next-migration-candidate) |
 
-These pages target **Vernac 0.6.0** and use Java-backed behavior bodies and Vernac test suites.
+The modeling examples target **Vernac 0.6.0** and use Java-backed behavior bodies and Vernac test suites.
 On a later development branch, keep the project's pinned version and consult its matching contracts.
 
 For an exact rule, open the relevant [language contract](contracts/index.md). To find a passage in

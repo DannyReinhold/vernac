@@ -47,7 +47,7 @@ final class WarmWorkspace {
     private static final int START_MILLIS = 10_000;
     private static final int REPLY_MILLIS = 60_000;
     private static final int MAX_REPLY = 16 * 1024 * 1024;
-    private static final String PROTOCOL = "vernac-workspace-v4";
+    private static final String PROTOCOL = "vernac-workspace-v5";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HexFormat HEX = HexFormat.of();
 
@@ -68,6 +68,16 @@ final class WarmWorkspace {
 
     static JsonNode testAffected(Path root, String profile, boolean opaqueChange) throws IOException {
         return request(root, profile, new Request("affected", "", opaqueChange));
+    }
+
+    static JsonNode inspect(Path root, String profile, String operation, JsonNode parameters) throws IOException {
+        var query = JSON.createObjectNode();
+        query.put("operation", operation);
+        query.set("parameters", parameters);
+        // The request slot is a bounded modified-UTF string shared with named scenario requests.
+        String payload = JSON.writeValueAsString(query);
+        if (payload.length() > 16_000) throw new IllegalArgumentException("Model query is too large");
+        return request(root, profile, new Request("inspect", payload, false));
     }
 
     private static JsonNode request(Path root, String profile, Request operation) throws IOException {
@@ -340,6 +350,12 @@ final class WarmWorkspace {
                         var check = workspace.check(workspace.revision());
                         reply = Map.of("revision", Math.addExact(revisionBase, check.revision()),
                                 "valid", check.valid(), "diagnostics", check.diagnostics());
+                    } else if (request.operation().equals("inspect")) {
+                        var query = JSON.readTree(request.scenario());
+                        long revision = workspace.revision();
+                        var inspection = workspace.inspect(revision, query.path("operation").asText(), query.path("parameters"));
+                        inspection.put("revision", Math.addExact(revisionBase, revision));
+                        reply = inspection;
                     } else {
                         var outputs = projectOutputs(root);
                         if (previousOutputs != null && !Objects.equals(outputs, previousOutputs)) {
@@ -358,6 +374,9 @@ final class WarmWorkspace {
                     }
                 } catch (SemanticValidationException failure) {
                     reply = Map.of("error", "diagnostics", "diagnostics", failure.diagnostics());
+                } catch (IllegalArgumentException failure) {
+                    reply = Map.of("error", request.operation().equals("inspect") ? "invalid_request" : "execution_error",
+                            "message", String.valueOf(failure.getMessage()));
                 } catch (IOException | RuntimeException failure) {
                     reply = Map.of("error", "execution_error", "message", String.valueOf(failure.getMessage()));
                 }

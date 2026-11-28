@@ -110,6 +110,8 @@ public final class ScenarioDaemon implements AutoCloseable {
             }
             case "apply" -> edit(request, false);
             case "applyChecked" -> edit(request, true);
+            case "listSymbols", "describeSymbol", "findRelationships" ->
+                workspace(request).inspect(revision(request), requiredText(request, "op"), request);
             case "describeType" -> workspace(request).describeType(revision(request), requiredText(request, "type"));
             case "previewAddValueField" -> preview(revision(request), workspace(request)
                     .previewAddValueField(revision(request), Path.of(requiredText(request, "path")),

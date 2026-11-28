@@ -29,6 +29,7 @@ final class VernacMcpServer {
     private static final String PROTOCOL = "2025-11-25";
     private static final Set<String> PROTOCOLS = Set.of(PROTOCOL, "2025-06-18");
     private static final Map<String, String> TEXT = Map.of("type", "string");
+    private static final Map<String, Object> PAGE_LIMIT = Map.of("type", "integer", "minimum", 1, "maximum", 50);
     private static final Map<String, Object> REVISION = Map.of("type", "integer", "minimum", 0);
     private static final Map<String, String> BOOLEAN = Map.of("type", "boolean");
     private static final Map<String, Object> EDITS = Map.of("type", "array", "items",
@@ -72,6 +73,14 @@ final class VernacMcpServer {
                     Map.of("opaqueChange", BOOLEAN)),
             overlay("test_scenario", "runScenario", "Run one named scenario at an overlay revision.",
                     Map.of("scenario", TEXT), "scenario"),
+            tool("list_symbols", "listSymbols", "Search saved Vernac symbols by namespace, module, kind or name. Supply client and revision for a private overlay.",
+                    inspectionFields(Map.of("namespace", TEXT, "module", TEXT, "kind", TEXT, "query", TEXT,
+                            "offset", REVISION, "limit", PAGE_LIMIT))),
+            tool("describe_symbol", "describeSymbol", "Read a symbol's contract and source position using its exact ID. Supply client and revision for an overlay.",
+                    inspectionFields(Map.of("symbol", TEXT)), "symbol"),
+            tool("find_relationships", "findRelationships", "Follow direct typed relationships for a symbol. Supply client and revision for an overlay.",
+                    inspectionFields(Map.of("symbol", TEXT, "direction", Map.of("enum", List.of("incoming", "outgoing", "both")),
+                            "kind", TEXT, "offset", REVISION, "limit", PAGE_LIMIT)), "symbol"),
             overlay("describe_type", "describeType", "Read fields and declared methods for a qualified Vernac type.",
                     Map.of("type", TEXT), "type"),
             overlay("preview_add_value_field", "previewAddValueField", "Preview adding a field to a value object.",
@@ -195,6 +204,23 @@ final class VernacMcpServer {
                 return toolResult(Map.of("code", "invalid_request", "message", failure.getMessage()), true);
             }
         }
+        if (Set.of("listSymbols", "describeSymbol", "findRelationships").contains(tool.operation())) {
+            if (input.has("client") != input.has("revision"))
+                return toolResult(new ScenarioDaemon.Problem("invalid_request",
+                        "Supply client and revision together for a private overlay.", null), true);
+            if (!input.has("client")) {
+                try {
+                    var result = WarmWorkspace.inspect(workspace, profile, tool.operation(), input);
+                    if (!result.has("error")) return toolResult(result, false);
+                    return toolResult(new ScenarioDaemon.Problem(result.path("error").asText(),
+                            result.path("message").asText("Model inspection failed"), result.get("diagnostics")), true);
+                } catch (IllegalArgumentException failure) {
+                    return toolResult(new ScenarioDaemon.Problem("invalid_request", failure.getMessage(), null), true);
+                } catch (IOException failure) {
+                    return toolResult(new ScenarioDaemon.Problem("execution_error", failure.getMessage(), null), true);
+                }
+            }
+        }
         if (Set.of("checkSharedSaved", "testSharedScenario", "testSharedAffected").contains(tool.operation())) {
             try {
                 var opaque = input.path("opaqueChange");
@@ -229,6 +255,12 @@ final class VernacMcpServer {
     private static Tool tool(String name, String operation, String description, Map<String, ?> properties,
                              String... required) {
         return new Tool(name, operation, description, schema(properties, required));
+    }
+
+    private static Map<String, Object> inspectionFields(Map<String, ?> properties) {
+        var fields = new HashMap<String, Object>(properties);
+        fields.putAll(Map.of("client", TEXT, "revision", REVISION));
+        return fields;
     }
 
     private static Tool overlay(String name, String operation, String description, Map<String, ?> properties,

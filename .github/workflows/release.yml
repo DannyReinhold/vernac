@@ -141,6 +141,7 @@ jobs:
           install=$(mktemp -d)
           unzip -q "cli-release-candidate/vernac-$RELEASE_VERSION-cli.zip" -d "$install"
           python3 tools/verify-standalone-build.py "$install/vernac-$RELEASE_VERSION/bin/vernac"
+          python3 tools/verify-model-inspection.py "$install/vernac-$RELEASE_VERSION/bin/vernac"
 
       - name: Archive CLI candidate
         uses: actions/upload-artifact@v4
