@@ -35,6 +35,13 @@ Java normally lives in `target/generated-sources/vernac/`. Edit Vernac and
 handwritten Java; do not repair generated Java by hand. Build output is not the
 source of truth for schema history.
 
+## Inspect the 0.7 model using the CLI or MCP
+
+Start with the [short model inspection guide](ai/inspect-model.md). The saved-source commands
+`vernac model list`, `vernac model describe` and `vernac model relationships` use the shared
+warm daemon and write JSON. The same reads are available as `list_symbols`, `describe_symbol`
+and `find_relationships` over MCP, including private overlays.
+
 ## Connect the 0.7 development CLI over MCP
 
 Configure a local stdio MCP client to launch the installed CLI. The second argument is the

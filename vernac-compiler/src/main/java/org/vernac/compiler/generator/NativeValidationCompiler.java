@@ -39,7 +39,20 @@ public final class NativeValidationCompiler {
     /** An empty argument list denotes a field or a single keyword part that already has arguments. */
     public record Completion(String name, List<String> arguments, boolean keyword) { }
 
-    public record Editor(Consumer<Reference> references, SourceLocation cursor, Consumer<Completion> completions) { }
+    public record ModelRelation(TopLevelDefinition owner, String kind, SourceLocation target,
+                                SourceLocation source, String detail) { }
+
+    public record Editor(Consumer<Reference> references, SourceLocation cursor, Consumer<Completion> completions,
+                         Consumer<ModelRelation> relations) {
+        public Editor(Consumer<Reference> references, SourceLocation cursor, Consumer<Completion> completions) {
+            this(references, cursor, completions, null);
+        }
+    }
+
+    private void relation(String kind, SourceLocation target, KeywordExpression.Message message) {
+        if (editor != null && editor.relations() != null)
+            editor.relations().accept(new ModelRelation(owner, kind, target, message.location(), message.selector()));
+    }
 
     NativeValidationCompiler(TopLevelDefinition owner, ResolvedProject project) {
         this(owner, project, List.of(), List.of(), List.of(), false, null);
@@ -524,6 +537,7 @@ public final class NativeValidationCompiler {
         if (nothing && effect == MethodNode.Mode.READ)
             throw error(message, "Native keyword read must return a value");
         referenceSelector(message, method.location(), method.parameters());
+        relation(method.mode() == MethodNode.Mode.MODIFY ? "modifies" : "calls", receiver.location(), message);
         var args = arguments(message, method.parameters());
         var invocation = CodeBlock.of("$L.$N($L)", target, method.name(), args.values());
         var lambdaBody = nothing ? CodeBlock.of("{ $L; return true; }", invocation) : invocation;
@@ -549,6 +563,7 @@ public final class NativeValidationCompiler {
             if (data.optional() || !(data.type() instanceof ResolvedType.Declared type)
                     || type.symbol().kind() != TypeSymbol.Kind.EVENT)
                 throw error(message, "Expected a Vernac event");
+            relation("emits", type.symbol().location(), message);
             var send = CodeBlock.of("{ $L.emit(($T) values.get(0)); return true; }",
                     self(), ResolvedJavaTypes.javaType(type));
             return callProgram(List.of(data.program()), send, new ResolvedType.VoidReturn(), false);
@@ -574,6 +589,7 @@ public final class NativeValidationCompiler {
             boolean nothing = result instanceof ResolvedType.VoidReturn;
             if (nothing && effect == MethodNode.Mode.READ) throw error(message, "Void port calls must be statements");
             referenceSelector(message, selected.location(), selected.parameters());
+            relation("calls", port.location(), message);
             var args = arguments(message, selected.parameters());
             var send = CodeBlock.of("$L.$N().$N($L)", self(), name.name(), selected.name(), args.values());
             if (nothing) send = CodeBlock.of("{ $L; return true; }", send);
@@ -610,6 +626,9 @@ public final class NativeValidationCompiler {
         if (delete && effect == MethodNode.Mode.READ)
             throw error(message, "Repository deletion must be a statement");
         referencePart(message.parts().getFirst(), repository.location());
+        relation("calls", repository.location(), message);
+        if (effect == MethodNode.Mode.MODIFY && !selector.equals("byId:"))
+            relation("writes", aggregate.location(), message);
         var expected = selector.equals("byId:") ? project.typeOf(aggregate.idDefinition().type()) : aggregateType;
         var parameter = compileValue(message.parts().getFirst().argument(), expected);
         var send = CodeBlock.of("$L.$N().$N(($T) values.get(0))", self(), name.name(),

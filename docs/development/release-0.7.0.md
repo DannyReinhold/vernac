@@ -321,6 +321,9 @@ its own buffers, error recovery and typed references. Closing an editor releases
 
 ### Structured model operations for agents
 
+See the [0.7.0 model inspection implementation plan](model-inspection-0.7.0.md) and the
+[short agent guide](../ai/inspect-model.md) for saved-source and private overlay queries.
+
 Use the compiler's resolved model for `describe_type`. Address declarations by qualified Vernac
 identity and return fields, declared methods, access mode, parameter and return types, and source
 locations. A read should use an existing resolved snapshot. It should identify that snapshot and

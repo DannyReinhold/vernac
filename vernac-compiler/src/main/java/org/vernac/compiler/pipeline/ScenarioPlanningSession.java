@@ -66,10 +66,13 @@ public final class ScenarioPlanningSession {
     }
 
     private record Analysis(Inputs inputs, Diagnostics result, ResolvedProject project,
-                            VernacScenarioCompiler.Catalog catalog) { }
+                            VernacScenarioCompiler.Catalog catalog,
+                            List<org.vernac.compiler.generator.NativeValidationCompiler.ModelRelation> nativeRelations) { }
 
     private final WorkspaceCheckSession checks;
     private Analysis lastAnalysis;
+    private Analysis indexedAnalysis;
+    private ModelInspection lastInspection;
 
     public ScenarioPlanningSession(Path root, Map<Path, String> configuration, List<ModuleDescriptor> modules) {
         checks = new WorkspaceCheckSession(root, configuration, modules);
@@ -82,6 +85,19 @@ public final class ScenarioPlanningSession {
     ResolvedProject model(Inputs inputs) throws IOException {
         var check = checks.check(inputs.main());
         return check.project().orElseThrow(() -> new SemanticValidationException(check.diagnostics()));
+    }
+
+    synchronized ModelInspection inspection(Inputs inputs, Path root, Map<Path, String> configuration,
+                                             List<ModuleDescriptor> modules) throws IOException {
+        var analysis = analyze(inputs);
+        if (indexedAnalysis != analysis) {
+            if (analysis.project() == null) throw new SemanticValidationException(analysis.result().diagnostics());
+            var catalog = analysis.catalog();
+            lastInspection = new ModelInspection(root, analysis.project(), catalog == null ? null : catalog.references(),
+                    configuration, modules, analysis.nativeRelations());
+            indexedAnalysis = analysis;
+        }
+        return lastInspection;
     }
 
     private synchronized Analysis analyze(Inputs inputs) throws IOException {
@@ -97,7 +113,7 @@ public final class ScenarioPlanningSession {
                 diagnostics.addAll(failure.diagnostics());
             }
         }
-        lastAnalysis = new Analysis(inputs, new Diagnostics(check.revision(), diagnostics), project, catalog);
+        lastAnalysis = new Analysis(inputs, new Diagnostics(check.revision(), diagnostics), project, catalog, check.nativeRelations());
         return lastAnalysis;
     }
 
