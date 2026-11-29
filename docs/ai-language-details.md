@@ -242,8 +242,10 @@ Actual Optional getters/results can be unwrapped with orElse(null) for nullable
 parameters. Do not call Optional methods on a nullable input or return a raw nullable
 input from an optional-result method; wrap the result explicitly.
 
-Validation clause: `validates { require(condition, "message"); ... }` before
-behavior. Conditions use **self getters**, not bare field/parameter names. Operators
+Prefer native validation before behavior, for example
+`validates { require self amount > 0 else NonPositiveAmount. }`.
+Use the Java-expression form `require(condition, "message");` when extending
+an existing Java-backed model. Java conditions use explicit self getters. Operators
 are `!`, `&&`, `||`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, calls,
 member access, literals and parentheses. Use parentheses for intended grouping.
 This is a limited expression grammar: no Java statement blocks, lambda/new/ternary

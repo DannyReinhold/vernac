@@ -180,8 +180,10 @@ The source query still determines filtering, ordering, pagination and the count.
 The second repository uses its normal transaction, scope and missing-root rules.
 Each source row evaluates the projection once and each related lookup is a
 separate repository call. Use this composition for bounded pages with known
-lookup cost. Database joins, joined-field filtering/sorting and batch hydration
-are separate capabilities.
+lookup cost. Use the declared-reference SQL projection above when related
+fields determine filtering, sorting or projection and its supported path
+shape is sufficient. The native usecase composition performs individual
+repository lookups.
 
 ## Two kinds of order
 

@@ -368,6 +368,13 @@ MCP and daemon workflow and the 0.8.0 command invariant boundary with diagrams.
 The 0.7.0 development head is included in this branch. The 0.7.0 tag's merge
 commit has the same source tree as that development head.
 
+### SaaS scope
+
+The larger SaaS reference, including organization onboarding, billing and
+operational profiles, is deferred. Integration with Quibrix Next will be
+planned once Quibrix is ready. Neither is a prerequisite for 0.8.0. The
+attachment workflow and its acceptance evidence remain in scope.
+
 ### Remaining release gates
 
 Run the release-candidate workflows against the M6 revision, then do the final

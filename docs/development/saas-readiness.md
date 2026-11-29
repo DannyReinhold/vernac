@@ -23,7 +23,12 @@ contain the reported A38/A39 screens.
 | Reporting and operational support | Aggregate queries, stable pagination, schema history and developer tooling. | Reporting read models and exports across roots, business audit access, privacy deletion/export workflows and operational tenant context. Verify resource bounds, retention and tenant isolation over real data. |
 | Authoring and CI | Compiler diagnostics, Maven scenarios, editor navigation and daemon/CLI/MCP inspection. | Each new feature needs clean/warm execution parity, source-located diagnostics, a migrated project and a generated reference app. Actual browser workflows and real PostgreSQL tests remain distinct acceptance gates. |
 
-## Delivery sequence
+## Follow-up scope
+
+The broader SaaS work below is deferred beyond 0.8.0. A combined reference
+should be planned together with Quibrix Next when it is ready. The attachment
+workflow and acceptance of already implemented 0.8.0 capabilities remain
+in the current release.
 
 1. **Complete structured forms.** Verify native multi-row rejection and structured redisplay in a real browser. Cover MVC requests, native scenarios, generated views and redisplay.
 2. **Complete search and reporting.** Add typed cross-aggregate projections

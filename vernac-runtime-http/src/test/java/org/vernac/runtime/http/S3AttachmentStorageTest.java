@@ -4,6 +4,7 @@ package org.vernac.runtime.http;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.vernac.runtime.http.inbound.S3AttachmentStorage;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -64,35 +65,54 @@ class S3AttachmentStorageTest {
                 .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("test", "test")))
                 .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
                 .build()) {
-            UUID tenant = UUID.randomUUID();
-            UUID other = UUID.randomUUID();
-            UUID version = UUID.randomUUID();
-            var storage = new S3AttachmentStorage(client, "attachments", "test", spool);
-            var interrupted = storage.staging(tenant, version).open();
-            interrupted.write(new ByteArrayInputStream(new byte[] {1, 2}));
-            assertEquals(version, interrupted.complete());
-
-            var recovered = new S3AttachmentStorage(client, "attachments", "test", spool);
-            assertTrue(recovered.recoverCompletedUpload(tenant, version));
-            assertFalse(recovered.recoverCompletedUpload(other, version));
-            assertThrows(NoSuchFileException.class, () -> recovered.openApproved(tenant, version));
-            try (var duplicate = recovered.staging(tenant, version).open()) {
-                duplicate.write(new ByteArrayInputStream(new byte[] {3}));
-                assertThrows(FileAlreadyExistsException.class, duplicate::complete);
-            }
-            recovered.approve(tenant, version);
-            recovered.approve(tenant, version);
-            assertThrows(NoSuchFileException.class, () -> recovered.openForReview(tenant, version));
-            assertThrows(NoSuchFileException.class, () -> recovered.openApproved(other, version));
-            try (var approved = recovered.openApproved(tenant, version)) {
-                assertArrayEquals(new byte[] {1, 2}, approved.readAllBytes());
-            }
-            assertFalse(recovered.discardVersion(other, version));
-            assertTrue(recovered.discardVersion(tenant, version));
-            assertFalse(recovered.discardVersion(tenant, version));
+            verifyLifecycle(client, "attachments", spool);
             assertTrue(objects.isEmpty());
         } finally {
             server.stop(0);
         }
+    }
+    @Test
+    @EnabledIfEnvironmentVariable(named = "VERNAC_S3_TEST_ENDPOINT", matches = ".+")
+    void implementsTheLifecycleAgainstAnActualS3CompatibleService(@TempDir Path spool) throws Exception {
+        try (var client = S3Client.builder()
+                .region(Region.US_EAST_1)
+                .endpointOverride(URI.create(System.getenv("VERNAC_S3_TEST_ENDPOINT")))
+                .forcePathStyle(true)
+                .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(
+                        System.getenv("VERNAC_S3_TEST_ACCESS_KEY"), System.getenv("VERNAC_S3_TEST_SECRET_KEY"))))
+                .build()) {
+            String bucket = "vernac-fixture-" + UUID.randomUUID();
+            client.createBucket(request -> request.bucket(bucket));
+            verifyLifecycle(client, bucket, spool);
+            client.deleteBucket(request -> request.bucket(bucket));
+        }
+    }
+
+    private void verifyLifecycle(S3Client client, String bucket, Path spool) throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        UUID version = UUID.randomUUID();
+        var storage = new S3AttachmentStorage(client, bucket, "test", spool);
+        var interrupted = storage.staging(tenant, version).open();
+        interrupted.write(new ByteArrayInputStream(new byte[] {1, 2}));
+        assertEquals(version, interrupted.complete());
+        var recovered = new S3AttachmentStorage(client, bucket, "test", spool);
+        assertTrue(recovered.recoverCompletedUpload(tenant, version));
+        assertFalse(recovered.recoverCompletedUpload(other, version));
+        assertThrows(NoSuchFileException.class, () -> recovered.openApproved(tenant, version));
+        try (var duplicate = recovered.staging(tenant, version).open()) {
+            duplicate.write(new ByteArrayInputStream(new byte[] {3}));
+            assertThrows(FileAlreadyExistsException.class, duplicate::complete);
+        }
+        recovered.approve(tenant, version);
+        recovered.approve(tenant, version);
+        assertThrows(NoSuchFileException.class, () -> recovered.openForReview(tenant, version));
+        assertThrows(NoSuchFileException.class, () -> recovered.openApproved(other, version));
+        try (var approved = recovered.openApproved(tenant, version)) {
+            assertArrayEquals(new byte[] {1, 2}, approved.readAllBytes());
+        }
+        assertFalse(recovered.discardVersion(other, version));
+        assertTrue(recovered.discardVersion(tenant, version));
+        assertFalse(recovered.discardVersion(tenant, version));
     }
 }
