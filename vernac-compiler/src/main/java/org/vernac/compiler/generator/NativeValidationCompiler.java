@@ -362,6 +362,33 @@ public final class NativeValidationCompiler {
             var factory = NativeKeywordMessages.temporalFactory(name.name(), selector);
             if (factory != null) return temporalMessage(message, factory, null);
         }
+        if (selector.equals("by:")) {
+            var receiver = scalarReceiver(message.receiver());
+            if (receiver != null) {
+                var element = NativeKeywordMessages.collectionElement(project, receiver.type());
+                if (element != null && definition(element) instanceof EntityNode entity) {
+                    if (receiver.optional()) throw error(message.receiver(), "Unwrap the optional collection before lookup");
+                    var idType = project.typeOf(entity.idDefinition().type());
+                    var id = compileValue(message.parts().getFirst().argument(), idType);
+                    referencePart(message.parts().getFirst(), entity.location());
+                    return callProgram(List.of(receiver.program(), id), CodeBlock.of(
+                            "(($T) values.get(0)).by(($T) values.get(1))",
+                            ResolvedJavaTypes.javaType(receiver.type()), ResolvedJavaTypes.javaType(idType)), element, true);
+                }
+            }
+        }
+        if (selector.equals("orReject:")) {
+            var receiver = scalarReceiver(message.receiver());
+            if (receiver == null) return call(message, MethodNode.Mode.READ);
+            if (!receiver.optional()) throw error(message.receiver(), "orReject: requires an optional receiver");
+            var argument = message.parts().getFirst().argument();
+            if (!(argument instanceof KeywordExpression.Name rejection))
+                throw error(argument, "orReject: requires a rejection code");
+            return callProgram(List.of(receiver.program()),
+                    CodeBlock.of("(($T<?>) values.get(0)).orElseThrow(() -> new $T($S))",
+                            java.util.Optional.class, NativeValidation.Rejection.class, rejection.name()),
+                    receiver.type(), false);
+        }
         boolean conditional = selector.equals(NativeKeywordMessages.CONDITIONAL);
         boolean round = selector.equals(NativeKeywordMessages.ROUNDED);
         boolean divide = selector.equals(NativeKeywordMessages.DIVIDED);
@@ -517,16 +544,47 @@ public final class NativeValidationCompiler {
         if (owner instanceof UseCaseNode useCase) return applicationCall(useCase, message, effect);
         if (message.receiver() instanceof KeywordExpression.Name name && name.name().equals("self"))
             return domainCall(owner, self(), message, effect);
-        if (effect == MethodNode.Mode.MODIFY && owner instanceof AggregateNode
-                && message.receiver() instanceof KeywordExpression.Name name && hasBinding(name.name())) {
-            var receiver = binding(name);
-            if (!receiver.optional() && receiver.type() instanceof ResolvedType.Declared declared
-                    && definition(declared) instanceof EntityNode entity) {
-                var target = CodeBlock.of("(($T) $L)", ResolvedJavaTypes.javaType(declared), receiver.code());
-                return domainCall(entity, target, message, effect);
+        if (effect == MethodNode.Mode.READ || owner instanceof AggregateNode) {
+            var receiver = entityReceiver(message.receiver());
+            if (receiver != null) {
+                if (effect == MethodNode.Mode.MODIFY && !containsEntity(owner, receiver.entity(), new java.util.HashSet<>()))
+                    throw error(message.receiver(), "This entity type is not contained by the aggregate");
+                return domainCall(receiver.entity(), receiver.target(), message, effect);
             }
         }
-        throw error(message, "Expected self or a non-optional entity binding in an aggregate modify behavior");
+        throw error(message.receiver(), "Expected self or a non-optional entity receiver. Unwrap optional entities before sending a message");
+    }
+
+    private boolean containsEntity(TopLevelDefinition container, EntityNode requested,
+                                   java.util.Set<TopLevelDefinition> visited) {
+        if (!visited.add(container)) return false;
+        for (var field : fields(container)) {
+            var type = project.typeOf(field.type());
+            var element = NativeKeywordMessages.collectionElement(project, type);
+            var childType = element == null ? type : element;
+            if (childType instanceof ResolvedType.Declared declared
+                    && definition(declared) instanceof EntityNode child
+                    && (child == requested || containsEntity(child, requested, visited))) return true;
+        }
+        return false;
+    }
+
+    private record EntityReceiver(EntityNode entity, CodeBlock target) { }
+
+    private EntityReceiver entityReceiver(KeywordExpression expression) {
+        Local receiver;
+        if (expression instanceof KeywordExpression.Name name && hasBinding(name.name())) {
+            receiver = binding(name);
+        } else if (expression instanceof KeywordExpression.UnaryMessage path) {
+            var field = read(path);
+            receiver = new Local(field.code(), project.typeOf(field.field().type()), field.field().type().isOptional());
+        } else {
+            return null;
+        }
+        if (!(receiver.type() instanceof ResolvedType.Declared type)
+                || !(definition(type) instanceof EntityNode entity)) return null;
+        if (receiver.optional()) return null;
+        return new EntityReceiver(entity, CodeBlock.of("(($T) $L)", ResolvedJavaTypes.javaType(type), receiver.code()));
     }
 
     private Typed domainCall(TopLevelDefinition receiver, CodeBlock target, KeywordExpression.Message message,
@@ -710,10 +768,6 @@ public final class NativeValidationCompiler {
                 }
             } else if (name.name().equals("self")) {
                 completeDomain(owner, effect);
-            } else if (effect == MethodNode.Mode.MODIFY && owner instanceof AggregateNode && hasBinding(name.name())) {
-                var local = binding(name);
-                if (!local.optional() && local.type() instanceof ResolvedType.Declared declared
-                        && definition(declared) instanceof EntityNode entity) completeDomain(entity, effect);
             }
             if (!name.name().equals("self") && !hasBinding(name.name())) {
                 var type = scopeFor(owner).resolve(name.name(), name.location()).type().orElse(null);
@@ -721,6 +775,25 @@ public final class NativeValidationCompiler {
                     var enumeration = (ValueObjectNode) readValueType(receiver, declared);
                     enumeration.enumConstants().forEach(constant -> offer(new Completion(constant.name(), List.of(), false)));
                 }
+            }
+        }
+        if (!(owner instanceof UseCaseNode) && (effect == MethodNode.Mode.READ || owner instanceof AggregateNode)) {
+            try {
+                var entity = entityReceiver(receiver);
+                if (entity != null && (effect == MethodNode.Mode.READ
+                        || containsEntity(owner, entity.entity(), new java.util.HashSet<>())))
+                    completeDomain(entity.entity(), effect);
+                if (effect == MethodNode.Mode.READ) {
+                    var value = scalarReceiver(receiver);
+                    if (value != null && value.optional()) offer(new Completion("orReject", List.of("code"), true));
+                    if (value != null && !value.optional()) {
+                        var element = NativeKeywordMessages.collectionElement(project, value.type());
+                        if (element != null && definition(element) instanceof EntityNode)
+                            offer(new Completion("by", List.of("id"), true));
+                    }
+                }
+            } catch (SemanticValidationException ignored) {
+                // The normal resolver reports an invalid or incomplete receiver.
             }
         }
         if (effect == MethodNode.Mode.MODIFY) return;
@@ -897,15 +970,15 @@ public final class NativeValidationCompiler {
     }
 
     private TopLevelDefinition readValueType(KeywordExpression expression, ResolvedType type) {
-        // Traversing a nested entity would expose an opaque object rather than its validation view.
         if (type instanceof ResolvedType.Declared declared) {
+            if (definition(declared) instanceof EntityNode entity) return entity;
             return project.project().sources().stream()
                     .filter(source -> source.unit().namespace().equals(declared.symbol().identity().namespace()))
                     .flatMap(source -> source.unit().valueObjects().stream())
                     .filter(value -> value.name().equals(declared.symbol().identity().name()))
-                    .findFirst().orElseThrow(() -> error(expression, "Expected a value object for a nested field read"));
+                    .findFirst().orElseThrow(() -> error(expression, "Expected a value object or entity for a nested field read"));
         }
-        throw error(expression, "Expected a value object for a nested field read");
+        throw error(expression, "Expected a value object or entity for a nested field read");
     }
 
     private static List<FieldNode> fields(TopLevelDefinition owner) {

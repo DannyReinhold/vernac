@@ -786,6 +786,30 @@ class VernacProjectDiagnosticsTest {
         nativeCompletion(model, statement, "inventory re.", "inventory re", "remove:");
     }
 
+    @Test
+    void completesAndNavigatesNativeContainedEntityMessages() throws Exception {
+        var model = file("delivery", "tour", """
+                id StopId; id TourId; value Units(int);
+                entity Stop[StopId](mut Units) behavior {
+                    modify void changeUnits(Units units) vernac { self units = units. }
+                } list Stops;
+                aggregate Tour[TourId](Stops) behavior {
+                    modify void deliver(StopId id, Units units) vernac {
+                        let selected = self stops by: id.
+                        let stop = selected orReject: MissingStop.
+                        stop changeUnits: units.
+                    }
+                };
+                """);
+        open(model);
+        String text = Files.readString(model);
+        assertNativeTarget(model, text, "stop changeUnits: units.", "changeUnits",
+                model, text, "modify void changeUnits");
+        String partial = text.replace("stop changeUnits: units.", "stop cha.");
+        change(model, partial, 2);
+        nativeCompletion(model, partial, "stop cha.", "stop cha", "changeUnits:");
+    }
+
     private CompletionItem nativeCompletion(Path source, String text, String usage, String typed, String label) {
         var at = positionOf(text, text.indexOf(usage) + typed.length());
         var items = server.getTextDocumentService()

@@ -122,3 +122,12 @@ are inspected in the checkout that declares them.
   `vernac check --warm` or `check_overlay` on the same sources before relying on missing results.
 - Open the reported source location when the structured answer lacks a detail you
   need. For edits, use the [AI task index](../ai-language-reference.md).
+
+## Trace aggregate containment and native commands
+
+For an aggregate or entity, outgoing `contains` relationships identify declared
+containment fields and the entity type they reach, including through lists and sets.
+The `field_type` relationship still reports the collection type itself. Outgoing
+`modifies` relationships describe typed native sends to the referenced domain type.
+Use the same relationship filters in the CLI and MCP. These are source relationships.
+The command checks the membership of a particular entity instance at runtime.

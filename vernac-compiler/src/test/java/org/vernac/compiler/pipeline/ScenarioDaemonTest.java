@@ -347,4 +347,31 @@ class ScenarioDaemonTest {
         assertTrue(replies.get(7).at("/result/closed").asBoolean());
         assertEquals("invalid_request", replies.get(8).at("/error/code").asText());
     }
+    @Test
+    void indexesNativeContainmentAndChildSendsAndRunsTheDeliveryScenarioWarm() throws Exception {
+        var example = Path.of("../examples/namespace-values").toAbsolutePath();
+        var main = Path.of("src/main/vernac/org/example/delivery/tour.vernac");
+        var test = Path.of("src/test/vernac/org/example/delivery/invariants.vernac");
+        var classpath = Arrays.stream(System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator)))
+                .map(Path::of).toList();
+        var workspace = new ScenarioWorkspace(root, Map.of(main, Files.readString(example.resolve(main)),
+                test, Files.readString(example.resolve(test))), Map.of(), List.of(),
+                new InProcessScenarioExecutor(classpath), "domain");
+        var json = JsonMapper.builder().build();
+        for (String kind : List.of("contains", "modifies")) {
+            var query = json.createObjectNode().put("symbol", "org.example.delivery.Tour")
+                    .put("kind", kind).put("direction", "outgoing");
+            var result = json.valueToTree(workspace.inspect(0, "findRelationships", query));
+            assertTrue(result.path("relationships").toString().contains("org.example.delivery.Stop"), result.toString());
+        }
+        var daemon = new ScenarioDaemon(workspace, () -> new InProcessScenarioExecutor(classpath));
+        var output = new StringWriter();
+        daemon.serve(new StringReader("""
+                {"id":1,"op":"open","revision":0}
+                {"id":2,"op":"run","client":"1","revision":0}
+                """), output);
+        var reply = json.readTree(output.toString().lines().toList().getLast());
+        assertEquals("PASSED", reply.at("/result/outcomes/org.example.delivery.TourInvariants.rejectsAndRetriesDelivery").asText(),
+                reply.toString());
+    }
 }

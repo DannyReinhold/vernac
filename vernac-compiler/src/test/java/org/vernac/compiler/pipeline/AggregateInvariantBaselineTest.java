@@ -29,12 +29,11 @@ class AggregateInvariantBaselineTest {
                     }
                 };
                 aggregate Tour[TourId](Leg leg, Stop primaryStop, mut Units capacity)
-                validates { require(self.leg().stop().units().intValue() <= self.capacity().intValue(), "tour limit"); }
+                validates { require self leg stop units intValue <= self capacity intValue else TourLimit. }
                 behavior {
                     modify void deliver(Units n) { self.leg().stop().change(n); }
                     modify void deliverNative(Units n) vernac {
-                        let stop = self primaryStop.
-                        stop change: n.
+                        self primaryStop change: n.
                     }
                     read int accidentalWrite(Units n) { self.leg().stop().change(n); return self.leg().stop().units().intValue(); }
                     modify void swallowReadWrite(Units n) {

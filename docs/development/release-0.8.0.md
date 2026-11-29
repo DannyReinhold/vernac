@@ -276,6 +276,20 @@ The tests exercise the existing and proposed state through retained references, 
 a skipped parent rejects a change. The [release notes](../maintainers/releases/0.8.0.md) highlight
 the guarantee. Native collection lookup and the packaged tooling acceptance follow in M3.
 
+## M3 native containment
+
+Native aggregate commands can send to a required child path or a typed local. A
+declared entity list or set can select a child with `by:`. The optional is resolved
+with `orReject:` and a named rejection when the lookup misses. The compiler rejects
+a modification whose entity type is outside the aggregate's declared containment.
+The runtime checks the actual instance against the candidate graph.
+
+Native rules can follow contained paths and read entity elements inside collection
+queries. The same compiler supplies completion and selector references to the
+language server and IntelliJ. Model inspection exposes `contains` and `modifies`
+through the shared CLI and MCP index. The delivery example exercises a rejected
+lookup, a capacity rejection and a successful retry in native Vernac.
+
 ## Delivery plan
 
 Estimates are engineering days for one contributor familiar with the compiler and runtime. They include

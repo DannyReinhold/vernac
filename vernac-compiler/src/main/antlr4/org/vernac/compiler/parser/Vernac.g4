@@ -557,7 +557,7 @@ keywordSum : keywordProduct (('+' | '-') keywordProduct)* ;
 keywordProduct : keywordPrefix (('*' | '/' | '%') keywordPrefix)* ;
 keywordPrefix : ('!' | '-') keywordPrefix | unaryMessage ;
 unaryMessage : keywordPrimary keywordSelectorPart* ;
-keywordSelectorPart : methodName | 'emit' | 'from' ;
+keywordSelectorPart : methodName | 'emit' | 'from' | 'by' ;
 keywordPrimary
     : 'match' subject=keywordExpression '{'
       'present' binding=variableName '=>' onPresent=keywordExpression ','?

@@ -13,14 +13,19 @@ validates {
             "Units must not be negative");
 }
 behavior {
-    modify void changeUnits(Units units) {
-        self.units(units);
+    modify void changeUnits(Units units) vernac {
+        self units = units.
     }
 } list Stops;
 
 aggregate Tour[TourId](TourName, mut Stops, TourName? note)
+validates {
+    require (self stops sumBy: [stop | stop units intValue]) <= 100 else TourCapacityExceeded.
+}
 behavior {
-    modify void changeDelivery(StopId id, Units units) {
-        self.stops().by(id).orElseThrow().changeUnits(units);
+    modify void changeDelivery(StopId id, Units units) vernac {
+        let selected = self stops by: id.
+        let stop = selected orReject: StopNotOnTour.
+        stop changeUnits: units.
     }
 };

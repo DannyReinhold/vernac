@@ -9,6 +9,7 @@ import org.vernac.compiler.generator.NativeValidationCompiler;
 import org.vernac.compiler.modules.ModuleDefinition;
 import org.vernac.compiler.modules.ModuleDescriptor;
 import org.vernac.compiler.symbols.ResolvedType;
+import org.vernac.compiler.symbols.TypeSymbol;
 import org.vernac.compiler.tooling.VernacModelQueries;
 import tools.jackson.databind.JsonNode;
 
@@ -433,8 +434,8 @@ final class ModelInspection {
                 operation.resultFields().forEach(field -> typeEdge(id, field.type(), "returns", field.name()));
                 operation.authorization().ifPresent(rule -> authorization(id, rule, "requires_permission"));
             }
-            case AggregateNode node -> fieldEdges(id, node.fields());
-            case EntityNode node -> fieldEdges(id, node.fields());
+            case AggregateNode node -> containmentEdges(id, node.fields());
+            case EntityNode node -> containmentEdges(id, node.fields());
             case ValueObjectNode node -> fieldEdges(id, node.fields());
             case EventNode node -> fieldEdges(id, node.fields());
             case RoleNode role -> role.permissions().forEach(rule -> authorization(id, rule, "grants_permission"));
@@ -457,6 +458,22 @@ final class ModelInspection {
                 }
             }
             default -> { }
+        }
+    }
+
+    private void containmentEdges(String id, List<FieldNode> fields) {
+        fieldEdges(id, fields);
+        for (var field : fields) {
+            if (!(project.types().get(field.type()) instanceof ResolvedType.Declared declared)) continue;
+            var target = declared.symbol();
+            if (target.kind() == TypeSymbol.Kind.COLLECTION) {
+                var collection = CollectionTypes.find(project.project(), target.identity());
+                if (collection.isEmpty()) continue;
+                target = project.project().symbols().find(target.identity().namespace() + "."
+                        + collection.get().elementName()).orElse(null);
+            }
+            if (target != null && target.kind() == TypeSymbol.Kind.ENTITY)
+                edge(id, target.identity().qualifiedName(), "contains", field.name(), field.location());
         }
     }
 
