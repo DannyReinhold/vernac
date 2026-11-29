@@ -7,8 +7,13 @@ import org.eclipse.lsp4j.services.LanguageClient;
 import org.vernac.compiler.analyzer.CompilerDiagnostic;
 import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.ast.SourceLocation;
+import org.vernac.compiler.generator.NativeValidationCompiler;
 import org.vernac.compiler.pipeline.ProjectTypeResolver;
 import org.vernac.compiler.pipeline.ResolvedProject;
+import org.vernac.compiler.pipeline.VersionedSources;
+import org.vernac.compiler.pipeline.VernacProject;
+import org.vernac.compiler.pipeline.VernacSourceFile;
+import org.vernac.compiler.pipeline.VernacSourceParser;
 import org.vernac.compiler.pipeline.VernacProjectLoader;
 import org.vernac.compiler.pipeline.VernacScenarioCompiler;
 
@@ -22,8 +27,14 @@ final class VernacProjectDiagnostics {
     private record Document(String uri, String text, int version) { }
     private final Map<Path, Document> open = new LinkedHashMap<>();
     private final Set<Path> folders = new LinkedHashSet<>();
+    private final VernacProjectLoader loader = new VernacProjectLoader();
+    private final Map<Path, VernacProjectLoader.ParseSession> parseSessions = new HashMap<>();
+    private final Map<Path, VersionedSources> sourceSessions = new HashMap<>();
     private final Set<String> published = new LinkedHashSet<>();
     private final Map<Path, VernacProjectSymbols> symbolSnapshots = new HashMap<>();
+    private record AnalysisInputs(VernacProject project, Map<Path, String> configurations) { }
+    private final Map<Path, AnalysisInputs> analysisInputs = new HashMap<>();
+    private final Map<Path, List<NativeValidationCompiler.Reference>> nativeReferences = new HashMap<>();
     private final Map<Path, ResolvedProject> scenarioModels = new HashMap<>();
     private final Map<Path, List<VernacScenarioCompiler.Reference>> scenarioReferences = new HashMap<>();
     private final Map<Path,List<String>> moduleInputStamps=new HashMap<>();
@@ -34,7 +45,11 @@ final class VernacProjectDiagnostics {
     synchronized void connect(LanguageClient client) { this.client = client; }
 
     synchronized void initialize(InitializeParams params) {
+        parseSessions.clear();
+        sourceSessions.clear();
         symbolSnapshots.clear();
+        analysisInputs.clear();
+        nativeReferences.clear();
         scenarioReferences.clear();
         scenarioModels.clear();
         moduleLocations.clear();
@@ -81,6 +96,10 @@ final class VernacProjectDiagnostics {
         if (model != null && open.containsKey(document)) return scenarioCompletions(open.get(document), model, position);
         var symbols = symbols(uri);
         if(uri.endsWith(".vapplication"))return symbols==null?List.of():applicationComplete(uri,position,symbols);
+        if (symbols != null && open.containsKey(document) && document.toString().endsWith(".vernac")) {
+            var typed = nativeCompletions(document, position, symbols);
+            if (!typed.isEmpty()) return typed;
+        }
         return symbols == null ? List.of() : uri.endsWith(".vmodule") ? symbols.moduleComplete(text(uri),position) : symbols.complete(path(uri), position);
     }
 
@@ -90,7 +109,9 @@ final class VernacProjectDiagnostics {
 
     synchronized List<Location> definition(String uri, Position position) {
         Path file = path(uri);
-        if (scenarioReferences.containsKey(file)) return scenarioDefinition(open.get(file), file, position);
+        if (scenarioReferences.containsKey(file)) return scenarioDefinition(file, position);
+        var nativeTarget = nativeDefinition(file, position);
+        if (!nativeTarget.isEmpty()) return nativeTarget;
         var symbols = symbols(uri);
         if(uri.endsWith(".vapplication"))return symbols==null?List.of():symbols.applicationDefinition(text(uri),position,moduleLocations.getOrDefault(rootFor(path(uri)),Map.of()));
         return symbols == null ? List.of() : uri.endsWith(".vmodule") ? symbols.moduleDefinition(text(uri),position) : symbols.definition(path(uri), position);
@@ -117,18 +138,11 @@ final class VernacProjectDiagnostics {
         if(symbolSnapshots.containsKey(root))return symbolSnapshots.get(root);
         Map<Path, String> texts = new TreeMap<>();
         try {
-            if (Files.isDirectory(root)) {
-                try (var paths = Files.walk(root)) {
-                    for (Path source : paths.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)
-                            && p.toString().endsWith(".vernac") && !p.toString().contains(".module-contracts")).toList()) {
-                        Document document = open.get(source);
-                        texts.put(source, document == null ? Files.readString(source) : document.text());
-                    }
-                }
-            }
-            open.forEach((source, document) -> {
-                if (root.equals(rootFor(source)) && source.startsWith(root) && source.toString().endsWith(".vernac"))
-                    texts.put(source, document.text());
+            var session = sourceSessions.get(root);
+            var sources = session == null ? VersionedSources.capture(root, Map.of()) : session.snapshot().sources();
+            sources.forEach((source, content) -> {
+                if (source.startsWith(root) && (open.containsKey(source) || !source.toString().contains(".module-contracts")))
+                    texts.put(source, content);
             });
             Set<Path> external=new HashSet<>();
             Map<String,Location> moduleTargets=new HashMap<>();
@@ -222,6 +236,8 @@ final class VernacProjectDiagnostics {
     /** Save/watch notifications reread disk while preserving all open editor snapshots. */
     synchronized void refresh() {
         symbolSnapshots.clear();
+        analysisInputs.clear();
+        nativeReferences.clear();
         scenarioReferences.clear();
         scenarioModels.clear();
         moduleLocations.clear();
@@ -234,12 +250,14 @@ final class VernacProjectDiagnostics {
             if (root == null) {
                 diagnostics.get(entry.getValue().uri()).add(problem(
                         entry.getKey().toString().endsWith(".vapplication")
-                            ? "Application definitions must be named vernac-application.vapplication and stored beside the Maven project's pom.xml."
+                            ? "Application definitions must be named vernac-application.vapplication and stored beside pom.xml or vernac-build.json."
                             : entry.getKey().toString().endsWith(".vmodule")
-                            ? "Place vernac-module.vmodule in its source namespace directory or beside the Maven project's pom.xml."
+                            ? "Place vernac-module.vmodule in its source namespace directory or beside pom.xml or vernac-build.json."
                             : "Place this file below a workspace src/main/vernac or src/test/vernac directory."));
             } else roots.add(root);
         }
+        parseSessions.keySet().retainAll(roots);
+        sourceSessions.keySet().retainAll(roots);
         for (Path root : roots) analyze(root, diagnostics);
         Set<String> targets = new LinkedHashSet<>(published);
         targets.addAll(diagnostics.keySet());
@@ -252,23 +270,43 @@ final class VernacProjectDiagnostics {
     }
 
     private void analyze(Path root, Map<String, List<Diagnostic>> diagnostics) {
-        Map<Path, String> snapshots = new LinkedHashMap<>();
+        Path workspace = root.getParent().getParent().getParent();
+        Path testRoot = workspace.resolve("src/test/vernac");
+        Map<Path, String> modelBuffers = new LinkedHashMap<>();
+        Map<Path, String> testBuffers = new LinkedHashMap<>();
         open.forEach((path, document) -> {
-            if (root.equals(rootFor(path)) && path.startsWith(root) && path.toString().endsWith(".vernac")) snapshots.put(path, document.text());
+            if (!root.equals(rootFor(path)) || !path.toString().endsWith(".vernac")) return;
+            if (path.startsWith(root)) modelBuffers.put(path, document.text());
+            else if (path.startsWith(testRoot)) testBuffers.put(path, document.text());
         });
         List<CompilerDiagnostic> problems = new ArrayList<>();
+        Map<Path, String> sourceTexts = Map.of();
         try {
-            var project = new VernacProjectLoader().loadForAnalysis(root, snapshots, problems);
+            var captured = VersionedSources.capture(root, modelBuffers);
+            captured.putAll(VersionedSources.capture(testRoot, testBuffers));
+            var sources = sourceSessions.computeIfAbsent(root, ignored -> new VersionedSources(workspace, Map.of()));
+            sourceTexts = sources.reconcile(sources.snapshot().revision(), captured).sources();
+            Map<Path, String> model = new LinkedHashMap<>();
+            Map<String, String> tests = new TreeMap<>();
+            sourceTexts.forEach((path, text) -> {
+                if (path.startsWith(root)) model.put(path, text);
+                else tests.put(path.toString(), text);
+            });
+            var project = parseSessions.computeIfAbsent(root, loader::openSession).loadSnapshotForAnalysis(model, problems);
             project=org.vernac.compiler.modules.ModuleArtifacts.merge(project,org.vernac.compiler.modules.ModuleArtifacts.editorModules(root),problems);
             Map<Path,String> configurationSnapshots=new LinkedHashMap<>();
             open.forEach((path, document) -> {
                 if(root.equals(rootFor(path)) && (path.toString().endsWith(".vapplication") || path.toString().endsWith(".vmodule")))
                     configurationSnapshots.put(path,document.text());
             });
-            var resolved=new ProjectTypeResolver().resolve(project,configurationSnapshots);
+            analysisInputs.put(root, new AnalysisInputs(project, Map.copyOf(configurationSnapshots)));
+            var resolved = new ProjectTypeResolver().resolve(project, configurationSnapshots, reference -> {
+                Path source = Path.of(reference.source().sourceName());
+                nativeReferences.computeIfAbsent(source, ignored -> new ArrayList<>()).add(reference);
+            });
             problems.addAll(resolved.diagnostics());
             if (problems.stream().noneMatch(diagnostic -> diagnostic.severity() == CompilerDiagnostic.Severity.ERROR))
-                analyzeScenarios(root, resolved, problems);
+                analyzeScenarios(tests, resolved, problems);
             Path application=org.vernac.compiler.modules.ModuleArtifacts.projectDirectory(root).resolve(org.vernac.compiler.application.ApplicationDefinition.FILE);
             var appSnapshot=open.get(application);
             if(appSnapshot!=null||Files.isRegularFile(application)) {
@@ -279,9 +317,9 @@ final class VernacProjectDiagnostics {
                 }catch(SemanticValidationException e){problems.addAll(e.diagnostics());}
             }
             Path manifest=org.vernac.compiler.modules.ModuleArtifacts.projectDirectory(root).resolve(org.vernac.compiler.modules.ModuleDefinition.FILE);
-            var snapshot=open.get(manifest);
-            if(snapshot!=null||Files.isRegularFile(manifest)) {
-                var definition=org.vernac.compiler.modules.ModuleDefinition.parse(manifest,snapshot==null?Files.readString(manifest):snapshot.text());
+            var moduleBuffer=open.get(manifest);
+            if(moduleBuffer!=null||Files.isRegularFile(manifest)) {
+                var definition=org.vernac.compiler.modules.ModuleDefinition.parse(manifest,moduleBuffer==null?Files.readString(manifest):moduleBuffer.text());
                 org.vernac.compiler.modules.ModuleContracts.validateExports(definition,resolved);
             }
         } catch (SemanticValidationException e) {
@@ -303,7 +341,8 @@ final class VernacProjectDiagnostics {
             int column = Math.max(0, diagnostic.location().column() - 1);
             // ANTLR counts code points; LSP's default position encoding is UTF-16.
             try {
-                String text = open.containsKey(file) ? open.get(file).text() : snapshots.containsKey(file) ? snapshots.get(file) : Files.readString(file);
+                String text = sourceTexts.get(file);
+                if (text == null) text = open.containsKey(file) ? open.get(file).text() : Files.readString(file);
                 String[] lines = text.split("\n", -1);
                 line = Math.min(line, lines.length - 1);
                 String current = lines[line];
@@ -317,19 +356,8 @@ final class VernacProjectDiagnostics {
         }
     }
 
-    private void analyzeScenarios(Path mainRoot, ResolvedProject main, List<CompilerDiagnostic> problems)
-            throws IOException {
-        Path testRoot = mainRoot.getParent().getParent().resolve("test/vernac");
+    private void analyzeScenarios(Map<String, String> tests, ResolvedProject main, List<CompilerDiagnostic> problems) {
         var compiler = new VernacScenarioCompiler();
-        Map<String, String> tests = new TreeMap<>();
-        for (Path file : compiler.discover(testRoot)) {
-            var document = open.get(file);
-            tests.put(file.toString(), document == null ? Files.readString(file) : document.text());
-        }
-        open.forEach((file, document) -> {
-            if (file.startsWith(testRoot) && mainRoot.equals(rootFor(file)) && file.toString().endsWith(".vernac"))
-                tests.put(file.toString(), document.text());
-        });
         tests.keySet().forEach(file -> scenarioModels.put(Path.of(file), main));
         try {
             for (var reference : compiler.validate(tests, main)) {
@@ -363,21 +391,70 @@ final class VernacProjectDiagnostics {
         }).toList();
     }
 
-    private List<Location> scenarioDefinition(Document document, Path file, Position position) {
+    private List<CompletionItem> nativeCompletions(Path file, Position position, VernacProjectSymbols symbols) {
+        var inputs = analysisInputs.get(rootFor(file));
+        if (inputs == null) return List.of();
+        var probe = symbols.nativeProbe(file, position, false);
+        if (probe == null) return List.of();
+        var items = nativeCompletions(file, inputs, probe, false);
+        if (!items.isEmpty()) return items;
+        var keyword = symbols.nativeProbe(file, position, true);
+        return keyword == null ? List.of() : nativeCompletions(file, inputs, keyword, true);
+    }
+
+    private List<CompletionItem> nativeCompletions(Path file, AnalysisInputs inputs,
+                                                   VernacProjectSymbols.NativeProbe probe, boolean insertKeyword) {
         try {
-            String source = document == null ? Files.readString(file) : document.text();
-            for (var reference : scenarioReferences.getOrDefault(file, List.of())) {
-                if (reference.source().line() - 1 != position.getLine()) continue;
-                var start = scenarioPosition(source, reference.source(), 0);
-                var end = scenarioPosition(source, reference.source(), reference.width());
-                if (start == null || end == null || position.getCharacter() < start.getCharacter()
-                        || position.getCharacter() >= end.getCharacter()) continue;
-                var declaration = reference.declaration();
-                Path target = Path.of(declaration.sourceName());
-                if (!target.isAbsolute() || (!open.containsKey(target) && !Files.isRegularFile(target))) continue;
-                String text = open.containsKey(target) ? open.get(target).text() : Files.readString(target);
-                var at = scenarioPosition(text, declaration, 0);
-                if (at != null) return List.of(new Location(uri(target), new Range(at, at)));
+            var unit = new VernacSourceParser().parse(file.toString(), probe.text());
+            var sources = new ArrayList<>(inputs.project().sources());
+            sources.removeIf(source -> source.path().equals(file));
+            sources.add(new VernacSourceFile(file, unit));
+            var project = loader.index(inputs.project().sourceRoot(), sources);
+            return new ProjectTypeResolver().completeNative(project, inputs.configurations(), probe.cursor()).stream()
+                    .filter(candidate -> candidate.name().startsWith(probe.prefix()))
+                    .sorted(Comparator.comparing(NativeValidationCompiler.Completion::name))
+                    .map(candidate -> nativeItem(candidate, probe.replace(), insertKeyword))
+                    .toList();
+        } catch (SemanticValidationException ignored) {
+            // A different unfinished statement can prevent a typed completion probe.
+            return List.of();
+        }
+    }
+
+    private static CompletionItem nativeItem(NativeValidationCompiler.Completion candidate, Range replace,
+                                             boolean insertKeyword) {
+        String label = candidate.name();
+        String insertion = candidate.name();
+        var arguments = insertKeyword && candidate.keyword() && candidate.arguments().isEmpty()
+                ? List.of(candidate.name()) : candidate.arguments();
+        if (!arguments.isEmpty()) {
+            var selector = new StringBuilder();
+            var snippet = new StringJoiner(" ");
+            for (int index = 0; index < arguments.size(); index++) {
+                String argument = arguments.get(index);
+                String part = index == 0 ? candidate.name() : argument;
+                selector.append(part).append(':');
+                snippet.add(part + ": ${" + (index + 1) + ":" + argument.replace("$", "\\$") + "}");
+            }
+            label = selector.toString();
+            insertion = snippet.toString();
+        }
+        var item = new CompletionItem(label);
+        item.setKind(candidate.keyword() ? CompletionItemKind.Method : CompletionItemKind.Field);
+        if (!arguments.isEmpty()) item.setInsertTextFormat(InsertTextFormat.Snippet);
+        item.setTextEdit(org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(new TextEdit(replace, insertion)));
+        return item;
+    }
+
+    private List<Location> nativeDefinition(Path file, Position position) {
+        var references = nativeReferences.get(file);
+        if (references == null) return List.of();
+        try {
+            String source = sourceText(file);
+            for (var reference : references) {
+                if (!contains(source, reference.source(), reference.width(), position)) continue;
+                var target = declarationLocation(reference.declaration());
+                if (target != null) return List.of(target);
             }
         } catch (IOException | InvalidPathException ignored) {
             // A declaration may no longer be available between editor refreshes.
@@ -385,7 +462,41 @@ final class VernacProjectDiagnostics {
         return List.of();
     }
 
-    private static Position scenarioPosition(String source, SourceLocation location, int advance) {
+    private List<Location> scenarioDefinition(Path file, Position position) {
+        try {
+            String source = sourceText(file);
+            for (var reference : scenarioReferences.getOrDefault(file, List.of())) {
+                if (!contains(source, reference.source(), reference.width(), position)) continue;
+                var target = declarationLocation(reference.declaration());
+                if (target != null) return List.of(target);
+            }
+        } catch (IOException | InvalidPathException ignored) {
+            // A declaration may no longer be available between editor refreshes.
+        }
+        return List.of();
+    }
+
+    private static boolean contains(String text, SourceLocation source, int width, Position position) {
+        if (source.line() - 1 != position.getLine()) return false;
+        var start = sourcePosition(text, source, 0);
+        var end = sourcePosition(text, source, width);
+        return start != null && end != null && position.getCharacter() >= start.getCharacter()
+                && position.getCharacter() < end.getCharacter();
+    }
+
+    private Location declarationLocation(SourceLocation declaration) throws IOException {
+        Path target = Path.of(declaration.sourceName());
+        if (!target.isAbsolute() || (!open.containsKey(target) && !Files.isRegularFile(target))) return null;
+        var at = sourcePosition(sourceText(target), declaration, 0);
+        return at == null ? null : new Location(uri(target), new Range(at, at));
+    }
+
+    private String sourceText(Path file) throws IOException {
+        var document = open.get(file);
+        return document == null ? Files.readString(file) : document.text();
+    }
+
+    private static Position sourcePosition(String source, SourceLocation location, int advance) {
         String[] lines = source.split("\n", -1);
         int line = location.line() - 1;
         int column = location.column() - 1 + advance;
@@ -406,11 +517,13 @@ final class VernacProjectDiagnostics {
                 return candidate.getParent().getParent().resolve("src/main/vernac");
         if(file.getFileName().toString().endsWith(".vapplication")) {
             return file.getFileName().toString().equals(org.vernac.compiler.application.ApplicationDefinition.FILE)
-                    && Files.isRegularFile(file.getParent().resolve("pom.xml")) ? file.getParent().resolve("src/main/vernac") : null;
+                    && org.vernac.compiler.modules.ModuleArtifacts.isProjectDirectory(file.getParent())
+                    ? file.getParent().resolve("src/main/vernac") : null;
         }
         if(file.getFileName().toString().endsWith(".vmodule")) {
             if (!file.getFileName().toString().equals(org.vernac.compiler.modules.ModuleDefinition.FILE)) return null;
-            if (Files.isRegularFile(file.getParent().resolve("pom.xml"))) return file.getParent().resolve("src/main/vernac");
+            if (org.vernac.compiler.modules.ModuleArtifacts.isProjectDirectory(file.getParent()))
+                return file.getParent().resolve("src/main/vernac");
         }
         for (Path candidate = file.getParent(); candidate != null; candidate = candidate.getParent()) {
             if(candidate.endsWith(Path.of("target","vernac-module-contracts"))) return candidate.getParent().getParent().resolve("src/main/vernac");

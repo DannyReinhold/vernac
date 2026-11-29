@@ -35,11 +35,12 @@ testScenario
     ;
 
 testStep
-    : 'given' fixture=variableName '=' value=testExpression ';'
+    : 'given' fixture=variableName '=' (value=testExpression | 'bean' beanType=qualifiedName ('named' beanName=STRING_LITERAL)?) ';'
     | 'when' 'request' endpoint=qualifiedName '(' (testBinding (',' testBinding)*)? ')' (csrf='csrf')? ';'
     | 'when' (result=variableName '=')? 'invoke' operation=qualifiedName '(' testArguments? ')'
-        ('is' authorizationFailure=qualifiedNameSegment)? ';'
-    | 'when' (result=variableName '=')? receiver=variableName '.' action=methodName '(' testArguments? ')' ';'
+        ('is' ('error' businessError=STRING_LITERAL | authorizationFailure=qualifiedNameSegment) | 'rejects' expectedRejection=typeName)? ';'
+    | 'when' (result=variableName '=')? '(' keywordAction=keywordExpression ')' ('rejects' expectedRejection=typeName)? ';'
+    | 'when' (result=variableName '=')? receiver=variableName '.' action=methodName '(' testArguments? ')' ('rejects' expectedRejection=typeName)? ';'
     ;
 
 testBinding
@@ -47,8 +48,11 @@ testBinding
     ;
 
 testAssertion
-    : 'expect' 'status' responseStatus=INT_LITERAL ';'
+    : 'expect' '(' predicate=keywordExpression ')' ';'
+    | 'expect' 'status' responseStatus=INT_LITERAL ';'
     | 'expect' 'body' 'contains' responseText=STRING_LITERAL ';'
+    | 'expect' 'header' responseHeader=STRING_LITERAL 'equals' headerValue=testExpression ';'
+    | 'expect' 'redirect' 'to' redirectAssertion=qualifiedName '(' (testBinding (',' testBinding)*)? ')' ';'
     | 'expect' 'action' actionEndpoint=qualifiedName '(' (testBinding (',' testBinding)*)? ')' 'is' actionPresence=('present' | 'absent') ';'
     | 'expect' 'emitted' eventType=qualifiedName ('with' eventField=variableName 'equals' eventValue=testExpression)? 'count' eventCount=INT_LITERAL ';'
     | 'expect' 'calls' 'to' portMethod=qualifiedName 'count' portCount=INT_LITERAL ';'
@@ -61,7 +65,8 @@ testArguments
 
 testExpression
     : factory=qualifiedName '(' testArguments? ')'
-    | literal=(STRING_LITERAL | INT_LITERAL | BOOLEAN_LITERAL | 'true' | 'false')
+    | sign='-'? literal=(INT_LITERAL | LONG_LITERAL | DECIMAL_LITERAL)
+    | literal=(STRING_LITERAL | BOOLEAN_LITERAL | 'true' | 'false')
     | reference=qualifiedName
     ;
 
@@ -137,7 +142,20 @@ javaImports
 
 behaviorMethod
     : (visibility=('public' | 'private') | effect=('read' | 'modify')) returnType=type name=methodName '(' parameterList? ')'
-      ( '{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' )
+      ( '{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody )
+    ;
+
+nativeBehaviorBody : 'vernac' '{' nativeBehaviorStatement+ '}' ;
+
+nativeStatementBlock : '{' nativeBehaviorStatement* '}' ;
+
+nativeBehaviorStatement
+    : 'let' local=variableName '=' initializer=keywordExpression '.'
+    | 'require' predicate=keywordExpression 'else' rejection=typeName '.'
+    | 'return' result=keywordExpression '.'
+    | 'if' condition=keywordExpression onTrue=nativeStatementBlock ('else' onFalse=nativeStatementBlock)?
+    | receiver=variableName target=variableName '=' assigned=keywordExpression '.'
+    | send=keywordExpression '.'
     ;
 
 validationBlock
@@ -146,6 +164,7 @@ validationBlock
 
 validationStatement
     : 'require' '(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
+    | 'require' predicate=keywordExpression 'else' rejection=typeName ('.' | ';')
     ;
 
 // ==========================================
@@ -228,11 +247,11 @@ webFormElement
 inboundEndpoint
     : name=methodName '{' verb=('GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') route=STRING_LITERAL ';'
       inboundBinding* ('body' bodyType=type ';')?
-      ('execute' dependency=variableName '{' mappingAssignment* '}')?
+      ('execute' dependency=variableName '{' executeArguments+=mappingAssignment* '}')?
       ('respond' status=INT_LITERAL (responseType=type 'using' responseMapping=methodName)? ';'
        | 'export' attachment=STRING_LITERAL 'from' contentField=variableName ';'
        | 'render' (view=STRING_LITERAL | generatedView=typeName) ('model' modelName=variableName ('as' viewModelType=type 'using' viewModelMapping=methodName)?)? ('status' renderStatus=INT_LITERAL)? ';'
-       | 'redirect' (redirect=STRING_LITERAL | redirectEndpoint=methodName) ('message' notice=STRING_LITERAL)? ';')
+       | 'redirect' (redirect=STRING_LITERAL | redirectEndpoint=qualifiedName ('{' redirectArguments+=mappingAssignment+ '}')?) (htmx='htmx')? ('message' notice=STRING_LITERAL)? ';')
       ('on' 'absent' ('respond' absentStatus=INT_LITERAL
        | 'render' absentView=STRING_LITERAL 'status' absentStatus=INT_LITERAL) ';')? inboundErrorPolicy? '}'
     ;
@@ -381,7 +400,7 @@ usecaseDefinition
       'behavior' '{' javaImports? usecaseBehaviorMember* '}' ';'?
     ;
 usecaseBehaviorMember
-    : 'execute' ('{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';')
+    : 'execute' ('{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody)
     | behaviorMethod
     ;
 
@@ -438,7 +457,7 @@ qualifiedName
     ;
 
 qualifiedNameSegment
-    : 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
@@ -523,6 +542,37 @@ expression
     | primaryExpression
     ;
 
+// Shared expression grammar for opt-in interpreted Vernac.
+keywordExpressionInput : keywordExpression EOF ;
+
+keywordExpression
+    : keywordDisjunction (keywordSelectorPart ':' keywordDisjunction)*
+    ;
+
+keywordDisjunction : keywordConjunction ('||' keywordConjunction)* ;
+keywordConjunction : keywordEquality ('&&' keywordEquality)* ;
+keywordEquality : keywordComparison (('==' | '!=') keywordComparison)* ;
+keywordComparison : keywordSum (('<' | '<=' | '>' | '>=') keywordSum)* ;
+keywordSum : keywordProduct (('+' | '-') keywordProduct)* ;
+keywordProduct : keywordPrefix (('*' | '/' | '%') keywordPrefix)* ;
+keywordPrefix : ('!' | '-') keywordPrefix | unaryMessage ;
+unaryMessage : keywordPrimary keywordSelectorPart* ;
+keywordSelectorPart : methodName | 'emit' | 'from' ;
+keywordPrimary
+    : 'match' subject=keywordExpression '{'
+      'present' binding=variableName '=>' onPresent=keywordExpression ','?
+      'absent' '=>' onAbsent=keywordExpression '}'
+    | '[' blockBinding=variableName '|' blockBody=keywordExpression ']'
+    | variableName
+    | STRING_LITERAL
+    | INT_LITERAL
+    | DECIMAL_LITERAL
+    | BOOLEAN_LITERAL
+    | 'true'
+    | 'false'
+    | '(' keywordExpression ')'
+    ;
+
 primaryExpression
     : variableName ( '(' argumentList? ')' )?
     | STRING_LITERAL
@@ -541,11 +591,11 @@ argumentList
 // Spezifische Namens-Kategorien
 // ==========================================
 typeName
-    : IDENTIFIER | 'unique' | 'references'
+    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | IDENTIFIER | 'unique' | 'references'
     ;
 
 methodName
-    : 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
@@ -559,7 +609,7 @@ methodName
     ;
 
 variableName
-    : 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant' | 'read' | 'modify'
@@ -584,6 +634,7 @@ fragment IdentifierPart
         || (org.vernac.language.VernacNames.isForbidden(_input.LA(1)) && !Character.isWhitespace(_input.LA(1)))}? .
     ;
 STRING_LITERAL  : '"' (~["\\\r\n] | '\\' .)* '"' ;
+LONG_LITERAL    : [0-9]+ [lL] ;
 INT_LITERAL     : [0-9]+ ;
 DECIMAL_LITERAL : [0-9]+ '.' [0-9]+ ;
 BOOLEAN_LITERAL : 'true' | 'false' ;

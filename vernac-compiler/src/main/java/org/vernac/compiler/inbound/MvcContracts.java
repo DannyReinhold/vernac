@@ -72,7 +72,9 @@ final class MvcContracts {
                     .ifPresent(
                             reply -> {
                                 if (reply.redirect().isPresent()) {
-                                    String target = reply.redirect().get();
+                                    var redirect = reply.redirect().get();
+                                    if (redirect.endpoint().isPresent()) return;
+                                    String target = redirect.path();
                                     try {
                                         var uri = java.net.URI.create(target);
                                         if (!target.startsWith("/")
@@ -92,9 +94,8 @@ final class MvcContracts {
                                     } catch (IllegalArgumentException bad) {
                                         error(
                                                 endpoint.location(),
-                                                "MVC redirects require a static application-local"
-                                                    + " path; external targets and dynamic"
-                                                    + " placeholders are forbidden.");
+                                                "MVC redirects require an application-local path;"
+                                                    + " bind dynamic values on a named GET endpoint.");
                                     }
                                 } else if (reply.attachment().isPresent()) {
                                     if (!reply.attachment().get().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,100}\\.txt"))

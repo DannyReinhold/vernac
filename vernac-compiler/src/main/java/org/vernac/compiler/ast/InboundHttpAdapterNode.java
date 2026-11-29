@@ -45,10 +45,14 @@ public record InboundHttpAdapterNode(
                 Optional.empty());
     }
 
+    public record Redirect(String path, Optional<String> endpoint, List<MappingAssignmentNode> arguments, boolean htmx) {
+        public Redirect { arguments = List.copyOf(arguments); }
+    }
+
     public record View(
             String template,
             Optional<String> modelName,
-            Optional<String> redirect,
+            Optional<Redirect> redirect,
             Optional<String> notice,
             Optional<String> absentView,
             Optional<String> attachment,

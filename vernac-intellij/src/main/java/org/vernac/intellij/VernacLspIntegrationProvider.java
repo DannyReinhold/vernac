@@ -43,10 +43,12 @@ public final class VernacLspIntegrationProvider
     private static final class VernacLspClientDescriptor
             extends ProjectWideLspClientDescriptor {
         private final Path pluginPath;
+        private final String workspace;
 
         private VernacLspClientDescriptor(Project project, Path pluginPath) {
             super(project, "Vernac");
             this.pluginPath = pluginPath;
+            this.workspace = project.getBasePath();
         }
 
         private final LspCustomization customization = new VernacLspCustomization();
@@ -92,6 +94,20 @@ public final class VernacLspIntegrationProvider
             String executable = File.separatorChar == '\\'
                     ? "java.exe"
                     : "java";
+            String distribution = System.getenv("VERNAC_HOME");
+            if (distribution != null && !distribution.isBlank() && workspace != null) {
+                String javaHome = System.getenv("JAVA_HOME");
+                String java = javaHome == null || javaHome.isBlank() ? executable
+                        : Path.of(javaHome, "bin", executable).toString();
+                String classpath = Path.of(distribution).toAbsolutePath().resolve("lib") + File.separator + "*";
+                String extra = System.getenv("VERNAC_PROJECT_CLASSPATH");
+                if (extra != null && !extra.isBlank()) classpath += File.pathSeparator + extra;
+                var command = new GeneralCommandLine(java, "-cp", classpath,
+                        "org.vernac.compiler.pipeline.ScenarioCli", "editor", workspace, serverJar.toString());
+                String profile = System.getenv("VERNAC_TEST_PROFILE");
+                if (profile != null && !profile.isBlank()) command.addParameter(profile);
+                return command.withCharset(StandardCharsets.UTF_8);
+            }
 
             Path java = Path.of(
                     System.getProperty("java.home"),

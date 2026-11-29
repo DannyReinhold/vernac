@@ -1,7 +1,9 @@
 # Vernac language details and worked examples
 
-The task guides target **Vernac 0.6.0**, including executable tests and typed views.
-Historical version labels below identify when particular language features were introduced.
+This is the detailed reference for **Vernac 0.7.0**. Use the
+[AI quick reference](ai-language-reference.md) first. For native rules and shared
+scenario expressions, start with [the native behavior task](ai/native-behavior.md).
+Historical version labels identify when individual features were introduced.
 
 For MVC routes that only select a template, use `GET "/about"; render "about";`
 inside an endpoint without an `execute` clause. In both HTTP and MVC adapters,
@@ -246,8 +248,9 @@ a suitable read operation where supported. Supply explicit messages.
 
 Required null checks run before invariants. Factories/reconstitute validate.
 Mutable behaviors validate on successful outermost completion, including nested
-participants. Mutations are live: exceptions do **not** restore fields or metadata.
-A DB rollback does not restore Java objects. Validators must not have side effects;
+participants. Generated writes and event intents are staged until validation completes.
+A failed body or final validation discards the candidate. A database rollback has a
+separate lifecycle. Validators must avoid side effects;
 the Read API is a design boundary, not a proof of Java purity.
 
 ## 7. Collections
@@ -1561,6 +1564,11 @@ Result or completed page. Void results omit `model`; optional results require
 `on absent render "missing" status 404;` (404/410 only). No JSON response mapping
 is required for a view.
 
+In Vernac 0.7.0, use `redirect detail { id <- result; };` for a typed redirect
+to a named GET route. Qualify a destination in another adapter as `BoardPages.detail`.
+Bind `result.id` for a compound result or `path.id` to return to the current item.
+Supply query bindings the same way and add `htmx` to opt in to an `HX-Redirect` response.
+
 For successful mutations prefer `redirect "/local/path" message "Saved.";`: POST
 uses 303, GET uses 302. Redirects are static and application-local, with no automatic
 model propagation. GET page loaders must be designed for reading. No controller
@@ -1588,7 +1596,7 @@ Defaults are 400 for malformed/missing transport values, 422 for domain validati
 404 for missing aggregates, 409 for optimistic conflict and 500 for unknown failures.
 Technical integration statuses such as remote TIMEOUT → 503 are explicit rules.
 
-Multipart/file uploads, repeated collection fields, dynamic redirects and template
+Multipart/file uploads, repeated collection fields and template
 fragments are not supported in this version. There are no automatic handwritten
 controllers: generate them from MVC declarations. See the authoritative
 [MVC contract](contracts/inbound-mvc.md) and [tutorial](tutorials/inbound-mvc.md).

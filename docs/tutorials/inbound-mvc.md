@@ -175,6 +175,13 @@ supply. A loader failure ends on the safe fallback error view with status 500;
 there is no recursion or automatic retry. GET loaders must be designed for reading:
 the compiler cannot prove arbitrary Java bodies free of side effects.
 
+In 0.7.0, `redirect detail { id <- result; };` redirects to a named GET route
+using the ID returned by the command. Use `id <- path.id` to return to the
+same item. Use `BoardPages.detail` for a destination in another adapter,
+bind its query parameters if needed, and add `htmx` for an `HX-Redirect` response.
+See [successful responses](../contracts/inbound-mvc.md#successful-responses)
+for the typed path contract.
+
 A committed write is not undone if later redirect/view processing fails. The MVC
 adapter does not invent distributed rollback or idempotency behavior.
 
@@ -238,7 +245,7 @@ existing plugin integration. Inline mapping assignments retain Vernac debugger
 locations. Editing and debugging Thymeleaf expressions remains framework tooling.
 
 The first version supports GET/POST and URL-encoded scalar forms. Multipart uploads,
-repeated collection fields, dynamic redirects, template fragments and automatic
+repeated collection fields, template fragments and automatic
 field-level validation metadata remain explicit future work.
 
 [All tutorials](index.md) · [Formal MVC contract](../contracts/inbound-mvc.md)

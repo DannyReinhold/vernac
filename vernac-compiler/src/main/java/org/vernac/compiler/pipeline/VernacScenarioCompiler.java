@@ -22,6 +22,7 @@ import org.vernac.compiler.ast.FieldNode;
 import org.vernac.compiler.ast.ImportNode;
 import org.vernac.compiler.ast.MethodNode;
 import org.vernac.compiler.ast.SourceLocation;
+import org.vernac.compiler.ast.KeywordExpression;
 import org.vernac.compiler.ast.TopLevelDefinition;
 import org.vernac.compiler.ast.TypeNode;
 import org.vernac.compiler.ast.ValueObjectNode;
@@ -76,17 +77,23 @@ public final class VernacScenarioCompiler {
     }
 
     public int generate(Path root, List<Path> sources, ResolvedProject main, Path output, String profile) throws IOException {
+        return generateSelected(root, sources, main, output, profile, null);
+    }
+
+    /** Emits only the requested case IDs in the selected profile. A null selection keeps the full profile. */
+    public int generateSelected(Path root, List<Path> sources, ResolvedProject main, Path output,
+                                String profile, Set<String> caseIds) throws IOException {
         // Retain the bridge after the last case is removed so an incremental build overwrites
         // the existing test class instead of allowing Surefire to run a stale case.
-        if (sources.isEmpty() && profile == null && !Files.exists(output.resolve(GeneratedSourceWriter.MANIFEST))) return 0;
+        if (sources.isEmpty() && profile == null && caseIds == null && !Files.exists(output.resolve(GeneratedSourceWriter.MANIFEST))) return 0;
 
         Map<String, String> texts = new LinkedHashMap<>();
         for (Path path : sources) {
             String source = "src/test/vernac/" + root.relativize(path).toString().replace('\\', '/');
             texts.put(source, Files.readString(path));
         }
-        var compiled = compile(texts, main, profile, false);
-        if (profile != null && compiled.caseCount() == 0)
+        var compiled = compile(texts, main, profile, false, caseIds, null);
+        if (caseIds == null && profile != null && compiled.caseCount() == 0)
             throw error(new SourceLocation(root.toString(), 0, 0), "No Vernac scenarios match profile '" + profile + "'");
         GeneratedSourceWriter.write(List.of(compiled.bridge()), output);
         return compiled.caseCount();
@@ -94,7 +101,43 @@ public final class VernacScenarioCompiler {
 
     /** Checks the same source snapshots used for generation without writing generated files. */
     public List<Reference> validate(Map<String, String> sources, ResolvedProject main) {
-        return compile(sources, main, null, true).references();
+        return compile(sources, main, null, true, null, null).references();
+    }
+
+    /** Models the direct references reported by scenario validation, including other profiles.
+     * Callers must account for transitive effects, Java fixtures and other opaque inputs.
+     */
+    public List<ScenarioReferences> inspect(Map<String, String> sources, ResolvedProject main) {
+        return catalog(sources, main).references();
+    }
+
+    Catalog catalog(Map<String, String> sources, ResolvedProject main) {
+        var inventory = new ArrayList<ScenarioReferences>();
+        var compiled = compile(new java.util.TreeMap<>(sources), main, null, true, null, inventory);
+        // The bridge and inventory share the compiler's scenario order.
+        var methods = new LinkedHashMap<String, MethodSpec>();
+        for (int index = 0; index < inventory.size(); index++)
+            methods.put(inventory.get(index).id(), compiled.bridge().typeSpec().methodSpecs().get(index));
+        return new Catalog(List.copyOf(inventory), Map.copyOf(methods));
+    }
+
+    record Catalog(List<ScenarioReferences> references, Map<String, MethodSpec> methods) {
+        JavaFile bridge(Set<String> ids, String profile) {
+            var bridge = TypeSpec.classBuilder(BRIDGE);
+            var missing = new java.util.TreeSet<>(ids);
+            for (var test : references) {
+                if (includesProfile(profile, test.profile()) && missing.remove(test.id()))
+                    bridge.addMethod(methods.get(test.id()));
+            }
+            if (!missing.isEmpty())
+                throw error(SourceLocation.UNKNOWN, "Vernac scenarios not found in the selected profiles: " + missing);
+            return JavaFile.builder(PACKAGE, bridge.build()).indent("    ").build();
+        }
+    }
+
+    public record ScenarioReferences(String id, String profile, SourceLocation location, boolean usesJavaFixture,
+                                     List<Reference> directReferences) {
+        public ScenarioReferences { directReferences = List.copyOf(directReferences); }
     }
 
     /** A source reference and its resolved model declaration, with a code-point width. */
@@ -102,11 +145,12 @@ public final class VernacScenarioCompiler {
 
     private record Compilation(JavaFile bridge, int caseCount, List<Reference> references) { }
 
-    private Compilation compile(Map<String, String> sources, ResolvedProject main, String selectedProfile, boolean allProfiles) {
+    private Compilation compile(Map<String, String> sources, ResolvedProject main, String selectedProfile, boolean allProfiles, Set<String> caseIds, List<ScenarioReferences> inventory) {
         var bridge = TypeSpec.classBuilder(BRIDGE);
         List<Reference> references = new ArrayList<>();
         Set<String> suites = new HashSet<>();
         Set<String> cases = new HashSet<>();
+        var remaining = caseIds == null ? null : new java.util.TreeSet<>(caseIds);
         int executed = 0;
         var model = model(main);
         for (var entry : sources.entrySet()) {
@@ -133,23 +177,34 @@ public final class VernacScenarioCompiler {
                     throw error(location(source, suite.profileName), "Unknown scenario profile '" + profile + "'");
                 if (!profile.equals("domain") && configuration == null)
                     throw error(location(source, suite), "Profile '" + profile + "' requires a suite test configuration");
-                boolean selected = allProfiles || (selectedProfile == null ? !profile.equals("postgres") : selectedProfile.equals(profile));
+                boolean selected = allProfiles || includesProfile(selectedProfile, profile);
                 for (var scenario : suite.testScenario()) {
                     String scenarioName = scenario.name.getText();
                     if (!VernacNames.isIdentifier(scenarioName))
                         throw error(location(source, scenario.name), VernacNames.invalidNameMessage(scenarioName));
                     String id = suiteId + "." + scenarioName;
                     if (!cases.add(id)) throw error(location(source, scenario), "Duplicate scenario '" + id + "'");
+                    int firstReference = references.size();
                     var test = new Scenario(source, id, scope, main, model.definitions(), references, configuration, profile).compile(scenario);
-                    if (selected) {
+                    if (inventory != null) {
+                        inventory.add(new ScenarioReferences(id, profile, location(source, scenario), configuration != null,
+                                references.subList(firstReference, references.size())));
+                    }
+                    if (selected && (remaining == null || remaining.remove(id))) {
                         bridge.addMethod(test);
                         executed++;
                     }
                 }
             }
         }
+        if (remaining != null && !remaining.isEmpty())
+            throw error(SourceLocation.UNKNOWN, "Vernac scenarios not found in the selected profiles: " + remaining);
         return new Compilation(JavaFile.builder(PACKAGE, bridge.build()).indent("    ").build(),
                 executed, List.copyOf(references));
+    }
+
+    static boolean includesProfile(String selectedProfile, String scenarioProfile) {
+        return selectedProfile == null ? !scenarioProfile.equals("postgres") : selectedProfile.equals(scenarioProfile);
     }
 
     private record Model(Map<String, TopLevelDefinition> definitions, Set<String> namespaces) { }
@@ -207,7 +262,7 @@ public final class VernacScenarioCompiler {
         }
         if (depth != 2) return new Completion(offset, List.of());
         var match = java.util.regex.Pattern.compile(
-                "(?s).*?\\b(invoke|request|action|emitted|calls\\s+to|expect|equals|when)\\s+([\\p{javaJavaIdentifierPart}.]*)$").matcher(before.substring(start));
+                "(?s).*?\\b(invoke|request|action|redirect\\s+to|emitted|calls\\s+to|expect|equals|when)\\s+([\\p{javaJavaIdentifierPart}.]*)$").matcher(before.substring(start));
         if (!match.matches()) return new Completion(offset, List.of());
         String kind = match.group(1).replaceAll("\\s+", " ");
         String prefix = match.group(2);
@@ -226,7 +281,7 @@ public final class VernacScenarioCompiler {
                     suite.configuration == null ? null : suite.configuration.getText(),
                     suite.profileName == null ? "domain" : suite.profileName.getText());
             var candidates = switch (kind) {
-                case "invoke", "request", "action", "emitted", "calls to" ->
+                case "invoke", "request", "action", "redirect to", "emitted", "calls to" ->
                         scenario.completeDeclaration(kind, prefix, current);
                 default -> scenario.completeFixture(kind, prefix, current);
             };
@@ -276,15 +331,18 @@ public final class VernacScenarioCompiler {
                 String message = location(source, statement) + " [" + id + "]";
                 method.addStatement("statement = $S", message);
                 if (statement instanceof TestStepContext step && step.fixture != null) {
-                    bind(method, fixtures, step.fixture, expression(step.value, fixtures));
+                    bind(method, fixtures, step.fixture, fixture(step, fixtures));
                 } else if (statement instanceof TestStepContext step && step.endpoint != null) {
                     request(method, fixtures, step, ++response);
                 } else if (statement instanceof TestStepContext step && step.operation != null) {
                     invoke(method, fixtures, step);
+                } else if (statement instanceof TestStepContext step && step.keywordAction != null) {
+                    keywordAction(method, fixtures, step);
                 } else if (statement instanceof TestStepContext step) {
                     behavior(method, fixtures, step);
                 } else if (statement instanceof TestAssertionContext assertion) {
-                    if (assertion.responseStatus != null || assertion.responseText != null || assertion.actionEndpoint != null) {
+                    if (assertion.responseStatus != null || assertion.responseText != null
+                            || assertion.responseHeader != null || assertion.redirectAssertion != null || assertion.actionEndpoint != null) {
                         assertResponse(method, fixtures, assertion, response);
                         continue;
                     }
@@ -302,11 +360,18 @@ public final class VernacScenarioCompiler {
                         method.addStatement("$T.assertEquals((long) $L, (long) $L, statement)", ASSERTIONS, count, observedCount);
                         continue;
                     }
+                    if (assertion.predicate != null) {
+                        var predicate = KeywordExpressionParser.build(source, assertion.predicate);
+                        var result = predicateExpression(predicate, fixtures);
+                        requireScalar(predicate, result, boolean.class);
+                        method.addStatement("$T.assertTrue($L, statement)", ASSERTIONS, result.code());
+                        continue;
+                    }
                     var actual = expression(assertion.actual, fixtures);
                     if (assertion.expected != null) {
                         var expected = expression(assertion.expected, fixtures);
                         requireType(assertion.expected, expected, actual.type(), actual.optional());
-                        method.addStatement("$T.assertEquals((Object) $L, (Object) $L, statement)",
+                        method.addStatement("$T.assertEquals((Object) ($L), (Object) ($L), statement)",
                                 ASSERTIONS, expected.code(), actual.code());
                     } else if (assertion.outcome.getText().equals("invalid")) {
                         if (assertion.actual.factory == null)
@@ -332,6 +397,35 @@ public final class VernacScenarioCompiler {
             return method.build();
         }
 
+        private Expression fixture(TestStepContext step, Map<String, Expression> fixtures) {
+            if (step.beanType == null) return expression(step.value, fixtures);
+            if (configuration == null)
+                throw error(location(source, step.beanType), "A bean fixture requires a suite test configuration using a Java class");
+            String name = step.beanType.getText();
+            var lookup = scope.resolve(name, location(source, step.beanType));
+            ResolvedType type = lookup.type().orElse(null);
+            if (type == null && (name.equals("TenantId") || name.equals(TenantId.class.getName())))
+                type = new ResolvedType.Builtin(TenantId.class);
+            if (type instanceof ResolvedType.Declared declared) reference(step.beanType, declared.symbol().location());
+            else if (!(type instanceof ResolvedType.Builtin builtin) || builtin.javaType().isPrimitive())
+                throw error(location(source, step.beanType), "Expected a declared Vernac type or supported reference type for a bean fixture");
+            String javaType = JavaTypeNames.canonicalName(type);
+            CodeBlock bean = step.beanName == null ? CodeBlock.of("spring.getBean($L.class)", javaType)
+                    : CodeBlock.of("spring.getBean($S, $L.class)", quoted(step.beanName, step), javaType);
+            return new Expression(bean, type);
+        }
+
+        private String quoted(Token token, ParserRuleContext origin) {
+            String text = token.getText();
+            try {
+                String value = text.substring(1, text.length() - 1).translateEscapes();
+                if (!value.isBlank()) return value;
+            } catch (IllegalArgumentException ignored) {
+                // The diagnostic below covers both malformed escapes and blank values.
+            }
+            throw error(location(source, origin), "Expected a nonblank string");
+        }
+
         private void behavior(MethodSpec.Builder method, Map<String, Expression> fixtures, TestStepContext step) {
                 var receiver = fixtures.get(step.receiver.getText());
                 if (receiver == null)
@@ -344,7 +438,9 @@ public final class VernacScenarioCompiler {
                 reference(step.action, target.location());
                 var args = arguments(step, step.testArguments(), target.parameters(), fixtures);
                 var invocation = CodeBlock.of("$L.$L($L)", receiver.code(), action, args);
-                if (step.result == null) {
+                if (step.expectedRejection != null) {
+                    assertRejection(method, step, invocation);
+                } else if (step.result == null) {
                     method.addStatement("$L", invocation);
                 } else {
                     var resultType = main.typeOf(target.returnType());
@@ -367,15 +463,17 @@ public final class VernacScenarioCompiler {
                 switch (entry.getValue()) {
                     case UseCaseNode ignored when kind.equals("invoke") -> options.add(name);
                     case EventNode ignored when kind.equals("emitted") -> options.add(name);
-                    case InboundHttpAdapterNode adapter when adapter.mvc() && (kind.equals("request") || kind.equals("action")) ->
-                            adapter.endpoints().forEach(endpoint -> options.add(name + "." + endpoint.name()));
+                    case InboundHttpAdapterNode adapter when adapter.mvc() && Set.of("request", "action", "redirect to").contains(kind) ->
+                            adapter.endpoints().stream()
+                                    .filter(endpoint -> !kind.equals("redirect to") || endpoint.verb().equals("GET"))
+                                    .forEach(endpoint -> options.add(name + "." + endpoint.name()));
                     case PortNode port when kind.equals("calls to") ->
                             port.methods().forEach(method -> options.add(name + "." + method.name()));
                     default -> { }
                 }
             }
             options.removeIf(option -> {
-                String candidate = kind.equals("request") || kind.equals("action") || kind.equals("calls to")
+                String candidate = Set.of("request", "action", "redirect to", "calls to").contains(kind)
                         ? option.substring(0, option.lastIndexOf('.')) : option;
                 return scope.resolve(candidate, location(source, at)).type().isEmpty();
             });
@@ -386,8 +484,9 @@ public final class VernacScenarioCompiler {
             Map<String, Expression> fixtures = new HashMap<>();
             var scratch = MethodSpec.methodBuilder("bindings");
             for (var step : current.testStep()) {
-                if (step.fixture != null) bind(scratch, fixtures, step.fixture, expression(step.value, fixtures));
+                if (step.fixture != null) bind(scratch, fixtures, step.fixture, fixture(step, fixtures));
                 else if (step.operation != null) invoke(scratch, fixtures, step);
+                else if (step.keywordAction != null) keywordAction(scratch, fixtures, step);
                 else if (step.receiver != null) behavior(scratch, fixtures, step);
             }
 
@@ -528,9 +627,8 @@ public final class VernacScenarioCompiler {
             var target = adapter.endpoints().stream().filter(candidate -> candidate.name().equals(endpoint))
                     .findFirst().orElseThrow(() -> error(location(source, name), "Unknown MVC endpoint '" + endpoint + "'"));
             reference(name.qualifiedNameSegment().getLast(), target.location());
-            String base = adapter.base();
-            String template = base.equals("/") ? target.route() : base + (target.route().equals("/") ? "" : target.route());
-            return new Route(target.verb(), template, target.bindings());
+            return new Route(target.verb(), org.vernac.compiler.inbound.InboundResolver.join(
+                    adapter.base(), target.route()), target.bindings());
         }
 
         private Map<String, CodeBlock> requestBindings(Route route, List<TestBindingContext> inputs,
@@ -541,7 +639,7 @@ public final class VernacScenarioCompiler {
                 var binding = route.bindings().stream().filter(candidate -> candidate.name().equals(name))
                         .findFirst().orElseThrow(() -> error(location(source, input.name), "Unknown MVC input '" + name + "'"));
                 if (action && !binding.kind().equals("path"))
-                    throw error(location(source, input.name), "Expected a route path variable for the form action");
+                    throw error(location(source, input.name), "Expected a route path variable");
                 var expression = expression(input.value, fixtures);
                 var type = main.types().get(binding.type());
                 if (type == null) type = BuiltinTypes.find(binding.type().name()).map(ResolvedType.Builtin::new)
@@ -610,6 +708,23 @@ public final class VernacScenarioCompiler {
                 catch (NumberFormatException failure) { throw error(location(source, assertion), "Invalid HTTP status"); }
                 if (status < 100 || status > 599) throw error(location(source, assertion), "Invalid HTTP status");
                 method.addStatement("$T.assertEquals($L, response$L.getStatus(), statement)", ASSERTIONS, status, response);
+            } else if (assertion.responseHeader != null) {
+                String token = assertion.responseHeader.getText();
+                String header = token.substring(1, token.length() - 1);
+                if (!header.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+"))
+                    throw error(location(source, assertion), "Expected a valid HTTP header name");
+                var expected = expression(assertion.headerValue, fixtures);
+                requireType(assertion.headerValue, expected, new ResolvedType.Builtin(String.class), false);
+                method.addStatement("$T.assertEquals($L, response$L.getHeader($S), statement)",
+                        ASSERTIONS, expected.code(), response, header);
+            } else if (assertion.redirectAssertion != null) {
+                var route = route(assertion.redirectAssertion);
+                if (!route.verb().equals("GET"))
+                    throw error(location(source, assertion.redirectAssertion), "Expected a GET endpoint for a redirect");
+                var values = requestBindings(route, assertion.testBinding(), fixtures, true);
+                var path = uri(route, values, assertion.redirectAssertion);
+                method.addStatement("$T.assertEquals($L, response$L.getHeader($S), statement)",
+                        ASSERTIONS, path, response, "Location");
             } else if (assertion.responseText != null) {
                 String token = assertion.responseText.getText();
                 String expected;
@@ -635,9 +750,32 @@ public final class VernacScenarioCompiler {
             if (!(definition(type) instanceof UseCaseNode useCase))
                 throw error(location(source, step.operation), "Expected a usecase declaration");
             reference(step.operation, type.symbol().location());
-            var args = arguments(step, step.testArguments(), useCase.parameters(), fixtures);
-            var invocation = CodeBlock.of("spring.getBean($L.class).execute($L)", JavaTypeNames.canonicalName(type), args);
-            if (step.authorizationFailure != null) {
+            String javaType = JavaTypeNames.canonicalName(type);
+            var actualArguments = argumentValues(step, step.testArguments(), useCase.parameters(), fixtures);
+            var args = CodeBlock.join(actualArguments, ", ");
+            var invocation = CodeBlock.of("spring.getBean($L.class).execute($L)", javaType, args);
+            if (step.businessError != null) {
+                if (step.result != null)
+                    throw error(location(source, step.result), "An expected business error has no result");
+                method.beginControlFlow("");
+                method.addStatement("var failureTarget = spring.getBean($L.class)", javaType);
+                var values = new ArrayList<CodeBlock>();
+                for (int i = 0; i < actualArguments.size(); i++) {
+                    var parameter = useCase.parameters().get(i);
+                    method.addStatement("$L failureArgument$L = $L",
+                            JavaTypeNames.canonicalName(main.typeOf(parameter.type())), i, actualArguments.get(i));
+                    values.add(CodeBlock.of("failureArgument$L", i));
+                }
+                method.addStatement("var failure = $T.assertThrows($T.class, () -> failureTarget.execute($L), statement)",
+                        ASSERTIONS, RuntimeException.class, CodeBlock.join(values, ", "));
+                method.addStatement("$T.assertTrue(failure instanceof $T || failure instanceof $T, statement)",
+                        ASSERTIONS, IllegalStateException.class, IllegalArgumentException.class);
+                method.addStatement("$T.assertEquals($S, failure.getMessage(), statement)",
+                        ASSERTIONS, quoted(step.businessError, step));
+                method.endControlFlow();
+            } else if (step.expectedRejection != null) {
+                assertRejection(method, step, invocation);
+            } else if (step.authorizationFailure != null) {
                 if (step.result != null)
                     throw error(location(source, step.result), "An expected authorization failure has no result");
                 if (step.authorizationFailure.getText().equals("invalid")) {
@@ -677,11 +815,329 @@ public final class VernacScenarioCompiler {
             fixtures.put(fixture, new Expression(name, value.type(), value.optional()));
         }
 
+        private Expression predicateExpression(KeywordExpression expression, Map<String, Expression> fixtures) {
+            return switch (expression) {
+                case KeywordExpression.Name name -> {
+                    var fixture = fixtures.get(name.name());
+                    if (fixture == null) throw error(name.location(), "Unknown fixture '" + name.name() + "'");
+                    yield fixture;
+                }
+                case KeywordExpression.Literal literal -> predicateLiteral(literal);
+                case KeywordExpression.UnaryMessage message -> predicateRead(message, fixtures);
+                case KeywordExpression.Prefix prefix -> {
+                    var operand = predicateExpression(prefix.operand(), fixtures);
+                    if (prefix.operator().equals("-") && isDecimal(operand)) {
+                        requireScalar(prefix.operand(), operand, java.math.BigDecimal.class);
+                        yield new Expression(CodeBlock.of("($L).negate()", operand.code()), operand.type());
+                    }
+                    Class<?> expected = prefix.operator().equals("!") ? boolean.class
+                            : isLong(operand) ? long.class : int.class;
+                    requireScalar(prefix.operand(), operand, expected);
+                    yield new Expression(CodeBlock.of("($L($L))", prefix.operator(), operand.code()), operand.type());
+                }
+                case KeywordExpression.Binary binary -> predicateBinary(binary, fixtures);
+                case KeywordExpression.Match match -> predicateMatch(match, fixtures);
+                case KeywordExpression.Block block -> throw error(block.location(), "A block requires a collection message");
+                case KeywordExpression.Message message -> predicateMessage(message, fixtures);
+            };
+        }
+
+        private void keywordAction(MethodSpec.Builder method, Map<String, Expression> fixtures,
+                                   TestStepContext step) {
+            var action = KeywordExpressionParser.build(source, step.keywordAction);
+            if (!(action instanceof KeywordExpression.Message message))
+                throw error(action.location(), "Expected a keyword message in the action");
+            var invocation = keywordCall(message, predicateExpression(message.receiver(), fixtures), fixtures, MethodNode.Mode.MODIFY);
+            if (step.expectedRejection != null) {
+                assertRejection(method, step, invocation.code());
+            } else if (step.result == null) {
+                method.addStatement("$L", invocation.code());
+            } else {
+                if (invocation.type() instanceof ResolvedType.VoidReturn)
+                    throw error(location(source, step.result), "The action does not return a value");
+                bind(method, fixtures, step.result, invocation);
+            }
+        }
+
+        private void assertRejection(MethodSpec.Builder method, TestStepContext step, CodeBlock invocation) {
+            if (step.result != null)
+                throw error(location(source, step.result), "A rejected action cannot bind a result");
+            method.addStatement("$T.assertEquals($S, $T.assertThrows($T.class, () -> $L, statement).code(), statement)",
+                    ASSERTIONS, step.expectedRejection.getText(), ASSERTIONS,
+                    org.vernac.runtime.NativeValidation.Rejection.class, invocation);
+        }
+
+        private Expression predicateMessage(KeywordExpression.Message message, Map<String, Expression> fixtures) {
+            String selector = message.selector();
+            if (message.receiver() instanceof KeywordExpression.Name name && !fixtures.containsKey(name.name())) {
+                var factory = NativeKeywordMessages.temporalFactory(name.name(), selector);
+                if (factory != null) return temporalMessage(message, factory, null, fixtures);
+            }
+            var receiver = predicateExpression(message.receiver(), fixtures);
+            if (NativeKeywordMessages.isCollectionSelector(selector)) {
+                var element = NativeKeywordMessages.collectionElement(main, receiver.type());
+                if (element != null) return collectionMessage(message, receiver, fixtures, element);
+            }
+            if (receiver.type() instanceof ResolvedType.Builtin builtin) {
+                var operation = NativeKeywordMessages.temporalInstance(builtin.javaType(), selector);
+                if (operation != null) return temporalMessage(message, operation, receiver, fixtures);
+            }
+            var parts = message.parts();
+            if (selector.equals(NativeKeywordMessages.CONDITIONAL)
+                    && receiver.type().equals(new ResolvedType.Builtin(boolean.class))) {
+                requireScalar(message.receiver(), receiver, boolean.class);
+                var onTrue = predicateExpression(parts.getFirst().argument(), fixtures);
+                var alternative = parts.get(1).argument();
+                var onFalse = predicateExpression(alternative, fixtures);
+                if (!onTrue.type().equals(onFalse.type()) || onTrue.optional() != onFalse.optional()) {
+                    throw error(alternative.location(), "Conditional alternatives must have the same type and optionality");
+                }
+                return new Expression(CodeBlock.of("($L ? $L : $L)", receiver.code(), onTrue.code(), onFalse.code()),
+                        onTrue.type(), onTrue.optional());
+            }
+            boolean round = selector.equals(NativeKeywordMessages.ROUNDED);
+            if (isDecimal(receiver) && (round || selector.equals(NativeKeywordMessages.DIVIDED))) {
+                requireScalar(message.receiver(), receiver, java.math.BigDecimal.class);
+                var scaleNode = parts.get(round ? 0 : 1).argument();
+                var scale = predicateExpression(scaleNode, fixtures);
+                requireScalar(scaleNode, scale, int.class);
+                var mode = NativeKeywordMessages.roundingMode(parts.getLast().argument());
+                var roundingMode = CodeBlock.of("$T.$L", java.math.RoundingMode.class, mode.name());
+                if (round) {
+                    return new Expression(CodeBlock.of("($L).setScale($L, $L)", receiver.code(), scale.code(), roundingMode),
+                            receiver.type());
+                }
+                var divisorNode = parts.getFirst().argument();
+                var divisor = predicateExpression(divisorNode, fixtures);
+                requireScalar(divisorNode, divisor, java.math.BigDecimal.class);
+                return new Expression(CodeBlock.of("($L).divide($L, $L, $L)", receiver.code(), divisor.code(),
+                        scale.code(), roundingMode), receiver.type());
+            }
+            return keywordCall(message, receiver, fixtures, MethodNode.Mode.READ);
+        }
+
+        private Expression collectionMessage(KeywordExpression.Message message, Expression receiver,
+                                             Map<String, Expression> fixtures, ResolvedType.Declared element) {
+            if (receiver.optional()) throw error(message.receiver().location(), "Match an optional collection before querying it");
+            var block = NativeKeywordMessages.requireBlock(message.parts().getFirst().argument());
+            String name = block.binding().name();
+            if (!VernacNames.isIdentifier(name) || fixtures.containsKey(name)) {
+                throw error(block.binding().location(), "Invalid or duplicate collection binding '" + name + "'");
+            }
+            String parameter = fixtureName(name);
+            var nested = new HashMap<>(fixtures);
+            nested.put(name, new Expression(CodeBlock.of("$L", parameter), element));
+            var projection = predicateExpression(block.body(), nested);
+            if (message.selector().equals(NativeKeywordMessages.COLLECT)) {
+                var target = message.parts().getLast().argument();
+                var output = NativeKeywordMessages.collectionTarget(target, scope);
+                var outputElement = NativeKeywordMessages.collectionElement(main, output);
+                if (projection.optional() || !projection.type().equals(outputElement)) {
+                    throw error(block.body().location(), "Collection block must return a non-optional "
+                            + outputElement.symbol().identity().qualifiedName());
+                }
+                String typeName = ((KeywordExpression.Name) target).name();
+                references.add(new Reference(target.location(), typeName.codePointCount(0, typeName.length()),
+                        output.symbol().location()));
+                return new Expression(CodeBlock.of("$L.of($T.collect($L, $L -> $L))", JavaTypeNames.canonicalName(output),
+                        org.vernac.runtime.NativeValidation.class, receiver.code(), parameter, projection.code()), output);
+            }
+            boolean sum = message.selector().equals(NativeKeywordMessages.SUM);
+            boolean decimal = isDecimal(projection);
+            Class<?> result = sum ? decimal ? java.math.BigDecimal.class : int.class : boolean.class;
+            requireScalar(block.body(), projection, result);
+            if (message.selector().equals(NativeKeywordMessages.SELECT)) {
+                return new Expression(CodeBlock.of("($L).filter($L -> $L)", receiver.code(), parameter, projection.code()), receiver.type());
+            }
+            var operation = !sum ? org.vernac.runtime.NativeValidation.CollectionOperator.ANY
+                    : decimal ? org.vernac.runtime.NativeValidation.CollectionOperator.SUM_DECIMAL
+                    : org.vernac.runtime.NativeValidation.CollectionOperator.SUM_INTEGER;
+            return new Expression(CodeBlock.of("(($T) $T.collectionQuery($L, $L -> $L, $T.$L))", result,
+                    org.vernac.runtime.NativeValidation.class, receiver.code(), parameter, projection.code(),
+                    org.vernac.runtime.NativeValidation.CollectionOperator.class, operation.name()), new ResolvedType.Builtin(result));
+        }
+
+        private Expression temporalMessage(KeywordExpression.Message message, NativeKeywordMessages.TemporalMessage operation,
+                                           Expression receiver, Map<String, Expression> fixtures) {
+            if (receiver != null) requireScalar(message.receiver(), receiver, operation.owner());
+            var argumentNode = message.parts().getFirst().argument();
+            var argument = predicateExpression(argumentNode, fixtures);
+            requireScalar(argumentNode, argument, operation.argument());
+            var code = CodeBlock.of("(($T) $T.$L.apply($L, $L))", operation.result(),
+                    org.vernac.runtime.NativeValidation.TemporalOperator.class, operation.operator().name(),
+                    receiver == null ? argument.code() : receiver.code(), receiver == null ? CodeBlock.of("null") : argument.code());
+            return new Expression(code, new ResolvedType.Builtin(operation.result()));
+        }
+
+        private Expression keywordCall(KeywordExpression.Message message, Expression receiver,
+                                       Map<String, Expression> fixtures, MethodNode.Mode allowedMode) {
+            String name = message.parts().getFirst().name();
+            var candidates = receiver.optional() ? List.<MethodNode>of() : methods(definition(receiver.type()));
+            var matches = candidates.stream()
+                    .filter(candidate -> candidate.accessModifier().equals("public") && candidate.name().equals(name))
+                    .filter(candidate -> candidate.mode() == MethodNode.Mode.READ || candidate.mode() == allowedMode)
+                    .filter(candidate -> candidate.parameters().size() == message.parts().size())
+                    .filter(candidate -> java.util.stream.IntStream.range(1, message.parts().size()).allMatch(
+                            index -> message.parts().get(index).name().equals(candidate.parameters().get(index).name())))
+                    .toList();
+            if (matches.size() != 1)
+                throw error(message.location(), "Expected one accessible behavior for selector '" + message.selector() + "'");
+            var target = matches.getFirst();
+            var arguments = new ArrayList<CodeBlock>();
+            for (int index = 0; index < message.parts().size(); index++) {
+                var part = message.parts().get(index);
+                var parameter = target.parameters().get(index);
+                var argument = predicateExpression(part.argument(), fixtures);
+                var expected = main.typeOf(parameter.type());
+                if (!argument.type().equals(expected) || argument.optional())
+                    throw error(part.argument().location(), "Expected " + describe(expected, false)
+                            + ", got " + describe(argument.type(), argument.optional()));
+                references.add(new Reference(part.location(), part.name().codePointCount(0, part.name().length()),
+                        index == 0 ? target.location() : parameter.location()));
+                arguments.add(argument.code());
+            }
+            var type = main.typeOf(target.returnType());
+            if (type instanceof ResolvedType.VoidReturn && allowedMode == MethodNode.Mode.READ)
+                throw error(message.location(), "A predicate message must return a value");
+            return new Expression(CodeBlock.of("$L.$L($L)", receiver.code(), name, CodeBlock.join(arguments, ", ")),
+                    type, target.returnType().isOptional());
+        }
+
+        private Expression predicateMatch(KeywordExpression.Match match, Map<String, Expression> fixtures) {
+            var subject = predicateExpression(match.subject(), fixtures);
+            if (!subject.optional()) throw error(match.subject().location(), "Match requires an optional value");
+            String binding = match.binding().name();
+            if (!VernacNames.isIdentifier(binding) || fixtures.containsKey(binding))
+                throw error(match.binding().location(), "Invalid or duplicate match binding '" + binding + "'");
+
+            var branchFixtures = new HashMap<>(fixtures);
+            String parameter = fixtureName(binding);
+            branchFixtures.put(binding, new Expression(CodeBlock.of("$L", parameter), subject.type()));
+            var present = predicateExpression(match.onPresent(), branchFixtures);
+            var absent = predicateExpression(match.onAbsent(), fixtures);
+            if (!present.type().equals(absent.type()) || present.optional() != absent.optional())
+                throw error(match.onAbsent().location(), "Expected " + describe(present.type(), present.optional())
+                        + ", got " + describe(absent.type(), absent.optional()));
+            return new Expression(CodeBlock.of("$L.map($L -> $L).orElseGet(() -> $L)",
+                    subject.code(), parameter, present.code(), absent.code()), present.type(), present.optional());
+        }
+
+        private Expression predicateRead(KeywordExpression.UnaryMessage message, Map<String, Expression> fixtures) {
+            String member = message.selector();
+            if (message.receiver() instanceof KeywordExpression.Name name && !fixtures.containsKey(name.name())) {
+                var lookup = scope.resolve(name.name(), name.location());
+                if (lookup.type().orElse(null) instanceof ResolvedType.Declared type
+                        && definition(type) instanceof ValueObjectNode enumeration && enumeration.isEnum()) {
+                    var constant = enumeration.enumConstants().stream()
+                            .filter(candidate -> candidate.name().equals(member)).findFirst()
+                            .orElseThrow(() -> error(message.location(), "Unknown enum member '" + member + "'"));
+                    references.add(new Reference(message.location(), member.codePointCount(0, member.length()),
+                            constant.location()));
+                    return new Expression(CodeBlock.of("$L.$L", JavaTypeNames.canonicalName(type), member), type);
+                }
+            }
+            var receiver = predicateExpression(message.receiver(), fixtures);
+            if (member.equals(NativeKeywordMessages.AS_DECIMAL)
+                    && receiver.type().equals(new ResolvedType.Builtin(int.class))) {
+                requireScalar(message.receiver(), receiver, int.class);
+                return new Expression(CodeBlock.of("$T.valueOf($L)", java.math.BigDecimal.class, receiver.code()),
+                        new ResolvedType.Builtin(java.math.BigDecimal.class));
+            }
+            var field = receiver.optional() ? null : fieldType(definition(receiver.type()), member);
+            if (field == null) throw error(message.location(), "Unknown readable field '" + member + "'");
+            references.add(new Reference(message.location(), member.codePointCount(0, member.length()), field.location()));
+            return new Expression(CodeBlock.of("$L.$L()", receiver.code(), member),
+                    main.typeOf(field), field.isOptional());
+        }
+
+        private Expression predicateBinary(KeywordExpression.Binary binary, Map<String, Expression> fixtures) {
+            var left = predicateExpression(binary.left(), fixtures);
+            var right = predicateExpression(binary.right(), fixtures);
+            String operator = binary.operator();
+            var bool = new ResolvedType.Builtin(boolean.class);
+            if (operator.equals("==") || operator.equals("!=")) {
+                if (!left.type().equals(right.type()) || left.optional() != right.optional())
+                    throw error(binary.right().location(), "Expected " + describe(left.type(), left.optional())
+                            + ", got " + describe(right.type(), right.optional()));
+                if (isDecimal(left)) {
+                    return new Expression(CodeBlock.of("($L$T.decimalEquals($L, $L))", operator.equals("!=") ? "!" : "",
+                            org.vernac.runtime.NativeValidation.class, left.code(), right.code()), bool);
+                }
+                return new Expression(CodeBlock.of("($L$T.equals($L, $L))", operator.equals("!=") ? "!" : "",
+                        java.util.Objects.class, left.code(), right.code()), bool);
+            }
+            if (operator.equals("&&") || operator.equals("||")) {
+                requireScalar(binary.left(), left, boolean.class);
+                requireScalar(binary.right(), right, boolean.class);
+                return new Expression(CodeBlock.of("($L $L $L)", left.code(), operator, right.code()), bool);
+            }
+            var number = isDecimal(left) ? java.math.BigDecimal.class : isLong(left) ? long.class : int.class;
+            requireScalar(binary.left(), left, number);
+            requireScalar(binary.right(), right, number);
+            var resultType = Set.of("<", "<=", ">", ">=").contains(operator) ? bool : left.type();
+            if (isDecimal(left)) {
+                var resultClass = resultType.equals(bool) ? boolean.class : java.math.BigDecimal.class;
+                return new Expression(CodeBlock.of("(($T) $T.decimalOperation($S, $L, $L))", resultClass,
+                        org.vernac.runtime.NativeValidation.class, operator, left.code(), right.code()), resultType);
+            }
+            return new Expression(CodeBlock.of("($L $L $L)", left.code(), operator, right.code()), resultType);
+        }
+
+        private static boolean isDecimal(Expression expression) {
+            return expression.type().equals(new ResolvedType.Builtin(java.math.BigDecimal.class));
+        }
+
+        private static boolean isLong(Expression expression) {
+            return expression.type().equals(new ResolvedType.Builtin(long.class));
+        }
+
+        private Expression predicateLiteral(KeywordExpression.Literal literal) {
+            String spelling = literal.spelling();
+            try {
+                return switch (literal.kind()) {
+                    case STRING -> new Expression(CodeBlock.of("$S",
+                            spelling.substring(1, spelling.length() - 1).translateEscapes()),
+                            new ResolvedType.Builtin(String.class));
+                    case INTEGER -> new Expression(CodeBlock.of("$L", Integer.parseInt(spelling)),
+                            new ResolvedType.Builtin(int.class));
+                    case BOOLEAN -> new Expression(CodeBlock.of("$L", spelling), new ResolvedType.Builtin(boolean.class));
+                    case DECIMAL -> decimalLiteral(spelling);
+                };
+            } catch (IllegalArgumentException failure) {
+                throw error(literal.location(), "Invalid test literal '" + spelling + "'");
+            }
+        }
+
+        private Expression decimalLiteral(String spelling) {
+            return new Expression(CodeBlock.of("new $T($S)", java.math.BigDecimal.class, spelling),
+                    new ResolvedType.Builtin(java.math.BigDecimal.class));
+        }
+
+        private void requireScalar(KeywordExpression at, Expression actual, Class<?> javaType) {
+            var expected = new ResolvedType.Builtin(javaType);
+            if (!actual.type().equals(expected) || actual.optional())
+                throw error(at.location(), "Expected " + describe(expected, false)
+                        + ", got " + describe(actual.type(), actual.optional()));
+        }
+
         private Expression expression(TestExpressionContext value, Map<String, Expression> fixtures) {
             if (value.literal != null) return literal(value);
             if (value.factory != null) {
                 var type = resolve(value.factory.getText(), value.factory);
                 reference(value.factory, type.symbol().location());
+                var element = NativeKeywordMessages.collectionElement(main, type);
+                if (element != null) {
+                    var values = new ArrayList<CodeBlock>();
+                    if (value.testArguments() != null) {
+                        for (var argument : value.testArguments().testExpression()) {
+                            var entry = expression(argument, fixtures);
+                            requireType(argument, entry, element, false);
+                            values.add(entry.code());
+                        }
+                    }
+                    return new Expression(CodeBlock.of("$L.of($L)", JavaTypeNames.canonicalName(type), CodeBlock.join(values, ", ")), type);
+                }
+                if (type.symbol().kind() == TypeSymbol.Kind.ID) return identifier(type, value, fixtures);
                 var definition = definition(type);
                 var factory = switch (definition) {
                     case AggregateNode ignored -> "create";
@@ -730,8 +1186,21 @@ public final class VernacScenarioCompiler {
                 references.add(new Reference(location(source, node), width, declaration));
         }
 
+        private Expression identifier(ResolvedType.Declared type, TestExpressionContext value,
+                                      Map<String, Expression> fixtures) {
+            String javaType = JavaTypeNames.canonicalName(type);
+            if (value.testArguments() == null)
+                return new Expression(CodeBlock.of("$L.create()", javaType), type);
+            var arguments = value.testArguments().testExpression();
+            if (arguments.size() != 1)
+                throw error(location(source, value), "An identifier needs no arguments or a single UUID string");
+            var argument = expression(arguments.getFirst(), fixtures);
+            requireType(arguments.getFirst(), argument, new ResolvedType.Builtin(String.class), false);
+            return new Expression(CodeBlock.of("$L.of($L)", javaType, argument.code()), type);
+        }
+
         private Expression literal(TestExpressionContext value) {
-            String literal = value.literal.getText();
+            String literal = (value.sign == null ? "" : "-") + value.literal.getText();
             try {
                 return switch (value.literal.getType()) {
                     case VernacParser.STRING_LITERAL -> new Expression(CodeBlock.of("$S",
@@ -739,6 +1208,10 @@ public final class VernacScenarioCompiler {
                             new ResolvedType.Builtin(String.class));
                     case VernacParser.INT_LITERAL -> new Expression(CodeBlock.of("$L", Integer.parseInt(literal)),
                             new ResolvedType.Builtin(int.class));
+                    case VernacParser.LONG_LITERAL -> new Expression(CodeBlock.of("$LL",
+                            Long.parseLong(literal.substring(0, literal.length() - 1))),
+                            new ResolvedType.Builtin(long.class));
+                    case VernacParser.DECIMAL_LITERAL -> decimalLiteral(literal);
                     default -> new Expression(CodeBlock.of("$L", literal), new ResolvedType.Builtin(boolean.class));
                 };
             } catch (IllegalArgumentException e) {
@@ -760,6 +1233,11 @@ public final class VernacScenarioCompiler {
 
         private CodeBlock arguments(ParserRuleContext call, TestArgumentsContext args, List<FieldNode> parameters,
                                     Map<String, Expression> fixtures) {
+            return CodeBlock.join(argumentValues(call, args, parameters, fixtures), ", ");
+        }
+
+        private List<CodeBlock> argumentValues(ParserRuleContext call, TestArgumentsContext args, List<FieldNode> parameters,
+                                               Map<String, Expression> fixtures) {
             var values = args == null ? List.<TestExpressionContext>of() : args.testExpression();
             if (values.size() != parameters.size())
                 throw error(location(source, call), "Expected " + parameters.size() + " argument(s), got " + values.size());
@@ -771,7 +1249,7 @@ public final class VernacScenarioCompiler {
                 requireType(value, actual, main.typeOf(parameters.get(index).type()), false);
                 expressions.add(actual.code());
             }
-            return expressions.stream().collect(CodeBlock.joining(", "));
+            return expressions;
         }
 
         private void requireType(ParserRuleContext value, Expression actual, ResolvedType expected, boolean optional) {

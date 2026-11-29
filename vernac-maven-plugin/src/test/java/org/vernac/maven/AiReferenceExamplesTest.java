@@ -61,6 +61,17 @@ class AiReferenceExamplesTest {
         compile(temporary, model, List.of(), page);
     }
 
+    @Test void documentedBeanFixturesAndBusinessErrorsRun() throws Exception {
+        String page = Files.readString(DOCS.resolve("ai/test-usecase-fixtures.md"));
+        var model = blocks(page, "vernac");
+        var fixtures = blocks(page, "java");
+        compile(temporary.resolve("passing"), model, fixtures, page);
+        String partialCode = page.replace("is error \"WORKFLOW_GOAL_UNREACHABLE\"",
+                "is error \"WORKFLOW_GOAL\"");
+        assertThrows(AssertionError.class,
+                () -> compile(temporary.resolve("wrong-code"), model, fixtures, partialCode));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"change-aggregate", "add-query", "add-usecase"})
     void editCompilesBeforeAndAfter(String task) throws Exception {

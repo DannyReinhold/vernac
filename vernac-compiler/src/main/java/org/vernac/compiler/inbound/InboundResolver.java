@@ -198,12 +198,89 @@ public final class InboundResolver {
             if(optional && endpoint.absentStatus().isEmpty() && !adapter.mvc())error(endpoint.location(),"Optional usecase results require on absent respond <status>.");
             if(endpoint.absentStatus().isPresent() && (!optional || !(adapter.mvc() ? Set.of(404,410) : Set.of(204,404,410)).contains(endpoint.absentStatus().get())))
                 error(endpoint.location(),adapter.mvc() ? "Absent MVC views require an optional usecase result and status 404 or 410." : "Absent response requires an optional usecase result and status 204, 404 or 410.");
-            endpoints.add(new ResolvedInbound.Endpoint(endpoint,dependency,arguments,result,response));
+            var redirect = redirect(adapter, endpoint, resolver, rootFields, result, scope);
+            endpoints.add(new ResolvedInbound.Endpoint(endpoint, dependency, arguments, result, response, redirect));
         }
         if (adapter.mvc()) mvc.reloads(adapter, endpoints);
         if(adapter.endpoints().isEmpty())error(adapter.location(),"An HTTP inbound adapter requires an endpoint.");
         return new ResolvedInbound(schemas,mappings,List.copyOf(dependencies.values()),List.copyOf(endpoints));
     }
+    private ResolvedInbound.Redirect redirect(InboundHttpAdapterNode adapter,
+            InboundHttpAdapterNode.Endpoint endpoint, MappingResolver resolver, List<Field> requestFields,
+            Type result, FileTypeScope scope) {
+        var redirect = endpoint.view().flatMap(InboundHttpAdapterNode.View::redirect).orElse(null);
+        if (redirect == null) return null;
+        if (redirect.endpoint().isEmpty())
+            return new ResolvedInbound.Redirect(redirect.path(), redirect.htmx(), List.of());
+
+        String qualified = redirect.endpoint().orElseThrow();
+        int split = qualified.lastIndexOf('.');
+        var targetAdapter = split < 0 ? adapter : redirectAdapter(qualified.substring(0, split), endpoint.location(), scope);
+        String endpointName = qualified.substring(split + 1);
+        var target = targetAdapter == null ? null : targetAdapter.endpoints().stream()
+                .filter(candidate -> candidate.name().equals(endpointName) && candidate.verb().equals("GET"))
+                .findFirst().orElse(null);
+        if (target == null || !targetAdapter.mvc()) {
+            error(endpoint.location(), "A named redirect requires a Vernac MVC GET endpoint: " + qualified);
+            return null;
+        }
+
+        var allowed = target.bindings().stream().filter(binding -> Set.of("path", "query").contains(binding.kind())).toList();
+        var root = new Type("redirect:" + endpoint.name(), ClassName.get(Object.class), Kind.RESULT, null, null, null, false);
+        var inputs = new ArrayList<>(requestFields.stream().filter(field -> Set.of("path", "query").contains(field.name())).toList());
+        if (result != null) inputs.add(new Field("result", result, false, false));
+        resolver.register(root, inputs);
+        var resolved = new ArrayList<ResolvedInbound.RedirectArgument>();
+        var bound = new HashSet<InboundHttpAdapterNode.Binding>();
+        for (var argument : redirect.arguments()) {
+            var candidates = allowed.stream().filter(binding -> binding.name().equals(argument.target())
+                    || binding.externalName().equals(argument.target())).toList();
+            if (candidates.size() != 1 || !bound.add(candidates.getFirst())) {
+                error(argument.location(), "Unknown, ambiguous or duplicate redirect parameter: " + argument.target());
+                continue;
+            }
+            var binding = candidates.getFirst();
+            var parts = new ArrayList<String>();
+            parts.add("source");
+            parts.addAll(argument.path());
+            var source = resolver.path(root, new MappingAssignmentNode(argument.location(),
+                    argument.target(), parts, argument.mapping()));
+            if (source == null) continue;
+            boolean query = binding.kind().equals("query");
+            boolean omittable = binding.type().isOptional() || binding.defaultValue().isPresent();
+            if (source.patch() || source.optional() && (!query || !omittable)) {
+                error(argument.location(), "An optional redirect value needs an optional or defaulted query parameter.");
+                continue;
+            }
+            if (BuiltinTypes.find(binding.type().name()).isEmpty() || !binding.type().typeArguments().isEmpty()) continue;
+            var wireType = resolver.resolveType(new TypeNode(binding.type().location(), binding.type().name()));
+            if (wireType == null) continue;
+            var conversion = argument.mapping().isPresent()
+                    ? resolver.named(source.result(), wireType, argument.mapping().orElseThrow(), argument.location())
+                    : resolver.automatic(source.result(), wireType, new HashSet<>());
+            if (conversion == null) error(argument.location(), "No exact conversion for redirect parameter: " + argument.target());
+            else resolved.add(new ResolvedInbound.RedirectArgument(binding.externalName(),
+                    query, source, conversion));
+        }
+        for (var binding : target.bindings()) {
+            if (!bound.contains(binding) && !binding.type().isOptional() && binding.defaultValue().isEmpty())
+                error(endpoint.location(), "Missing redirect parameter: " + binding.name());
+        }
+        return new ResolvedInbound.Redirect(join(targetAdapter.base(), target.route()), redirect.htmx(), resolved);
+    }
+
+    private InboundHttpAdapterNode redirectAdapter(String name, SourceLocation at, FileTypeScope scope) {
+        var type = scope.resolve(name, at).type().orElse(null);
+        if (!(type instanceof ResolvedType.Declared declared)
+                || declared.symbol().kind() != TypeSymbol.Kind.INBOUND_HTTP_ADAPTER) return null;
+        var symbol = declared.symbol();
+        return project.sources().stream().filter(source -> source.path().equals(symbol.sourceFile()))
+                .flatMap(source -> source.unit().definitions().stream())
+                .filter(definition -> definition.location().equals(symbol.location()))
+                .filter(InboundHttpAdapterNode.class::isInstance).map(InboundHttpAdapterNode.class::cast)
+                .findFirst().orElse(null);
+    }
+
     public static String join(String base,String route) {
         String result=base.replaceAll("/+$","")+(route.equals("/")?"":route);
         return result.isEmpty()?"/":result;

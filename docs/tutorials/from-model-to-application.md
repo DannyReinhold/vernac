@@ -64,7 +64,7 @@ Call `tour.complete()`, not a public status setter. Inside the modify implementa
 `self` exposes permitted mutation operations. Java callers see the business operation.
 The example allows repeated completion; add a transition policy if your domain requires
 otherwise. Invariants are checked on construction and successful modify completion.
-A failed modification does not restore old object state.
+A failed modification discards staged writes and keeps the last valid object state.
 
 The larger delivery model contains Stops and Parcels. A Stop shared by several
 relationships is one entity instance when the aggregate is loaded. Collections are

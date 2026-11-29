@@ -111,6 +111,14 @@ from Java class-name conventions. Metadata loading MUST NOT execute module code.
 Metadata does not need to reproduce arbitrary Java implementation bodies or evaluate
 business validations; those execute in the module's compiled factories and behaviors.
 
+Vernac 0.7.0 includes an optional `validationRules` inspection inventory for
+exported definitions and their public operations. It contains condition text and
+rejection codes or messages, plus producer-relative source positions. It excludes
+native behavior guards, private declarations and private operations. Older
+descriptors without the inventory report unavailable rules. The inventory is
+informational and outside structural fingerprints. The compiler still calls the
+original compiled implementation.
+
 Sources SHOULD be supplied in the matching Maven sources artifact. Source attachment
 availability MUST NOT affect compilation or type identity. Metadata and source paths
 MUST NOT contain absolute paths from the publisher's machine. The initial descriptor is `META-INF/vernac/module.json`, formatVersion 1 and

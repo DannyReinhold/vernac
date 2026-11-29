@@ -8,8 +8,10 @@ on:
       - 'vernac-compiler/**'
       - 'vernac-lsp/**'
       - 'vernac-runtime/**'
+      - 'vernac-runtime-http/**'
       - 'pom.xml'
       - 'tools/release.py'
+      - 'tools/verify-shared-editor.py'
       - '.github/workflows/intellij-compatibility.yml'
   workflow_dispatch:
 
@@ -30,11 +32,20 @@ jobs:
           java-version: '25'
       - name: Build and test compiled renderer and actual plugin ZIP
         run: >-
-          mvn -B -ntp -pl vernac-intellij -am
-          -Dtest=SourceModuleVisibilityTest,InboundMvcContractTest,VernacFormatterTest,VernacFormattingServiceTest,VernacDebuggerApiTest,VernacViewInspectorTest,VernacSpringBootTemplateTest,VernacProjectTemplateTest
+          mvn -B -ntp -pl vernac-intellij,vernac-runtime-http -am
+          -Dtest=SourceModuleVisibilityTest,InboundMvcContractTest,VernacFormatterTest,VernacFormattingServiceTest,VernacDebuggerApiTest,VernacViewInspectorTest,VernacSpringBootTemplateTest,VernacProjectTemplateTest,ScenarioDaemonLauncherTest,DevelopmentWebConfigurationTest,DevelopmentBundleCompilerTest,DevelopmentBuildServerTest,VernacMcpServerTest,ScenarioRunJobsTest,InProcessScenarioExecutorTest,ScenarioRunArchiveTest,VersionedSourcesTest,VernacProjectDiagnosticsTest
           -Dsurefire.failIfNoSpecifiedTests=false
           -Dit.test=PluginDistributionIT -Dfailsafe.failIfNoSpecifiedTests=false
-          clean verify
+          -Pcli-distribution clean verify
+      - name: Check the shared workspace with two packaged editor sessions
+        shell: bash
+        run: |
+          install=$(mktemp -d)
+          unzip -q vernac-compiler/target/vernac-*-cli.zip -d "$install"
+          unzip -q vernac-intellij/target/*-plugin.zip -d "$install/plugin"
+          timeout 90 python3 tools/verify-shared-editor.py \
+            "$(find "$install" -path '*/bin/vernac' -print -quit)" \
+            "$install/plugin/vernac-intellij/server/vernac-lsp.jar"
       - name: Require the regression and distribution proofs without skips
         run: |
           python3 - <<'PY'
@@ -66,6 +77,35 @@ jobs:
           formatter = ET.parse('vernac-compiler/target/surefire-reports/TEST-org.vernac.compiler.format.VernacFormatterTest.xml').getroot()
           assert int(formatter.attrib['tests']) >= 5
           assert all(int(formatter.attrib.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
+          cli = ET.parse('vernac-compiler/target/surefire-reports/TEST-org.vernac.compiler.pipeline.ScenarioDaemonLauncherTest.xml').getroot()
+          assert {
+              'buildsTheRequestedProjectWithItsWrapperAndKeepsLogsOffProtocolOutput',
+              'warmChecksStartReuseAndRecoverTheWorkspaceProcess',
+              'mcpSharesWarmSavedChecksWithCliAndKeepsItsOwnSessionRevision',
+              'cliAndMcpRunSavedScenariosInTheSameWarmWorkspace',
+          } <= {case.attrib['name'] for case in cli.findall('testcase')}
+          assert all(int(cli.attrib.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
+          editor = ET.parse('vernac-lsp/target/surefire-reports/TEST-org.vernac.lsp.VernacProjectDiagnosticsTest.xml').getroot()
+          assert 'cliMcpAndEditorAgreeOnNativeModelChangesThatBreakAScenario' in {case.attrib['name'] for case in editor.findall('testcase')}
+          assert all(int(editor.attrib.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
+          revisions = ET.parse('vernac-runtime-http/target/surefire-reports/TEST-org.vernac.runtime.http.development.DevelopmentWebConfigurationTest.xml').getroot()
+          assert int(revisions.attrib['tests']) >= 3
+          assert all(int(revisions.attrib.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
+          bundles = ET.parse('vernac-compiler/target/surefire-reports/TEST-org.vernac.compiler.pipeline.DevelopmentBundleCompilerTest.xml').getroot()
+          assert int(bundles.attrib['tests']) == 2
+          assert all(int(bundles.attrib.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
+          server = ET.parse('vernac-compiler/target/surefire-reports/TEST-org.vernac.compiler.pipeline.DevelopmentBuildServerTest.xml').getroot()
+          assert int(server.attrib['tests']) >= 1
+          assert all(int(server.attrib.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
+          mcp = ET.parse('vernac-compiler/target/surefire-reports/TEST-org.vernac.compiler.pipeline.VernacMcpServerTest.xml').getroot()
+          assert int(mcp.attrib['tests']) >= 2
+          assert all(int(mcp.attrib.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
+          jobs = ET.parse('vernac-compiler/target/surefire-reports/TEST-org.vernac.compiler.pipeline.ScenarioRunJobsTest.xml').getroot()
+          assert int(jobs.attrib['tests']) >= 3
+          assert all(int(jobs.attrib.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
+          archive = ET.parse('vernac-compiler/target/surefire-reports/TEST-org.vernac.compiler.pipeline.ScenarioRunArchiveTest.xml').getroot()
+          assert int(archive.attrib['tests']) >= 2
+          assert all(int(archive.attrib.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
           print('Known internal-API regression and packaged distribution proofs passed; none skipped.')
           PY
 
