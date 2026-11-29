@@ -46,4 +46,8 @@ behind the declared boundary.
 
 ## Recovery branch
 
-This branch reconstructs named view links, component slots, boolean view conditions and native edit version checks from the interrupted working copy. Run the JDK 25 Maven reactor, PostgreSQL acceptance and IDE checks before merging. Cursor navigation, submit intent and field feedback still need to be recovered. The remaining SaaS acceptance items above still apply.
+This branch reconstructs named view links, component slots, boolean view conditions,
+cursor and offset navigation, submit intent, field feedback and native edit version
+checks from the interrupted working copy. The release-candidate workflow runs the
+reactor and PostgreSQL acceptance on this branch. The remaining SaaS acceptance
+items above still apply.

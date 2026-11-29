@@ -210,6 +210,19 @@ public final class InboundResolver {
             endpoints.add(new ResolvedInbound.Endpoint(endpoint, dependency, arguments, result, response, redirect));
         }
         if (adapter.mvc()) mvc.reloads(adapter, endpoints);
+        for (var rule : adapter.errorRules()) {
+            if (rule.view().flatMap(InboundHttpAdapterNode.ErrorView::field).isPresent())
+                error(rule.location(), "Field feedback requires an endpoint-level MVC redisplay rule.");
+        }
+        for (var endpoint : adapter.endpoints()) for (var rule : endpoint.errorRules()) {
+            var view = rule.view().orElse(null);
+            if (view == null || view.field().isEmpty()) continue;
+            String field = view.field().orElseThrow();
+            if (!adapter.mvc() || view.reload().isEmpty() || rule.status() < 400 || rule.status() >= 500
+                    || endpoint.bindings().stream().noneMatch(binding -> binding.kind().equals("form")
+                        && binding.name().equals(field)))
+                error(rule.location(), "Field feedback requires a declared form field and an endpoint-level 4xx MVC redisplay rule.");
+        }
         if(adapter.endpoints().isEmpty())error(adapter.location(),"An HTTP inbound adapter requires an endpoint.");
         return new ResolvedInbound(schemas,mappings,List.copyOf(dependencies.values()),List.copyOf(endpoints));
     }

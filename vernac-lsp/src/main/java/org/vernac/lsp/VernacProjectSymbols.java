@@ -1166,7 +1166,7 @@ final class VernacProjectSymbols {
                 } else if (adapter.name.getText().equals(element.adapter.getText())) {
                     for (var route : adapter.inboundEndpoint()) {
                         if (route.name != null && route.verb != null && (route.verb.getText().equals("GET")
-                                || element.link == null && route.verb.getText().equals("POST")))
+                                || element.link == null && element.pagination == null && route.verb.getText().equals("POST")))
                             choices.put(route.name.getText(), queryLocation(entry.getKey(), candidate, route.name));
                     }
                 }

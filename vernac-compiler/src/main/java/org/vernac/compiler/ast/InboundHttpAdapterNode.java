@@ -61,7 +61,11 @@ public record InboundHttpAdapterNode(
             Optional<String> contentField,
             boolean generated) {}
 
-    public record ErrorView(Optional<String> template, Optional<String> reload) {}
+    public record ErrorView(Optional<String> template, Optional<String> reload, Optional<String> field) {
+        public ErrorView(Optional<String> template, Optional<String> reload) {
+            this(template, reload, Optional.empty());
+        }
+    }
 
     public record Endpoint(
             SourceLocation location,

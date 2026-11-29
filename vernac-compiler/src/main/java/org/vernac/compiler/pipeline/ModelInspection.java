@@ -384,6 +384,7 @@ final class ModelInspection {
                         controlDetails.put("label", control.label());
                         control.field().ifPresent(field -> controlDetails.put("field", field));
                         control.variant().ifPresent(variant -> controlDetails.put("variant", variant));
+                        control.submitValue().ifPresent(value -> controlDetails.put("submitValue", value));
                         control.placeholder().ifPresent(value -> controlDetails.put("placeholder", value));
                         control.maxLength().ifPresent(value -> controlDetails.put("maxLength", value));
                         control.initial().ifPresent(value -> controlDetails.put("initial", value));
@@ -405,7 +406,14 @@ final class ModelInspection {
                 }
                 case WebViewNode.Pagination pagination -> {
                     details.put("path", pagination.path());
-                    details.put("route", pagination.route());
+                    if (pagination.destination().isEmpty()) details.put("route", pagination.route());
+                    pagination.destination().ifPresent(destination -> {
+                        details.put("adapter", destination.adapter());
+                        details.put("endpoint", destination.endpoint());
+                        details.put("pathBindings", destination.paths().stream().map(this::assignment).toList());
+                        details.put("queryBindings", destination.queries().stream().map(this::assignment).toList());
+                    });
+                    pagination.pageBinding().ifPresent(binding -> details.put("pageBinding", binding));
                     pagination.style().ifPresent(style -> details.put("style", style));
                 }
                 case WebViewNode.Link link -> {

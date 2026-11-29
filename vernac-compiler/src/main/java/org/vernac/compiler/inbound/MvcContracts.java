@@ -116,7 +116,7 @@ final class MvcContracts {
                                                             || name.startsWith("__")
                                                             || Set.of(
                                                                             "inputs", "error",
-                                                                            "notice", "class", "vernacFormSelections", "vernacFormFields")
+                                                                            "notice", "class", "vernacFormSelections", "vernacFormFields", "vernacInvalidField")
                                                                     .contains(name))
                                                         error(
                                                                 endpoint.location(),

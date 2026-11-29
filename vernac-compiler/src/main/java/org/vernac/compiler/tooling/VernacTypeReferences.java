@@ -167,7 +167,7 @@ public final class VernacTypeReferences {
                         addWebReference(result, declarations, namespace, text, "slot:" + element.componentName.getText() + ".", fill.name);
                 addWebReference(result, declarations, namespace, text, "mvc:", element.adapter);
                 if (element.adapter != null)
-                    for (String verb : element.link == null ? List.of("GET", "POST") : List.of("GET"))
+                    for (String verb : element.link == null && element.pagination == null ? List.of("GET", "POST") : List.of("GET"))
                         addWebReference(result, declarations, namespace, text, verb + ":" + element.adapter.getText() + ".",
                                 element.endpoint);
             }

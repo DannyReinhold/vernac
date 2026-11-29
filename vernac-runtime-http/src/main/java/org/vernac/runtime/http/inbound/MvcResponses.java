@@ -74,6 +74,12 @@ public final class MvcResponses {
             MvcInputs inputs,
             String fallback,
             Exception original) {
+        return redisplay(loader, reply, inputs, fallback, original, null);
+    }
+
+    public static ModelAndView redisplay(
+            Supplier<ModelAndView> loader, InboundHttpErrors.Reply reply, MvcInputs inputs,
+            String fallback, Exception original, @Nullable String field) {
         var authorization = InboundHttpErrors.authorizationReply(original);
         if (authorization.isPresent()) return authorizationError(fallback, authorization.get());
         try {
@@ -83,6 +89,7 @@ public final class MvcResponses {
             response.addObject("vernacFormSelections", inputs.publicSelections());
             response.addObject("vernacFormFields", inputs.publicFields());
             response.addObject("error", new InboundHttpErrors.Body(reply.code(), reply.message()));
+            if (field != null) response.addObject("vernacInvalidField", field);
             if (reply.status() >= 500)
                 Logger.getLogger(MvcResponses.class.getName())
                         .log(Level.SEVERE, "MVC inbound failure", original);

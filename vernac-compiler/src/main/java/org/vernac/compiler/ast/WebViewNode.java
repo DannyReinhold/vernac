@@ -27,7 +27,8 @@ public record WebViewNode(SourceLocation location, String name, Optional<FieldNo
     public record Form(SourceLocation location, String adapter, String endpoint,
                        List<MappingAssignmentNode> paths, List<MappingAssignmentNode> queries, List<Control> controls, Optional<String> style) implements Element {}
     public record Conditional(SourceLocation location, String path, String constant, boolean booleanCondition, List<Element> body, List<Element> alternative) implements Element {}
-    public record Pagination(SourceLocation location, String path, String route, Optional<String> style) implements Element {}
+    public record Pagination(SourceLocation location, String path, String route, Optional<String> style,
+                             Optional<Destination> destination, Optional<String> pageBinding) implements Element {}
     public record Link(SourceLocation location, String label, String route, Optional<String> style, Optional<Destination> destination) implements Element {}
     public record Destination(String adapter, String endpoint, List<MappingAssignmentNode> paths, List<MappingAssignmentNode> queries) {}
     public record Option(String value, String label) {}
@@ -35,5 +36,5 @@ public record WebViewNode(SourceLocation location, String name, Optional<FieldNo
     public record Control(SourceLocation location, String kind, Optional<String> field, String label,
                           Optional<String> variant, Optional<String> placeholder, Optional<String> maxLength,
                           Optional<String> inputType, Optional<String> rows, Optional<String> initial,
-                          List<Option> options, Optional<Options> dynamicOptions) {}
+                          List<Option> options, Optional<Options> dynamicOptions, Optional<String> submitValue) {}
 }

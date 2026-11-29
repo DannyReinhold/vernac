@@ -278,7 +278,7 @@ public final class WebViews {
                         html.append("</div>\n");
                     }
                 }
-                case WebViewNode.Pagination paging -> pagination(html, paging, model, mapping);
+                case WebViewNode.Pagination paging -> pagination(html, paging, namespace, model, mapping);
                 case WebViewNode.Link link -> link(html, link, namespace, model, mapping);
                 case WebViewNode.Form form -> form(html, form, namespace, model, mapping);
             }
@@ -311,24 +311,77 @@ public final class WebViews {
         return style.map(value -> " class=\"" + escape(value) + "\"").orElse("");
     }
 
-    private void pagination(StringBuilder html, WebViewNode.Pagination paging, Map<String, Expression> model,
-                            MappingResolver mapping) {
+    private void pagination(StringBuilder html, WebViewNode.Pagination paging, String namespace,
+                            Map<String, Expression> model, MappingResolver mapping) {
         var value = expression(paging.path(), paging.location(), model, mapping);
         if (value == null) return;
-        if (value.type().kind() != Kind.PAGE || value.type().pageTransport()
-                || value.type().pageKind() != TypeNode.PageKind.COUNTED_OFFSET || !staticRoute(paging.route())) {
-            error(paging.location(), "Pagination requires a counted offset model and a static application path.");
+        if (value.type().kind() != Kind.PAGE || value.type().pageTransport()) {
+            error(paging.location(), "Pagination requires a completed domain page.");
             return;
         }
-        String page = value.java() + ".pageNumber().orElseThrow()";
-        String total = value.java() + ".totalPages()";
-        html.append("<nav").append(style(paging.style())).append(" aria-label=\"Pages\" th:if=\"${").append(total).append(" > 1}\">")
-                .append("<a rel=\"prev\" th:if=\"${").append(page).append(" > 1}\" th:href=\"@{")
-                .append(paging.route()).append("(page=${").append(page).append(" - 1})}\">Previous</a> ")
-                .append("<span th:text=\"${'Page ' + ").append(page).append(" + ' of ' + ").append(total)
-                .append("}\"></span> ")
-                .append("<a rel=\"next\" th:if=\"${").append(value.java()).append(".hasNext()}\" th:href=\"@{")
-                .append(paging.route()).append("(page=${").append(page).append(" + 1})}\">Next</a></nav>\n");
+        boolean cursor = value.type().pageKind() == TypeNode.PageKind.CURSOR;
+        boolean counted = value.type().pageKind() == TypeNode.PageKind.COUNTED_OFFSET;
+        var arguments = new LinkedHashMap<String, String>();
+        String route = paging.route();
+        String parameter = "page";
+        if (paging.destination().isPresent()) {
+            var target = paging.destination().orElseThrow();
+            var adapter = localMvcAdapter(namespace, target.adapter());
+            var endpoint = adapter == null ? null : adapter.endpoints().stream()
+                    .filter(candidate -> candidate.name().equals(target.endpoint()) && candidate.verb().equals("GET"))
+                    .findFirst().orElse(null);
+            var query = endpoint == null ? null : endpoint.bindings().stream()
+                    .filter(binding -> binding.kind().equals("query") && binding.name().equals(paging.pageBinding().orElseThrow()))
+                    .findFirst().orElse(null);
+            var types = cursor ? Set.of("String") : Set.of("int", "Integer", "long", "Long");
+            if (query == null || query.sensitive() || query.repeated() || !types.contains(query.type().name())
+                    || !query.externalName().matches("[A-Za-z_][A-Za-z0-9_-]*")) {
+                error(paging.location(), "Pagination requires a named GET endpoint with a compatible query binding.");
+                return;
+            }
+            parameter = query.externalName();
+            route = InboundResolver.join(adapter.base(), endpoint.route());
+            arguments.put(parameter, "");
+            actionParameters(arguments, target.paths(), "path", endpoint, model, mapping);
+            actionParameters(arguments, target.queries(), "query", endpoint, model, mapping);
+            if (!staticRoute(route.replaceAll("\\{[A-Za-z_][A-Za-z0-9_]*}", "x"))
+                    || endpoint.bindings().stream().anyMatch(binding -> !binding.repeated() && !binding.type().isOptional()
+                        && binding.defaultValue().isEmpty()
+                        && (!Set.of("path", "query").contains(binding.kind()) || !arguments.containsKey(binding.externalName())))) {
+                error(paging.location(), "Pagination must supply every required path and query value.");
+                return;
+            }
+        } else if (!counted || !staticRoute(route)) {
+            error(paging.location(), "A static pagination route requires a counted offset page.");
+            return;
+        }
+        html.append("<nav").append(style(paging.style())).append(" aria-label=\"Pages\"");
+        if (cursor) {
+            html.append(" th:if=\"${").append(value.java()).append(".nextCursor().isPresent()}\">");
+            pagingLink(html, "next", "Next", route, arguments, parameter,
+                    value.java() + ".nextCursor().orElseThrow().value()", "");
+        } else {
+            String page = value.java() + ".pageNumber().orElseThrow()";
+            html.append(" th:if=\"${").append(value.java()).append(".pageNumber().isPresent()");
+            if (counted) html.append(" and ").append(value.java()).append(".totalPages() > 1");
+            html.append("}\">");
+            pagingLink(html, "prev", "Previous", route, arguments, parameter, page + " - 1", page + " > 1");
+            if (counted)
+                html.append("<span th:text=\"${'Page ' + ").append(page).append(" + ' of ' + ")
+                        .append(value.java()).append(".totalPages()}\"></span> ");
+            pagingLink(html, "next", "Next", route, arguments, parameter, page + " + 1", value.java() + ".hasNext()");
+        }
+        html.append("</nav>\n");
+    }
+
+    private static void pagingLink(StringBuilder html, String rel, String label, String route,
+                                   Map<String, String> arguments, String parameter, String position, String condition) {
+        html.append("<a rel=\"").append(rel).append('"');
+        if (!condition.isEmpty()) html.append(" th:if=\"${").append(condition).append("}\"");
+        arguments.put(parameter, parameter + "=${" + position + "}");
+        html.append(" th:href=\"@{").append(route);
+        appendUrlParameters(html, arguments);
+        html.append("}\">").append(label).append("</a> ");
     }
 
     private static boolean staticRoute(String route) {
@@ -455,9 +508,29 @@ public final class WebViews {
         appendUrlParameters(html, pathValues);
         html.append("}\">\n");
         Set<String> fields = new HashSet<>();
+        Set<String> buttonFields = new HashSet<>();
         for (var control : form.controls()) {
-            if (control.field().isEmpty()) {
+            if (control.kind().equals("button")) {
+                var binding = control.field().flatMap(field -> endpoint.bindings().stream()
+                        .filter(b -> b.kind().equals(controlGroup) && b.name().equals(field)).findFirst()).orElse(null);
+                if (control.submitValue().isPresent()) {
+                    if (binding == null || binding.repeated() || binding.sensitive()
+                            || !binding.externalName().matches("[A-Za-z_][A-Za-z0-9_-]*")) {
+                        error(control.location(), "A submit button requires a non-sensitive scalar binding.");
+                        continue;
+                    }
+                    try {
+                        org.vernac.runtime.WireScalars.parse(binding.type().name(), control.submitValue().orElseThrow());
+                    } catch (IllegalArgumentException invalid) {
+                        error(control.location(), "Submit button value does not match the binding type.");
+                        continue;
+                    }
+                    buttonFields.add(binding.name());
+                }
                 html.append("<button type=\"submit\"");
+                if (binding != null)
+                    html.append(" name=\"").append(binding.externalName()).append("\" value=\"")
+                            .append(escape(control.submitValue().orElseThrow())).append('"');
                 control.variant().ifPresent(v -> html.append(" class=\"").append(escape(v)).append("\""));
                 html.append('>').append(escape(control.label())).append("</button>\n");
                 continue;
@@ -468,12 +541,32 @@ public final class WebViews {
                 error(control.location(), "Unknown, unsupported or duplicate form field: " + field);
                 continue;
             }
-            formControl(html, control, binding, model, mapping);
+            boolean fieldFeedback = endpoint.errorRules().stream()
+                    .flatMap(rule -> rule.view().stream())
+                    .anyMatch(view -> view.field().filter(field::equals).isPresent());
+            String feedbackId = "vernacFeedback" + ++variableSequence;
+            String invalid = "vernacInvalidField == '" + adapter.name() + "." + endpoint.name() + "." + field + "'";
+            if (fieldFeedback)
+                html.append("<div th:with=\"").append(feedbackId).append("=${#ids.seq('")
+                        .append(feedbackId).append("')}\">");
+            String feedback = fieldFeedback
+                    ? " th:aria-invalid=\"${" + invalid + "}\" th:aria-describedby=\"${" + invalid + " ? " + feedbackId + " : null}\""
+                    : "";
+            formControl(html, control, binding, model, mapping, feedback);
+            if (fieldFeedback)
+                html.append("<p th:if=\"${").append(invalid).append("}\" th:id=\"${").append(feedbackId)
+                        .append("}\" th:text=\"${error.message()}\"></p></div>\n");
+        }
+        for (String field : buttonFields) {
+            if (fields.contains(field))
+                error(form.location(), "A submit binding cannot also be supplied by a form field: " + field);
         }
         for (var binding : endpoint.bindings()) {
             if (binding.kind().equals(controlGroup) && !binding.repeated() && !binding.type().isOptional()
-                    && binding.defaultValue().isEmpty() && !fields.contains(binding.name()))
-                error(form.location(), "Form does not supply required field " + binding.name());
+                    && binding.defaultValue().isEmpty() && !fields.contains(binding.name())
+                    && (!buttonFields.contains(binding.name()) || form.controls().stream()
+                        .anyMatch(control -> control.kind().equals("button") && !control.field().filter(binding.name()::equals).isPresent())))
+                error(form.location(), "Every submission must supply required field " + binding.name());
         }
         html.append("</form>\n");
     }
@@ -501,7 +594,7 @@ public final class WebViews {
     }
 
     private void formControl(StringBuilder html, WebViewNode.Control control, InboundHttpAdapterNode.Binding binding,
-                             Map<String, Expression> model, MappingResolver mapping) {
+                             Map<String, Expression> model, MappingResolver mapping, String feedback) {
         String kind = control.kind();
         String wireType = binding.type().name();
         String name = binding.externalName();
@@ -574,11 +667,12 @@ public final class WebViews {
                 return;
             }
             choices(html, control, model, mapping, name, label, type, wireType, required,
-                    binding.type().isOptional(), binding.blankAbsent(), multiple, current);
+                    binding.type().isOptional(), binding.blankAbsent(), multiple, current, feedback);
             return;
         }
         if (kind.equals("textarea")) {
             html.append("<label>").append(label).append("<textarea name=\"").append(name).append('"');
+            html.append(feedback);
             numericAttribute(html, "rows", control.rows(), control.location());
             textAttributes(html, control);
             if (required) html.append(" required");
@@ -594,6 +688,7 @@ public final class WebViews {
         if (inputType == null) return;
         if (!kind.equals("hiddenField")) html.append("<label>").append(label);
         html.append("<input type=\"").append(inputType).append("\" name=\"").append(name).append('"');
+        if (!kind.equals("hiddenField")) html.append(feedback);
         if (kind.equals("checkbox")) html.append(" value=\"true\" th:checked=\"${(").append(current).append(") == 'true'}\"");
         else if (!binding.sensitive()) html.append(" th:value=\"${").append(current).append("}\"");
         if (!kind.equals("hiddenField") && !kind.equals("checkbox")) {
@@ -642,14 +737,14 @@ public final class WebViews {
     }
 
     private void choices(StringBuilder html, WebViewNode.Control control, Map<String, Expression> model,
-                         MappingResolver mapping, String name, String label, Type type, String wireType, boolean required, boolean optional, boolean blankAbsent, boolean multiple, String current) {
+                         MappingResolver mapping, String name, String label, Type type, String wireType, boolean required, boolean optional, boolean blankAbsent, boolean multiple, String current, String feedback) {
         boolean group = control.kind().equals("radioGroup") || control.kind().equals("checkboxGroup");
         if (group) {
-            html.append("<fieldset><legend>").append(label).append("</legend>");
+            html.append("<fieldset").append(feedback).append("><legend>").append(label).append("</legend>");
             if (blankAbsent) choice(html, name, true, false, false, "", "value=\"\"", "None", "",
                     current, "null or (" + current + ") == ''");
         } else {
-            html.append("<label>").append(label).append("<select name=\"").append(name).append('"');
+            html.append("<label>").append(label).append("<select name=\"").append(name).append('"').append(feedback);
             if (required) html.append(" required");
             if (multiple) html.append(" multiple");
             html.append('>');
@@ -720,7 +815,7 @@ public final class WebViews {
     }
 
     private static boolean reserved(String name) {
-        return name.startsWith("__") || name.startsWith("vernacViewItem") || Set.of("notice", "error", "inputs", "class", "vernacFormSelections", "vernacFormFields").contains(name);
+        return name.startsWith("__") || name.startsWith("vernacViewItem") || Set.of("notice", "error", "inputs", "class", "vernacFormSelections", "vernacFormFields", "vernacInvalidField").contains(name);
     }
 
     private static String escape(String text) {

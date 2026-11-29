@@ -4,7 +4,7 @@ run-name: Vernac ${{ inputs.version || '0.8.0' }} ${{ github.event_name == 'push
 
 on:
   push:
-    branches: ['feature/0.8.0']
+    branches: ['feature/0.8.0', 'recovery/0.8.0-saas']
   workflow_dispatch:
     inputs:
       version:

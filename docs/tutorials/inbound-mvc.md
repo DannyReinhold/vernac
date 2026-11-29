@@ -301,3 +301,36 @@ field-level validation metadata remain explicit future work.
 
 The 0.6.0 development branch also supports [declarative views](declarative-views.md)
 with typed models and generated templates.
+
+
+## Compose views and carry edit context
+
+Components can declare `slot main;` or a fallback such as
+`slot toolbar { text "Overview"; }`. Use `include Shell(ticket) { fill main { ... } }`
+to supply content from the caller's view model. A boolean field can drive
+`when ticket.editable is true { ... } otherwise { ... }`.
+
+A named link targets a local MVC GET endpoint. Bind required path and query
+arguments from the view model.
+
+```vernac
+link "Edit" to TicketPages.edit {
+    path id <- ticket.ticketId.value;
+    query filter <- ticket.filter;
+}
+```
+
+`pagination board.tickets at TicketPages.board using after { ... }` supplies the
+continuation or page number through the declared query binding. Additional path
+and query bindings preserve scope and filters.
+
+Declare a scalar form binding for submit intent, then use
+`button "Save and close" send intent value "close";`. An endpoint-level
+4xx redisplay rule can append `field title` to associate the safe message
+with that control.
+
+Read an aggregate's `persistedVersion` in a native usecase and project it in a
+value wrapping `long`. Submit it as a hidden edit token. The native
+`repository byId: id expectedVersion: (revision longValue)` message checks
+that token before modification. Generated JDBC saves still check for competing
+writes after the load.

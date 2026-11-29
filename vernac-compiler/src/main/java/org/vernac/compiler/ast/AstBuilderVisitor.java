@@ -112,8 +112,9 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                     ctx.webViewGroup().getFirst().webViewElement().stream().map(this::webElement).toList(),
                     ctx.webViewGroup().size() == 1 ? List.of()
                             : ctx.webViewGroup().getLast().webViewElement().stream().map(this::webElement).toList());
-        if (ctx.pagination != null)
-            return new WebViewNode.Pagination(location, ctx.path.getText(), errorString(ctx.route.getText(), location), style);
+        if (ctx.pagination != null && ctx.route != null)
+            return new WebViewNode.Pagination(location, ctx.path.getText(), errorString(ctx.route.getText(), location),
+                    style, Optional.empty(), Optional.empty());
         if (ctx.link != null && ctx.route != null)
             return new WebViewNode.Link(location, errorString(ctx.literal.getText(), location),
                     errorString(ctx.route.getText(), location), style, Optional.empty());
@@ -124,6 +125,10 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                     binding.field.getText(), List.of(binding.value.getText()), Optional.empty())).toList();
             String adapter = ctx.adapter.getText();
             String endpoint = ctx.endpoint.getText();
+            if (ctx.pagination != null)
+                return new WebViewNode.Pagination(location, ctx.path.getText(), "", style,
+                        Optional.of(new WebViewNode.Destination(adapter, endpoint, paths, queries)),
+                        Optional.of(ctx.pageBinding.getText()));
             if (ctx.link != null)
                 return new WebViewNode.Link(location, errorString(ctx.literal.getText(), location), "", style,
                         Optional.of(new WebViewNode.Destination(adapter, endpoint, paths, queries)));
@@ -157,7 +162,8 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 Optional.ofNullable(field.maxLength).map(org.antlr.v4.runtime.Token::getText),
                 Optional.ofNullable(field.inputType).map(ParserRuleContext::getText),
                 Optional.ofNullable(field.rows).map(org.antlr.v4.runtime.Token::getText),
-                Optional.ofNullable(field.initial).map(ParserRuleContext::getText), options, dynamic);
+                Optional.ofNullable(field.initial).map(ParserRuleContext::getText), options, dynamic,
+                Optional.ofNullable(field.submitValue).map(token -> errorString(token.getText(), location)));
     }
 
     @Override
@@ -459,9 +465,10 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 selector.category == null ? "" : selector.category.getText(), httpStatus(rule.status.getText()),
                 Optional.ofNullable(rule.code).map(t -> errorString(t.getText(), toLocation(rule))),
                 Optional.ofNullable(rule.message).map(t -> errorString(t.getText(), toLocation(rule))),
-                rule.view == null && rule.generatedView == null && rule.reload == null ? Optional.empty() : Optional.of(new InboundHttpAdapterNode.ErrorView(
+                rule.view == null && rule.generatedView == null && rule.reload == null && rule.errorField == null ? Optional.empty() : Optional.of(new InboundHttpAdapterNode.ErrorView(
                         viewTemplate(rule.view, rule.generatedView, rule),
-                        Optional.ofNullable(rule.reload).map(ParserRuleContext::getText))));
+                        Optional.ofNullable(rule.reload).map(ParserRuleContext::getText),
+                        Optional.ofNullable(rule.errorField).map(ParserRuleContext::getText))));
         }).toList();
     }
     private Optional<String> viewTemplate(Token literal, ParserRuleContext name, ParserRuleContext owner) {

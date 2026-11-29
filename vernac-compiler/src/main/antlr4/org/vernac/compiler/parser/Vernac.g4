@@ -237,7 +237,10 @@ webViewElement
     | 'text' (literal=STRING_LITERAL | path=qualifiedName) ';'
     | 'list' path=qualifiedName 'as' item=variableName ('style' style=variableName)? webViewGroup ('empty' webViewGroup)?
     | conditional='when' path=qualifiedName 'is' (constant=typeName | booleanValue=('true' | 'false')) webViewGroup ('otherwise' webViewGroup)?
-    | pagination='pagination' path=qualifiedName 'at' route=STRING_LITERAL ('style' style=variableName)? ';'
+    | pagination='pagination' path=qualifiedName 'at'
+      (route=STRING_LITERAL ('style' style=variableName)? ';'
+      | adapter=typeName '.' endpoint=methodName 'using' pageBinding=variableName
+         ('style' style=variableName)? ('{' webPathBinding* webQueryBinding* '}' | ';'))
     | link='link' literal=STRING_LITERAL 'to'
       (route=STRING_LITERAL ('style' style=variableName)? ';'
       | adapter=typeName '.' endpoint=methodName ('style' style=variableName)?
@@ -255,11 +258,11 @@ webFormElement
       ('rows' rows=INT_LITERAL)? ('initial' initial=qualifiedName)? ';'
     | kind='checkbox' field=variableName 'label' literal=STRING_LITERAL ('initial' initial=qualifiedName)? ';'
     | kind='hiddenField' field=variableName 'initial' initial=qualifiedName ';'
-    | kind=('selectField' | 'radioGroup' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill') field=variableName 'label' literal=STRING_LITERAL
+    | kind=('selectField' | 'radioGroup' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill' | 'send' | 'field') field=variableName 'label' literal=STRING_LITERAL
       ('initial' initial=qualifiedName)? '{'
       (webFormOption+ | 'options' choices=qualifiedName 'value' optionValue=qualifiedName 'label' optionLabel=qualifiedName ';')
       '}'
-    | kind='button' literal=STRING_LITERAL ('variant' variant=variableName)? ';'
+    | kind='button' literal=STRING_LITERAL ('variant' variant=variableName)? ('send' field=variableName 'value' submitValue=STRING_LITERAL)? ';'
     ;
 webFormOption : 'option' wire=STRING_LITERAL 'label' literal=STRING_LITERAL ';' ;
 
@@ -285,7 +288,7 @@ inboundErrorRule
     : 'when' inboundErrorSelector 'then'
       ('respond' status=INT_LITERAL | 'render' (view=STRING_LITERAL | generatedView=typeName) 'status' status=INT_LITERAL
        | 'redisplay' reload=methodName 'status' status=INT_LITERAL)
-      (code=STRING_LITERAL message=STRING_LITERAL)? ';'
+      (code=STRING_LITERAL message=STRING_LITERAL)? ('field' errorField=variableName)? ';'
     ;
 inboundErrorSelector
     : 'rejection' rejectionCode=qualifiedName
