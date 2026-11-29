@@ -160,7 +160,7 @@ public record InboundHttpAdapterNode(
             String name,
             String externalName,
             Optional<String> defaultValue,
-            boolean sensitive, boolean blankAbsent, int maximum) {
+            boolean sensitive, boolean blankAbsent, int maximum, boolean structured) {
         public boolean repeated() { return maximum > 0; }
         public Binding(
                 SourceLocation location,
@@ -168,7 +168,7 @@ public record InboundHttpAdapterNode(
                 TypeNode type,
                 String name,
                 String externalName) {
-            this(location, kind, type, name, externalName, Optional.empty(), false, false, 0);
+            this(location, kind, type, name, externalName, Optional.empty(), false, false, 0, false);
         }
     }
 }

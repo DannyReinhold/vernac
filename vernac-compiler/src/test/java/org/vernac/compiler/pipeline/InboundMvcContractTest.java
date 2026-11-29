@@ -123,6 +123,29 @@ class InboundMvcContractTest {
     }
 
     @Test
+    void requiresAFormBoundedValueObjectWithScalarColumns() {
+        String source = """
+                namespace example;
+                value Line(String title, int quantity) list Lines;
+                usecase Write(Lines lines) behavior { execute {} }
+                adapter Page inbound mvc uses Write write {
+                    error view "problem";
+                    save { POST "/"; form rows 5 Line lines;
+                        execute write { lines <- form.lines; } redirect "/"; }
+                }
+                """;
+        assertDoesNotThrow(() -> compiler.compileSource(source));
+        for (String invalid : List.of(
+                source.replace("rows 5", "rows 0"),
+                source.replace("form rows", "query rows"),
+                source.replace("Line lines", "int lines"),
+                source.replace("int quantity", "Line quantity"),
+                source.replace("Line lines;", "Line lines; query int shadow named \"lines[0].quantity\";"))) {
+            assertThrows(SemanticValidationException.class, () -> compiler.compileSource(invalid), invalid);
+        }
+    }
+
+    @Test
     void rejectsIncompleteOrUnsafeNamedRedirectBindings() {
         String endpoints = """
                 item { GET "/items/{id}"; path UUID id; execute read {} render "item" model item; }

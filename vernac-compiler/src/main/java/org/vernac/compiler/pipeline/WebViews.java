@@ -537,7 +537,15 @@ public final class WebViews {
             }
             String field = control.field().get();
             var binding = endpoint.bindings().stream().filter(b -> b.kind().equals(controlGroup) && b.name().equals(field)).findFirst().orElse(null);
-            if (binding == null || !fields.add(field) || !binding.externalName().matches("[A-Za-z_][A-Za-z0-9_-]*")) {
+            if (control.kind().equals("rows") && binding != null && binding.structured() && fields.add(field)) {
+                var plan = project.inboundAdapters().get(adapter).endpoints().stream()
+                        .filter(candidate -> candidate.source() == endpoint).findFirst().orElse(null);
+                if (plan == null) return;
+                rowControls(html, control, binding, plan.rows().get(field), adapter.name() + "." + endpoint.name(),
+                        model, mapping);
+                continue;
+            }
+            if (binding == null || binding.structured() || control.kind().equals("rows") || !fields.add(field) || !binding.externalName().matches("[A-Za-z_][A-Za-z0-9_-]*")) {
                 error(control.location(), "Unknown, unsupported or duplicate form field: " + field);
                 continue;
             }
@@ -595,6 +603,127 @@ public final class WebViews {
             values.put(binding.externalName(), binding.externalName() + "=${" + value.java() + "}");
         }
     }
+
+    private void rowControls(StringBuilder html, WebViewNode.Control control, InboundHttpAdapterNode.Binding binding,
+                             ResolvedInbound.FormRow row, String scope, Map<String, Expression> model, MappingResolver mapping) {
+        if (row == null) return;
+        var columns = new LinkedHashMap<String, WebViewNode.RowColumn>();
+        for (var column : control.columns()) {
+            if (columns.putIfAbsent(column.name(), column) != null)
+                error(column.location(), "Duplicate row column: " + column.name());
+        }
+        if (!columns.keySet().equals(row.fields().stream().map(Field::name).collect(java.util.stream.Collectors.toSet()))) {
+            error(control.location(), "Row editor fields must match the declared value object fields.");
+            return;
+        }
+        String initial = null;
+        if (control.initial().isPresent()) {
+            var expression = expression(control.initial().orElseThrow(), control.location(), model, mapping);
+            if (expression == null) return;
+            if (expression.type().kind() != Kind.SEQUENCE
+                    || !expression.type().element().identity().equals(row.valueType().identity())) {
+                error(control.location(), "Initial rows require a collection of " + row.valueType().identity());
+                return;
+            }
+            initial = expression.java() + (expression.type().symbol() == null ? "" : ".asList()");
+        }
+
+        String feedback = scope + "." + binding.name();
+        String submitted = "vernacFormRows != null ? vernacFormRows['" + feedback + "'] : null";
+        html.append("<fieldset data-vernac-rows=\"").append(binding.maximum())
+                .append("\" th:with=\"vernacSubmitted=${").append(submitted).append("}\"><legend>")
+                .append(escape(control.label())).append("</legend>");
+        rowFeedback(html, "'" + feedback + "'", null);
+        html.append("<div data-vernac-row-list>");
+        html.append("<th:block th:if=\"${vernacSubmitted != null}\">");
+        html.append("<div th:each=\"vernacRow : ${vernacSubmitted}\" th:attr=\"data-vernac-row=${vernacRow.key}\">");
+        rowCells(html, row, columns, binding.externalName(), feedback, "vernacRow.key", true);
+        html.append("</div></th:block>");
+        if (initial != null) {
+            html.append("<th:block th:if=\"${vernacSubmitted == null}\"><th:block th:each=\"vernacRow,vernacRowState : ${")
+                    .append(initial).append("}\"><div th:attr=\"data-vernac-row=${vernacRowState.index}\">");
+            rowCells(html, row, columns, binding.externalName(), feedback, "vernacRowState.index", false);
+            html.append("</div></th:block></th:block>");
+        }
+        html.append("</div><template><div data-vernac-row=\"\">");
+        rowCells(html, row, columns, binding.externalName(), feedback, null, false);
+        html.append("</div></template><button type=\"button\" data-vernac-add-row>Add row</button></fieldset>");
+        html.append(ROW_SCRIPT);
+    }
+
+    private void rowCells(StringBuilder html, ResolvedInbound.FormRow row, Map<String, WebViewNode.RowColumn> columns,
+                          String prefix, String feedback, String index, boolean submitted) {
+        String rowKey = "'" + feedback + "[' + " + index + " + ']'";
+        if (submitted) rowFeedback(html, rowKey, null);
+        for (var field : row.fields()) {
+            String name = field.name();
+            html.append("<label>").append(escape(columns.get(name).label())).append("<input type=\"text\"");
+            if (index == null) {
+                html.append(" data-vernac-name=\"").append(prefix).append("[#].").append(name).append('"');
+            } else {
+                html.append(" th:name=\"${'").append(prefix).append("[' + ").append(index)
+                        .append(" + '].").append(name).append("'}\" th:value=\"${")
+                        .append(submitted ? "vernacRow.value['" + name + "']" : "vernacRow." + name + "()"
+                                + (field.optional() ? ".orElse(null)" : "")).append("}\"");
+                if (submitted) html.append(" th:aria-invalid=\"${vernacFieldErrors != null and vernacFieldErrors[")
+                        .append(rowKey).append(" + '.").append(name).append("'] != null ? 'true' : null}\"")
+                        .append(" th:aria-describedby=\"${vernacFieldErrors != null and vernacFieldErrors[")
+                        .append(rowKey).append(" + '.").append(name).append("'] != null ? '")
+                        .append(prefix).append("-").append(name).append("-' + ").append(index).append(" : null}\"");
+            }
+            if (!field.optional()) html.append(" required");
+            html.append(">");
+            if (submitted) rowFeedback(html, rowKey + " + '." + name + "'", "'" + prefix + "-" + name + "-' + " + index);
+            html.append("</label>");
+        }
+        html.append("<button type=\"button\" data-vernac-remove-row>Remove row</button>");
+    }
+
+    private void rowFeedback(StringBuilder html, String key, String id) {
+        html.append("<p th:if=\"${vernacFieldErrors != null and vernacFieldErrors[").append(key)
+                .append("] != null}\" th:text=\"${vernacFieldErrors[").append(key).append("]}\"");
+        if (id != null) html.append(" th:id=\"${").append(id).append("}\"");
+        html.append("></p>");
+    }
+
+    private static final String ROW_SCRIPT = """
+            <script>
+            (() => {
+              const editor = document.currentScript.previousElementSibling;
+              const list = editor.querySelector('[data-vernac-row-list]');
+              const add = editor.querySelector('[data-vernac-add-row]');
+              const max = Number(editor.dataset.vernacRows);
+              const update = () => { add.disabled = list.children.length >= max; };
+              add.addEventListener('click', () => {
+                const used = new Set(Array.from(list.children, row => Number(row.dataset.vernacRow)));
+                let index = 0;
+                while (used.has(index)) index++;
+                if (index >= max) return;
+                const row = editor.querySelector('template').content.firstElementChild.cloneNode(true);
+                row.dataset.vernacRow = index;
+                for (const control of row.querySelectorAll('[data-vernac-name]'))
+                  control.name = control.dataset.vernacName.replace('#', index);
+                const next = Array.from(list.children).find(item => Number(item.dataset.vernacRow) > index);
+                list.insertBefore(row, next || null);
+                row.querySelector('input').focus();
+                update();
+              });
+              list.addEventListener('click', event => {
+                if (!event.target.matches('[data-vernac-remove-row]')) return;
+                event.target.closest('[data-vernac-row]').remove();
+                update();
+                add.focus();
+              });
+              editor.closest('form').addEventListener('submit', () => {
+                Array.from(list.children).forEach((row, index) => {
+                  for (const control of row.querySelectorAll('input[name]'))
+                    control.name = control.name.replace(/\\[[0-9]+\\]/, '[' + index + ']');
+                });
+              });
+              update();
+            })();
+            </script>
+            """;
 
     private void formControl(StringBuilder html, WebViewNode.Control control, InboundHttpAdapterNode.Binding binding,
                              Map<String, Expression> model, MappingResolver mapping, String feedback) {
@@ -818,7 +947,7 @@ public final class WebViews {
     }
 
     private static boolean reserved(String name) {
-        return name.startsWith("__") || name.startsWith("vernacViewItem") || Set.of("notice", "error", "inputs", "class", "vernacFormSelections", "vernacFormFields", "vernacInvalidField", "vernacFieldErrors").contains(name);
+        return name.startsWith("__") || name.startsWith("vernacViewItem") || Set.of("notice", "error", "inputs", "class", "vernacFormSelections", "vernacFormFields", "vernacInvalidField", "vernacFieldErrors", "vernacFormRows").contains(name);
     }
 
     private static String escape(String text) {

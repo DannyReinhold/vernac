@@ -111,6 +111,7 @@ public final class InboundResolver {
             }
             Map<String,List<Field>> groups=new LinkedHashMap<>();for(String group:List.of("path","query","header","form"))groups.put(group,new ArrayList<>());
             Set<String> bindings=new HashSet<>();Set<String> pathNames=new HashSet<>();
+            var rows = new LinkedHashMap<String, ResolvedInbound.FormRow>();
             for(var b:endpoint.bindings()) {
                 if (!adapter.mvc() && (b.kind().equals("form") || b.defaultValue().isPresent() || b.sensitive() || b.blankAbsent() || b.repeated())) {
                     error(b.location(), "Form bindings, defaults and sensitive inputs require inbound mvc.");
@@ -123,19 +124,40 @@ public final class InboundResolver {
                         || b.type().isOptional() || b.defaultValue().isPresent() || b.blankAbsent()))
                     error(b.location(), "Repeated bindings require a query or form scalar without optionality, default or blank absent.");
                 var lookup=BuiltinTypes.find(b.type().name());
-                if(lookup.isEmpty() || b.type().name().equals("EventId") || !b.type().typeArguments().isEmpty()) {
+                if (b.structured() && (!b.kind().equals("form") || b.sensitive()
+                        || !b.externalName().matches("[A-Za-z_][A-Za-z0-9_-]*"))) {
+                    error(b.location(), "Structured rows require a non-sensitive form binding with a simple wire name.");
+                    continue;
+                }
+                if(!b.structured() && (lookup.isEmpty() || b.type().name().equals("EventId") || !b.type().typeArguments().isEmpty())) {
                     error(b.location(),"HTTP bindings require an approved wire scalar, not a domain type or collection.");continue;
                 }
                 if(!VernacNames.isIdentifier(b.name()) || b.name().startsWith("__"))error(b.location(),"Invalid binding name: "+b.name());
                 if(b.externalName().isBlank() || b.externalName().codePoints().anyMatch(c->Character.isISOControl(c)))error(b.location(),"Invalid external binding name.");
-                if(b.type().isOptional() && (b.kind().equals("path") || lookup.get().isPrimitive()))
+                if(b.type().isOptional() && (b.kind().equals("path") || lookup.filter(Class::isPrimitive).isPresent()))
                     error(b.location(),"Path values cannot be optional; optional scalar bindings require boxed types.");
                 String key=b.kind()+":"+(b.kind().equals("header")?b.externalName().toLowerCase(Locale.ROOT):b.externalName());
                 if(!bindings.add(key) || groups.get(b.kind()).stream().anyMatch(f->f.name().equals(b.name())))error(b.location(),"Duplicate HTTP binding: "+b.name());
                 if(b.kind().equals("path"))pathNames.add(b.externalName());
                 var scalar = new TypeNode(b.type().location(), b.type().name());
                 var wire = b.repeated() ? new TypeNode(b.location(), "list", List.of(scalar), false) : scalar;
-                groups.get(b.kind()).add(new Field(b.name(), resolver.resolveType(wire), b.type().isOptional(), false));
+                var wireType = resolver.resolveType(wire);
+                if (wireType == null) continue;
+                if (b.structured()) {
+                    if (wireType.element() == null || wireType.element().kind() != Kind.DOMAIN
+                            || wireType.element().symbol().kind() != org.vernac.compiler.symbols.TypeSymbol.Kind.VALUE_OBJECT) {
+                        error(b.location(), "Structured form rows require a value object type.");
+                        continue;
+                    }
+                    var columns = resolver.fields(wireType.element());
+                    if (columns.isEmpty() || columns.stream().anyMatch(column -> column.type().kind() != Kind.SCALAR
+                            || !column.name().matches("[A-Za-z_][A-Za-z0-9_]*"))) {
+                        error(b.location(), "Structured form rows require approved scalar value-object fields.");
+                        continue;
+                    }
+                    rows.put(b.name(), new ResolvedInbound.FormRow(wireType.element(), columns));
+                }
+                groups.get(b.kind()).add(new Field(b.name(), wireType, b.type().isOptional(), false));
             }
             Set<String> placeholders=new HashSet<>();var matcher=Pattern.compile("\\{([^}]+)}").matcher(endpoint.route());while(matcher.find())placeholders.add(matcher.group(1));
             if(!placeholders.equals(pathNames))error(endpoint.location(),"Every path placeholder requires exactly one matching path binding; no unused path bindings.");
@@ -207,7 +229,7 @@ public final class InboundResolver {
             if(endpoint.absentStatus().isPresent() && (!optional || !(adapter.mvc() ? Set.of(404,410) : Set.of(204,404,410)).contains(endpoint.absentStatus().get())))
                 error(endpoint.location(),adapter.mvc() ? "Absent MVC views require an optional usecase result and status 404 or 410." : "Absent response requires an optional usecase result and status 204, 404 or 410.");
             var redirect = redirect(adapter, endpoint, resolver, rootFields, result, scope);
-            endpoints.add(new ResolvedInbound.Endpoint(endpoint, dependency, arguments, result, response, redirect));
+            endpoints.add(new ResolvedInbound.Endpoint(endpoint, dependency, arguments, result, response, redirect, rows));
         }
         if (adapter.mvc()) mvc.reloads(adapter, endpoints);
         for (var rule : adapter.errorRules()) {

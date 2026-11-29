@@ -190,6 +190,21 @@ A failure constructing a directly bound value object only highlights the
 controls with failed constructions. The supplied Thymeleaf
 views escape submitted text and field messages.
 
+A `form rows N RowType rows` binding accepts indexed parameters such as
+`rows[0].quantity`. The maximum is between 1 and 1000. The endpoint binds
+the list in ascending index order. Sparse indices are accepted, and an empty
+submission produces an empty list. Indices outside the declared bound,
+undeclared columns and duplicate cells produce input errors. Each row must
+provide all required scalar fields. Blank optional scalar fields are absent.
+The adapter constructs the value objects before executing the usecase.
+
+Custom templates can inspect `vernacFormRows`, keyed by
+`Adapter.endpoint.binding`, then by submitted integer index and column name.
+The matching error keys are `Adapter.endpoint.binding[index].column` for a
+cell and `Adapter.endpoint.binding[index]` for a value-object failure.
+Separate structured bindings during the same request are processed in declaration
+order. Row transport supports value objects with scalar fields.
+
 Routing/content negotiation failures and security filters may reject a request
 before the controller is selected. They keep the framework's HTTP behavior; MVC
 policies are not a substitute for authentication, authorization or CSRF handling.

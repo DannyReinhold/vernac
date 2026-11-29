@@ -77,6 +77,29 @@ class InboundMvcSymbolsTest {
     }
 
     @Test
+    void rowEditorsNavigateToTheEndpointBindingAndValueObjectColumn() {
+        Path root = Path.of("mvc-workspace").toAbsolutePath();
+        Path path = root.resolve("demo/model.vernac");
+        String text = """
+                namespace demo;
+                value Line(String description, int quantity) list Lines;
+                adapter Web inbound mvc { save { POST "/"; form rows 5 Line lines; redirect "/"; } }
+                view Edit() { page "Edit" {
+                    form submit Web.save { rows lines label "Lines" { field quantity label "Quantity"; } }
+                } }
+                """;
+        var symbols = new VernacProjectSymbols(root, Map.of(path, text));
+        var line = text.lines().toList().get(4);
+        var group = new Position(4, line.indexOf("rows lines") + 6);
+        var column = new Position(4, line.indexOf("field quantity") + 7);
+        assertEquals(new Position(2, text.lines().toList().get(2).indexOf("lines;")),
+                symbols.definition(path, group).getFirst().getRange().getStart());
+        assertEquals(new Position(1, text.lines().toList().get(1).indexOf("quantity")),
+                symbols.definition(path, column).getFirst().getRange().getStart());
+        assertTrue(symbols.complete(path, column).stream().anyMatch(item -> item.getLabel().equals("description")));
+    }
+
+    @Test
     void declarativeViewReferencesCompleteAtTheEndOfTheTypedName() {
         Path root = Path.of("mvc-workspace").toAbsolutePath();
         Path view = root.resolve("demo/view.vernac");

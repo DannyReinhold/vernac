@@ -163,7 +163,9 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 Optional.ofNullable(field.inputType).map(ParserRuleContext::getText),
                 Optional.ofNullable(field.rows).map(org.antlr.v4.runtime.Token::getText),
                 Optional.ofNullable(field.initial).map(ParserRuleContext::getText), options, dynamic,
-                Optional.ofNullable(field.submitValue).map(token -> errorString(token.getText(), location)));
+                Optional.ofNullable(field.submitValue).map(token -> errorString(token.getText(), location)),
+                field.webRowColumn().stream().map(column -> new WebViewNode.RowColumn(
+                        toLocation(column), column.name.getText(), errorString(column.literal.getText(), location))).toList());
     }
 
     @Override
@@ -376,7 +378,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                     return new InboundHttpAdapterNode.Binding(toLocation(b), b.kind.getText(), type, name,
                             b.externalName == null ? name : unquote(b.externalName.getText()),
                             Optional.ofNullable(b.defaultValue).map(t -> errorString(t.getText(),toLocation(b))), b.sensitive != null, b.blankAbsent != null,
-                            b.maximum == null ? 0 : mvcMaximum(b));
+                            b.maximum == null ? 0 : mvcMaximum(b), b.rows != null);
                 }).toList(), Optional.ofNullable(e.bodyType).map(this::toTypeNode), e.dependency == null ? "" : e.dependency.getText(),
                 e.executeArguments.stream().map(this::inboundAssignment).toList(),
                 e.status != null ? httpStatus(e.status.getText()) : e.renderStatus != null ? httpStatus(e.renderStatus.getText()) : 200, Optional.ofNullable(e.viewModelType == null ? e.responseType : e.viewModelType).map(this::toTypeNode),

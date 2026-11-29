@@ -252,7 +252,8 @@ webPathBinding : 'path' field=variableName '<-' value=qualifiedName ';' ;
 webQueryBinding : 'query' field=variableName '<-' value=qualifiedName ';' ;
 webViewGroup : '{' webViewElement* '}' ;
 webFormElement
-    : kind=('textField' | 'textarea' | 'inputField') field=variableName
+    : kind='rows' field=variableName 'label' literal=STRING_LITERAL ('initial' initial=qualifiedName)? '{' webRowColumn+ '}'
+    | kind=('textField' | 'textarea' | 'inputField') field=variableName
       ('as' inputType=variableName)? 'label' literal=STRING_LITERAL
       ('placeholder' placeholder=STRING_LITERAL)? ('maxLength' maxLength=INT_LITERAL)?
       ('rows' rows=INT_LITERAL)? ('initial' initial=qualifiedName)? ';'
@@ -264,6 +265,7 @@ webFormElement
       '}'
     | kind='button' literal=STRING_LITERAL ('variant' variant=variableName)? ('send' field=variableName 'value' submitValue=STRING_LITERAL)? ';'
     ;
+webRowColumn : 'field' name=variableName 'label' literal=STRING_LITERAL ';' ;
 webFormOption : 'option' wire=STRING_LITERAL 'label' literal=STRING_LITERAL ';' ;
 
 inboundEndpoint
@@ -300,7 +302,7 @@ inboundErrorSelector
     | 'domain' 'rejection'
     ;
 inboundBinding
-    : sensitive='sensitive'? kind=('path' | 'query' | 'header' | 'form') ('many' maximum=INT_LITERAL)? valueType=type name=variableName?
+    : sensitive='sensitive'? kind=('path' | 'query' | 'header' | 'form') (('many' | rows='rows') maximum=INT_LITERAL)? valueType=type name=variableName?
       ('named' externalName=STRING_LITERAL)? ('default' defaultValue=STRING_LITERAL)? (blankAbsent='blank' 'absent')? ';'
     ;
 

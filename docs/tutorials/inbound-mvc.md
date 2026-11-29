@@ -303,6 +303,45 @@ The 0.6.0 development branch also supports [declarative views](declarative-views
 with typed models and generated templates.
 
 
+## Edit structured rows
+
+Declare a value object and a list in the domain, bind a bounded group in the
+POST endpoint, and list its columns in the view.
+
+```vernac
+value Line(String description, int quantity, String? note) list Lines;
+```
+
+```vernac
+save {
+    POST "/lines";
+    form rows 20 Line lines;
+    execute saveLines { lines <- form.lines; }
+    redirect editPage;
+    errors {
+        when invalid request then redisplay editPage status 400 "INVALID_ROWS" "Check the rows.";
+        when validation then redisplay editPage status 422 "INVALID_LINE" "Check the line values.";
+    }
+}
+```
+
+```vernac
+form submit LinePages.save {
+    rows lines label "Lines" {
+        field description label "Description";
+        field quantity label "Quantity";
+        field note label "Note";
+    }
+    button "Save lines";
+}
+```
+
+Add or remove rows in the generated editor. Use `initial draft.lines` after
+the label to load a typed list on the initial GET. On redisplay, the submitted
+rows take precedence over initial values. Malformed cells are marked individually.
+A value-object validation failure that concerns a whole line appears at that row.
+The generated editor's add and remove buttons require browser JavaScript.
+
 ## Compose views and carry edit context
 
 Components can declare `slot main;` or a fallback such as

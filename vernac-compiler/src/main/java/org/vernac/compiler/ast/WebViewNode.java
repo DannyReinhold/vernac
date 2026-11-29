@@ -32,9 +32,10 @@ public record WebViewNode(SourceLocation location, String name, Optional<FieldNo
     public record Link(SourceLocation location, String label, String route, Optional<String> style, Optional<Destination> destination) implements Element {}
     public record Destination(String adapter, String endpoint, List<MappingAssignmentNode> paths, List<MappingAssignmentNode> queries) {}
     public record Option(String value, String label) {}
+    public record RowColumn(SourceLocation location, String name, String label) {}
     public record Options(String collection, String value, String label) {}
     public record Control(SourceLocation location, String kind, Optional<String> field, String label,
                           Optional<String> variant, Optional<String> placeholder, Optional<String> maxLength,
                           Optional<String> inputType, Optional<String> rows, Optional<String> initial,
-                          List<Option> options, Optional<Options> dynamicOptions, Optional<String> submitValue) {}
+                          List<Option> options, Optional<Options> dynamicOptions, Optional<String> submitValue, List<RowColumn> columns) {}
 }

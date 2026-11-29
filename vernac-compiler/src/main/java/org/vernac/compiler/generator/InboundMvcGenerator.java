@@ -61,7 +61,7 @@ public final class InboundMvcGenerator {
         }
         type.addMethod(constructor.build());
         for (var endpoint : plan.endpoints()) {
-            type.addMethod(entry(adapter, endpoint.source()));
+            type.addMethod(entry(adapter, endpoint));
             type.addMethod(loader(adapter.name(), endpoint, mappings));
         }
         for (var endpoint : adapter.endpoints()) {
@@ -180,7 +180,8 @@ public final class InboundMvcGenerator {
     }
 
     private MethodSpec entry(
-            InboundHttpAdapterNode adapter, InboundHttpAdapterNode.Endpoint source) {
+            InboundHttpAdapterNode adapter, ResolvedInbound.Endpoint endpoint) {
+        var source = endpoint.source();
         var mapping =
                 AnnotationSpec.builder(annotation("RequestMapping"))
                         .addMember(
@@ -208,7 +209,7 @@ public final class InboundMvcGenerator {
         InboundAccessGenerator.requireAuthentication(adapter, method);
         method.addStatement("var inputs = $T.empty()", INPUTS)
                         .beginControlFlow("try");
-        method.addStatement("inputs = $T.capture(request, $L)", INPUTS, bindings(source.bindings()))
+        method.addStatement("inputs = $T.capture(request, $L)", INPUTS, bindings(source.bindings(), endpoint.rows(), adapter.name() + "." + source.name()))
                 .addStatement("return __$N(inputs, request)", source.name())
                 .nextControlFlow("catch ($T error)", Exception.class)
                 .addStatement("return __failure($S, inputs, error, request)", source.name())
@@ -229,10 +230,14 @@ public final class InboundMvcGenerator {
         Map<String, String> variables = new HashMap<>();
         int index = 0;
         for (var b : source.bindings()) {
+            variables.put(b.kind() + "." + b.name(), "__wire" + index);
+            if (b.structured()) {
+                index++;
+                continue;
+            }
             var scalar =
                     org.vernac.compiler.symbols.BuiltinTypes.find(b.type().name()).orElseThrow();
             var java = TypeName.get(scalar);
-            variables.put(b.kind() + "." + b.name(), "__wire" + index);
             String key = b.kind() + "." + b.externalName();
             var wireValues = ClassName.get("org.vernac.runtime.http.inbound", "WireValues");
             CodeBlock parsed;
@@ -255,7 +260,15 @@ public final class InboundMvcGenerator {
         method.addStatement("__validation.check()");
         index = 0;
         for (var binding : source.bindings()) {
-            if (binding.repeated() || binding.type().isOptional())
+            if (binding.structured()) {
+                var row = endpoint.rows().get(binding.name());
+                var cells = row.fields().stream().map(column -> CodeBlock.of("($T) row.$L($S)",
+                        column.type().javaType().box(), column.optional() ? "optional" : "required", column.name())).toList();
+                String fieldScope = adapterName + "." + source.name() + "." + binding.name();
+                method.addStatement("var __wire$L = inputs.rows($S).construct($S, row -> $T.of($L))",
+                        index, fieldScope, fieldScope,
+                        row.valueType().javaType(), CodeBlock.join(cells, ", "));
+            } else if (binding.repeated() || binding.type().isOptional())
                 method.addStatement("var __wire$L = $T.requireNonNull(__captured$L)", index, Objects.class, index);
             else
                 method.addStatement("$T __wire$L = $T.requireNonNull(__captured$L)",
@@ -486,7 +499,7 @@ public final class InboundMvcGenerator {
                 if (fields.isEmpty()) {
                     method.addStatement(
                             "return $T.redisplay(() -> __$N(inputs.forLoader($L), request), $L, inputs, $S, error)",
-                            RESPONSES, reload.get(), bindings(target.bindings()), reply,
+                            RESPONSES, reload.get(), bindings(target.bindings(), Map.of(), ""), reply,
                             adapter.errorView().orElseThrow());
                 } else {
                     var source = adapter.endpoints().stream()
@@ -497,7 +510,7 @@ public final class InboundMvcGenerator {
                     method.addStatement(
                             "return $T.redisplayFields(() -> __$N(inputs.forLoader($L), request), $L, inputs,"
                                     + " $S, error, $T.of($L))",
-                            RESPONSES, reload.get(), bindings(target.bindings()), reply,
+                            RESPONSES, reload.get(), bindings(target.bindings(), Map.of(), ""), reply,
                             adapter.errorView().orElseThrow(), List.class, CodeBlock.join(feedback, ", "));
                 }
             } else
@@ -512,12 +525,23 @@ public final class InboundMvcGenerator {
         }
     }
 
-    private CodeBlock bindings(List<InboundHttpAdapterNode.Binding> bindings) {
+    private CodeBlock bindings(List<InboundHttpAdapterNode.Binding> bindings, Map<String, ResolvedInbound.FormRow> rows, String scope) {
         return CodeBlock.of(
                 "$T.of($L)",
                 List.class,
                 CodeBlock.join(
                         bindings.stream().map(binding -> {
+                            if (binding.structured()) {
+                                var columnType = ClassName.get("org.vernac.runtime.http.inbound", "MvcFormRows").nestedClass("Column");
+                                var columns = rows.get(binding.name()).fields().stream().map(column -> {
+                                    String java = column.type().javaType().box().toString();
+                                    return CodeBlock.of("new $T($S, $S, $L)", columnType, column.name(),
+                                            java.substring(java.lastIndexOf('.') + 1), column.optional());
+                                }).toList();
+                                return CodeBlock.of("new $T($S, $S, $S, false, false, $L, $T.of($L), $S)",
+                                        INPUTS.nestedClass("Binding"), binding.kind(), binding.name(), binding.externalName(),
+                                        binding.maximum(), List.class, CodeBlock.join(columns, ", "), scope + "." + binding.name());
+                            }
                             if (!binding.blankAbsent() && !binding.repeated())
                                 return CodeBlock.of("new $T($S, $S, $S, $L)", INPUTS.nestedClass("Binding"),
                                         binding.kind(), binding.name(), binding.externalName(), binding.sensitive());

@@ -35,6 +35,7 @@ public final class MvcResponses {
         response.addObject("inputs", inputs.publicValues());
         response.addObject("vernacFormSelections", inputs.publicSelections());
         response.addObject("vernacFormFields", inputs.publicFields());
+        response.addObject("vernacFormRows", inputs.publicRows());
         response.addObject("vernacFieldErrors", Map.of());
         if (modelName != null) response.addObject(modelName, Objects.requireNonNull(result));
         return response;
@@ -96,6 +97,7 @@ public final class MvcResponses {
             response.addObject("inputs", inputs.publicValues());
             response.addObject("vernacFormSelections", inputs.publicSelections());
             response.addObject("vernacFormFields", inputs.publicFields());
+            response.addObject("vernacFormRows", inputs.publicRows());
             response.addObject("error", new InboundHttpErrors.Body(reply.code(), reply.message()));
             var fieldErrors = new LinkedHashMap<String, String>();
             if (original instanceof WireValueException wire) fieldErrors.putAll(wire.fieldErrors());

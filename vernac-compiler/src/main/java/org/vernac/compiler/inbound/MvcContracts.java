@@ -116,7 +116,7 @@ final class MvcContracts {
                                                             || name.startsWith("__")
                                                             || Set.of(
                                                                             "inputs", "error",
-                                                                            "notice", "class", "vernacFormSelections", "vernacFormFields", "vernacInvalidField", "vernacFieldErrors")
+                                                                            "notice", "class", "vernacFormSelections", "vernacFormFields", "vernacInvalidField", "vernacFieldErrors", "vernacFormRows")
                                                                     .contains(name))
                                                         error(
                                                                 endpoint.location(),
@@ -133,6 +133,10 @@ final class MvcContracts {
                             binding.location(),
                             "Form and query bindings share the servlet parameter namespace; use"
                                 + " distinct external names.");
+                if (binding.structured() && endpoint.bindings().stream().anyMatch(other ->
+                        Set.of("form", "query").contains(other.kind())
+                                && other.externalName().startsWith(binding.externalName() + "[")))
+                    error(binding.location(), "Structured row names overlap with a declared servlet parameter.");
                 if (binding.kind().equals("form") && !endpoint.verb().equals("POST"))
                     error(binding.location(), "Form bindings require POST.");
                 if (Set.of("_csrf", "_method").contains(binding.externalName()))

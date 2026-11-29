@@ -62,11 +62,20 @@ class InboundMvcExecutionTest {
                 execute {if (tags != null) Probe.labels = tags.asList().stream().map(Tag::string).toList();
                     Probe.submit(text.string());}
             }
+            value Line(String description, int quantity, String? note)
+                validates { require(self.quantity() > 0, "PRIVATE_ROW_DETAIL"); }
+                list Lines;
+            usecase SubmitRows(Lines lines) behavior {
+                java imports { fixture.Probe; }
+                execute { Probe.labels = lines.asList().stream()
+                    .map(line -> line.description() + ":" + line.quantity() + ":" + line.note().orElse(""))
+                    .toList(); }
+            }
             value Choice(String code, String caption) list Choices;
-            value EditModel(Choices, Tags, String title, String? description, boolean accepted);
+            value EditModel(Choices, Tags, String title, String? description, boolean accepted, Lines lines);
             usecase EditData() returns EditModel behavior {
                 execute { return EditModel.of(Choices.of(Choice.of("alpha", "<Alpha>"), Choice.of("beta", "Beta")),
-                    Tags.of(Tag.of("alpha")), "Starting title", "First line", true); }
+                    Tags.of(Tag.of("alpha")), "Starting title", "First line", true, Lines.of(Line.of("Initial", 1, null))); }
             }
             usecase Maybe() returns Text? behavior {execute {return java.util.Optional.empty();}}
             usecase CreateItem() returns ItemId behavior {
@@ -134,6 +143,14 @@ class InboundMvcExecutionTest {
                         inputField search as search label "Search";
                         button "Find";
                     }
+                    form submit Page.editRows {
+                        rows lines label "Lines" initial draft.lines {
+                            field description label "Description";
+                            field quantity label "Quantity";
+                            field note label "Note";
+                        }
+                        button "Save lines";
+                    }
                     form submit Page.edit {
                         textField title label "Title" initial draft.title;
                         textarea note label "Description" rows 4 initial draft.description;
@@ -147,7 +164,7 @@ class InboundMvcExecutionTest {
                     }
                 }
             }
-            adapter Page inbound mvc uses Read reader, Submit submitter, Maybe maybe, EditData editData {
+            adapter Page inbound mvc uses Read reader, Submit submitter, Maybe maybe, EditData editData, SubmitRows submitRows {
                 base "/";
                 error view "problem";
                 board {
@@ -184,6 +201,15 @@ class InboundMvcExecutionTest {
                         when validation then redisplay editPage status 422 "INVALID_EDIT" "Review title." field title;
                     }
                 }
+                editRows {
+                    POST "/rows"; form rows 3 Line lines;
+                    execute submitRows { lines <- form.lines; }
+                    redirect editPage;
+                    errors {
+                        when invalid request then redisplay editPage status 400 "INVALID_ROWS" "Review the lines.";
+                        when validation then redisplay editPage status 422 "INVALID_LINE" "Review the lines.";
+                    }
+                }
                 customPolicy {
                     POST "/custom"; form String title;
                     execute submitter {text <- form.title;}
@@ -208,7 +234,7 @@ class InboundMvcExecutionTest {
                     var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
                         .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
                     var controller = new mvc.adapter.inbound.http.Page(new mvc.usecase.Read(events),
-                        new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events), new mvc.usecase.EditData(events));
+                        new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events), new mvc.usecase.EditData(events), new mvc.usecase.SubmitRows(events));
                     var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/submit");
                     request.addParameter("title", "parcel");
                     request.setAttribute(org.springframework.web.servlet.DispatcherServlet.OUTPUT_FLASH_MAP_ATTRIBUTE,
@@ -307,7 +333,8 @@ class InboundMvcExecutionTest {
                 loader.loadClass("mvc.adapter.inbound.http.Page")
                         .getConstructors()[0]
                         .newInstance(read, submit, maybe,
-                                loader.loadClass("mvc.usecase.EditData").getConstructors()[0].newInstance(events));
+                                loader.loadClass("mvc.usecase.EditData").getConstructors()[0].newInstance(events),
+                                loader.loadClass("mvc.usecase.SubmitRows").getConstructors()[0].newInstance(events));
         Object advice =
                 loader.loadClass("mvc.adapter.inbound.http.PageErrors")
                         .getConstructors()[0]
@@ -409,6 +436,52 @@ class InboundMvcExecutionTest {
                 org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "a/b?x#y")));
         assertThrows(IllegalArgumentException.class,
                 () -> org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "..")));
+    }
+
+    @Test
+    void structuredInputBindsTypedRowsAndRedisplaysErrorsAtTheirSubmittedIndices() throws Exception {
+        try (var fixture = fixture()) {
+            var initial = org.jsoup.Jsoup.parse(fixture.web().perform(get("/edit"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertEquals("Initial", initial.getElementsByAttributeValue("name", "lines[0].description").first().val());
+            fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[2].description", "Later").param("lines[2].quantity", "2")
+                            .param("lines[0].description", "First").param("lines[0].quantity", "1")
+                            .param("lines[0].note", "note"))
+                    .andExpect(status().isSeeOther()).andExpect(redirectedUrl("/edit"));
+            assertEquals(List.of("First:1:note", "Later:2:"), fixture.probe().getField("labels").get(null));
+
+            var invalidWire = fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[0].description", "Retained").param("lines[0].quantity", "oops")
+                            .param("lines[2].description", "one", "two").param("lines[2].quantity", "2")
+                            .param("lines[3].quantity", "99"))
+                    .andExpect(status().isBadRequest()).andReturn();
+            var wireModel = invalidWire.getModelAndView().getModel();
+            assertEquals(Map.of("Page.editRows.lines", "Use the declared form fields and row limit.",
+                            "Page.editRows.lines[0].quantity", "Enter a valid value.",
+                            "Page.editRows.lines[2].description", "Submit only one value."),
+                    wireModel.get("vernacFieldErrors"));
+            var rendered = org.jsoup.Jsoup.parse(invalidWire.getResponse().getContentAsString());
+            var quantity = rendered.getElementsByAttributeValue("name", "lines[0].quantity").first();
+            assertNotNull(quantity);
+            assertEquals("oops", quantity.val());
+            assertEquals("true", quantity.attr("aria-invalid"));
+            assertEquals("Enter a valid value.", rendered.getElementById(quantity.attr("aria-describedby")).text());
+            assertNotNull(rendered.selectFirst("template [data-vernac-name]"));
+            var redisplayed = (Map<?, ?>) wireModel.get("vernacFormRows");
+            assertEquals(Map.of(0, Map.of("description", "Retained", "quantity", "oops"),
+                    2, Map.of("quantity", "2")), redisplayed.get("Page.editRows.lines"));
+
+            var invalidDomain = fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[2].description", "Invalid").param("lines[2].quantity", "0"))
+                    .andExpect(status().isUnprocessableContent()).andReturn();
+            assertEquals(Map.of("Page.editRows.lines[2]", "The row does not meet the value requirements."),
+                    invalidDomain.getModelAndView().getModel().get("vernacFieldErrors"));
+            assertEquals(List.of("First:1:note", "Later:2:"), fixture.probe().getField("labels").get(null));
+            fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded"))
+                    .andExpect(status().isSeeOther());
+            assertEquals(List.of(), fixture.probe().getField("labels").get(null));
+        }
     }
 
     @Test
