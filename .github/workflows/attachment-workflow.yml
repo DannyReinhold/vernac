@@ -45,17 +45,17 @@ jobs:
               ports:
                 - "127.0.0.1:3310:3310"
           YAML
-          docker run -d --name vernac-minio -p 127.0.0.1:9000:9000 \
-            -e "MINIO_ROOT_USER=$VERNAC_S3_TEST_ACCESS_KEY" \
-            -e "MINIO_ROOT_PASSWORD=$VERNAC_S3_TEST_SECRET_KEY" \
-            docker.io/minio/minio:RELEASE.2025-02-07T23-21-09Z server /data
+          GOBIN="$RUNNER_TEMP" go install github.com/minio/minio@RELEASE.2025-02-07T23-21-09Z
+          MINIO_ROOT_USER="$VERNAC_S3_TEST_ACCESS_KEY" MINIO_ROOT_PASSWORD="$VERNAC_S3_TEST_SECRET_KEY" \
+            "$RUNNER_TEMP/minio" server "$RUNNER_TEMP/minio-data" --address 127.0.0.1:9000 \
+            > "$RUNNER_TEMP/minio.log" 2>&1 &
           docker compose -f compose.clamav.yaml -f "$RUNNER_TEMP/clamav-ci.yaml" up -d --wait --wait-timeout 360
           curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors \
             "$VERNAC_S3_TEST_ENDPOINT/minio/health/ready"
       - name: Exercise generated HTTP, providers and deferred delivery
         run: >-
           mvn -B -ntp -pl examples/document-workspace-scenarios -am
-          -Dtest=VernacScenariosTest,AttachmentDownloadTest,AbandonedAttachmentSweepTest,ConfiguredAttachmentFileEffectsTest,ClamAvAttachmentScannerTest,S3AttachmentStorageTest,MultipartUploadTest,TenantEventWorkerPostgresTest,InboundMvcExecutionTest
+          -Dtest=VernacScenariosTest,AttachmentLifecycleHttpTest,AttachmentDownloadTest,AbandonedAttachmentSweepTest,ConfiguredAttachmentFileEffectsTest,ClamAvAttachmentScannerTest,ClamAvServiceIT,S3AttachmentStorageTest,S3AttachmentStorageServiceIT,MultipartUploadTest,TenantEventWorkerPostgresTest,InboundMvcExecutionTest
           -Dsurefire.failIfNoSpecifiedTests=false test
       - name: Require real service tests
         run: |
@@ -78,4 +78,4 @@ jobs:
         working-directory: examples/document-workspace-scenarios
         run: |
           docker compose -f compose.clamav.yaml -f "$RUNNER_TEMP/clamav-ci.yaml" logs clamav || true
-          docker logs vernac-minio || true
+          cat "$RUNNER_TEMP/minio.log" || true

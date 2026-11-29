@@ -14,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.vernac.runtime.http.inbound.AttachmentStorage.ScanVerdict;
 
 class ClamAvAttachmentScannerTest {
@@ -32,14 +31,6 @@ class ClamAvAttachmentScannerTest {
         assertThrows(IOException.class, () -> exchange(null, 300));
     }
 
-    @Test
-    @EnabledIfEnvironmentVariable(named = "VERNAC_CLAMAV_TEST_HOST", matches = ".+")
-    void realDaemonAcceptsCleanBytesAndRejectsTheHarmlessEicarSample() throws IOException {
-        var scanner = new ClamAvAttachmentScanner(System.getenv("VERNAC_CLAMAV_TEST_HOST"), 3310, 30000);
-        assertEquals(ScanVerdict.CLEAN, scanner.scan(new ByteArrayInputStream(new byte[] {1, 2, 3})));
-        String eicar = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
-        assertEquals(ScanVerdict.REJECTED, scanner.scan(new ByteArrayInputStream(eicar.getBytes(StandardCharsets.US_ASCII))));
-    }
 
     private ScanVerdict exchange(String reply, int timeoutMillis) throws Exception {
         byte[] content = new byte[10000];

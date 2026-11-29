@@ -86,7 +86,7 @@ Maven in an environment on the scanner network and set
 
 ```sh
 mvn -pl examples/document-workspace-scenarios -am \
-  -Dtest=ClamAvAttachmentScannerTest -Dsurefire.failIfNoSpecifiedTests=false test
+  -Dtest=ClamAvAttachmentScannerTest,ClamAvServiceIT -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
 See the [ClamAV container documentation](https://docs.clamav.net/manual/Installing/Docker.html)
