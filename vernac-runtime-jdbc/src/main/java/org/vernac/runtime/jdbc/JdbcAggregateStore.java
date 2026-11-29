@@ -188,10 +188,36 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
 
     public OffsetWindow<A> offset(String where, String ordering, SqlParameterSource parameters,
             OffsetRequest request, boolean counting, int maximumPageSize) {
-        return execute(()->offsetImpl(where,ordering,parameters,request,counting,maximumPageSize));
+        return execute(() -> {
+            var table = tables.get(root.table());
+            var window = offsetImpl(where, ordering, parameters, request, counting, maximumPageSize, List.of(),
+                    (rs, index) -> readRow(table, rs));
+            return new OffsetWindow<>(restoreRoots(window.items()), window.hasNext(), window.totalElements());
+        });
     }
-    private OffsetWindow<A> offsetImpl(String where,String ordering,SqlParameterSource parameters,
-            OffsetRequest request,boolean counting,int maximumPageSize) {
+
+    public record ReportColumn(String expression, String sqlType) {}
+
+    public <R> OffsetWindow<R> reportOffset(String where, String ordering, SqlParameterSource parameters,
+            OffsetRequest request, boolean counting, int maximumPageSize, List<ReportColumn> columns,
+            Function<Object[], R> factory) {
+        return execute(() -> {
+            var projection = new ArrayList<String>();
+            for (int i = 0; i < columns.size(); i++)
+                projection.add(columns.get(i).expression() + " AS " + q("@report:" + i));
+            return offsetImpl(where, ordering, parameters, request, counting, maximumPageSize, projection,
+                    (rs, index) -> {
+                        var values = new Object[columns.size()];
+                        for (int i = 0; i < columns.size(); i++)
+                            values[i] = readColumn(rs, "@report:" + i, columns.get(i).sqlType());
+                        return factory.apply(values);
+                    });
+        });
+    }
+
+    private <R> OffsetWindow<R> offsetImpl(String where, String ordering, SqlParameterSource parameters,
+            OffsetRequest request, boolean counting, int maximumPageSize, List<String> projection,
+            org.springframework.jdbc.core.RowMapper<R> mapper) {
         requireTransaction();
         Objects.requireNonNull(request).size().checkMaximum(maximumPageSize);
         if(ordering.isBlank()) throw new IllegalArgumentException("Pagination requires explicit ordering");
@@ -200,7 +226,8 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
         bound.addValue("__vernacLimit", counting?(long)request.pageSize():(long)request.pageSize()+1)
                 .addValue("__vernacOffset",request.offset());
         String columns=String.join(", ",rootTable.columns().stream().map(c->q(c.name())).toList());
-        String filtered="SELECT "+columns+" FROM "+root.table()+" WHERE "+scopedWhere(where);
+        String filtered="SELECT "+columns+(projection.isEmpty() ? "" : ", " + String.join(", ", projection))
+                +" FROM "+root.table()+" WHERE "+scopedWhere(where);
         String sql;
         if(counting) {
             // A left join retains the count even for an empty/out-of-range page. Internal aliases cannot collide with domain columns.
@@ -214,12 +241,12 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
         long[] total={0};
         var rows=jdbc.query(sql,bound,(rs,n)->{
             if(counting) total[0]=rs.getLong("@totalElements");
-            return rs.getObject("id")==null ? null : readRow(rootTable,rs);
+            return rs.getObject("id") == null || n >= request.pageSize() ? null : mapper.mapRow(rs, n);
         });
         var roots=rows.stream().filter(Objects::nonNull).limit(request.pageSize()).toList();
         boolean hasNext=counting ? request.offset()<total[0] && total[0]-request.offset()>request.pageSize()
                 : rows.size()>request.pageSize();
-        return new OffsetWindow<>(restoreRoots(roots),hasNext,total[0]);
+        return new OffsetWindow<>(roots,hasNext,total[0]);
     }
 
     public record CursorWindow<A>(List<A> items, Optional<PageCursor> nextCursor) { }

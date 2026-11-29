@@ -385,6 +385,7 @@ repositoryDefinition
 
 repositoryFindMethod
     : 'find' pagination=('offset' | 'cursor')? returnType=type name=qualifiedNameSegment '(' parameterList? ')'
+      ('select' selectedFields+=qualifiedName (',' selectedFields+=qualifiedName)*)?
       ('where' repositoryExpression)?
       ('order' 'by' repositoryOrder (',' repositoryOrder)*)? counting='counting'? ';'
     ;
@@ -623,7 +624,7 @@ typeName
 
 uiName
     : 'group' | 'style' | 'copy' | 'placeholder' | 'maxLength'
-    | 'textarea' | 'inputField' | 'rows' | 'initial' | 'checkbox' | 'hiddenField'
+    | 'select' | 'textarea' | 'inputField' | 'rows' | 'initial' | 'checkbox' | 'hiddenField'
     | 'selectField' | 'radioGroup' | 'option' | 'options' | 'blank' | 'many' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill'
     | 'send' | 'field'
     ;

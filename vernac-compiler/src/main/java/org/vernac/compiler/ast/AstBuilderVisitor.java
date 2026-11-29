@@ -349,7 +349,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                             toLocation(o), o.field.getText(), o.direction != null && o.direction.getText().equals("desc"))).toList(),
                     condition, findCtx.pagination == null ? RepositoryMethodNode.Pagination.NONE
                             : RepositoryMethodNode.Pagination.valueOf(findCtx.pagination.getText().toUpperCase(java.util.Locale.ROOT)),
-                    findCtx.counting != null));
+                    findCtx.counting != null, findCtx.selectedFields.stream().map(ParserRuleContext::getText).toList()));
         }
         return new RepositoryNode(toLocation(ctx), name, aggregateName, List.copyOf(methods));
     }

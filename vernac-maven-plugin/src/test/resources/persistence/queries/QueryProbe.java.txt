@@ -423,6 +423,16 @@ public final class QueryProbe {
             var last = bookings.countedTourPage(sortLabel).page(org.vernac.runtime.pagination.OffsetRequest.ofPage(2, 2));
             assertEquals(3, last.totalElements());
             assertEquals(sortIds.getLast(), last.items().get(0).id());
+            var direct = new querydemo.usecase.DatabaseBookingReport(events, bookings).execute(sortLabel);
+            assertEquals(3, direct.totalElements());
+            assertEquals(java.util.List.of("Alpen", "Nordsee"),
+                    direct.items().asList().stream().map(card -> card.tourTitle().string()).toList());
+            var projectedLast = bookings.projectedDetails(sortLabel).page(
+                    org.vernac.runtime.pagination.OffsetRequest.ofPage(2, 2)).items().get(0);
+            assertEquals(sortIds.getLast(), projectedLast.booking());
+            assertTrue(projectedLast.alternative().isEmpty());
+            assertEquals(Status.ACTIVE, projectedLast.tourStatus());
+            assertNotNull(projectedLast.createdAt());
             var first = org.vernac.runtime.pagination.CursorRequest.first(1);
             var firstSorted = bookings.cursorTourTitle(sortLabel).page(first);
             assertEquals(sortIds.getFirst(), firstSorted.items().get(0).id());

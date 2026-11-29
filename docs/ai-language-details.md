@@ -301,9 +301,15 @@ the aggregate; delete(aggregate) removes it. These operations require an existin
 
 A find result is a declared aggregate list/set or an optional singleton. An optional
 singleton with >1 match throws NonUniqueQueryResultException; it does not establish
-a unique database constraint. No method-name-derived predicates, projections,
+a unique database constraint. No method-name-derived predicates,
 custom SQL declarations or implicit collection definitions. Offset and cursor
 queries are described in section 23.
+
+Offset queries can return a declared value list using `select id, tour.title`
+between the parameter declaration and `where`. Select one path per report
+field in its declaration order, with the same nominal type. Nullable paths
+require optional report fields. PostgreSQL supplies these values without
+aggregate hydration.
 
 A predicate may traverse a declared same-scope ID reference such as `tour.title`.
 Queries can also order by that path. Keep the source aggregate ID as the final

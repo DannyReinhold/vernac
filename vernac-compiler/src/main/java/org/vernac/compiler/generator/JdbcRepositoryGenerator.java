@@ -240,8 +240,12 @@ public final class JdbcRepositoryGenerator {
                     impl.addStatement("return $T.of($T.of(__vernacPage.items()), __vernacRequest, __vernacPage.nextCursor())",
                             ClassName.get("org.vernac.runtime.pagination", "CursorPage"), result).endControlFlow("");
                 } else {
-                    impl.beginControlFlow("return __vernacRequest ->")
-                            .addStatement("var __vernacPage = store.offset(__vernacWhere, __vernacOrder, __vernacQuery.parameters(), __vernacRequest, $L, maximumPageSize)", method.counting());
+                    impl.beginControlFlow("return __vernacRequest ->");
+                    if (query.projection().isEmpty())
+                        impl.addStatement("var __vernacPage = store.offset(__vernacWhere, __vernacOrder, __vernacQuery.parameters(), __vernacRequest, $L, maximumPageSize)", method.counting());
+                    else
+                        impl.addStatement("var __vernacPage = store.reportOffset(__vernacWhere, __vernacOrder, __vernacQuery.parameters(), __vernacRequest, $L, maximumPageSize, $L)",
+                                method.counting(), reportProjection(plan, query));
                     ClassName page=ClassName.get("org.vernac.runtime.pagination",method.counting()?"CountedOffsetPage":"OffsetPage");
                     impl.addStatement("return $T.of($T.of(__vernacPage.items()), __vernacRequest, __vernacPage.$L())",
                             page, result, method.counting()?"totalElements":"hasNext").endControlFlow("");
@@ -255,6 +259,45 @@ public final class JdbcRepositoryGenerator {
             adapter.addMethod(impl.build());
         }
     }
+    private CodeBlock reportProjection(StoragePlan owner, org.vernac.compiler.query.ResolvedQuery query) {
+        var components = new ArrayList<CodeBlock>();
+        var arguments = new ArrayList<CodeBlock>();
+        var componentType = STORE.nestedClass("ReportColumn");
+        var codec = ClassName.get("org.vernac.runtime.jdbc", "ScalarCodec");
+        for (var field : query.projection()) {
+            var target = relatedPlan(owner, field);
+            int first = components.size();
+            for (String column : queryColumns(target, field)) {
+                var stored = rootRelation(target).table().columns().stream()
+                        .filter(candidate -> candidate.name().equals(column)).findFirst().orElseThrow();
+                String expression = SqlNames.name(column);
+                if (field.reference() != null)
+                    expression = "(SELECT " + expression
+                            + relatedTail(owner, target, field.reference(), rootRelation(owner).table().sqlName());
+                components.add(CodeBlock.of("new $T($S, $S)", componentType, expression, stored.sqlType()));
+            }
+            var type = ResolvedJavaTypes.javaType(field.type()).box();
+            CodeBlock decoded;
+            if (field.scalar().equals("enum")) {
+                var symbol = ((ResolvedType.Declared) field.type()).symbol();
+                var cases = CodeBlock.builder().add("switch ((String) cells[$L]) {\n", first);
+                schema.enumCodes().get(symbol.identity().qualifiedName()).forEach((constant, code) ->
+                        cases.add("case $S -> $T.$N;\n", code, type, constant));
+                decoded = cases.add("default -> throw new $T($S);\n}", IllegalStateException.class,
+                        "Unknown stored report enum code").build();
+            } else {
+                var scalar = org.vernac.compiler.symbols.BuiltinTypes.find(field.scalar()).orElseThrow();
+                decoded = CodeBlock.of("($T) $T.decode($S, $T.copyOfRange(cells, $L, $L))",
+                        TypeName.get(scalar).box(), codec, field.scalar(), Arrays.class, first, components.size());
+                if (field.type() instanceof ResolvedType.Declared)
+                    decoded = CodeBlock.of("$T.of($L)", type, decoded);
+            }
+            arguments.add(field.optional() ? CodeBlock.of("cells[$L] == null ? null : $L", first, decoded) : decoded);
+        }
+        return CodeBlock.of("$L, cells -> $T.of($L)", list(components), ResolvedJavaTypes.javaType(query.element()),
+                CodeBlock.join(arguments, ", "));
+    }
+
     private CodeBlock cursorSort(StoragePlan owner, ClassName sort, org.vernac.compiler.query.ResolvedQuery.Order order) {
         var field = order.field();
         var target = relatedPlan(owner, field);

@@ -47,6 +47,10 @@ public final class TenantProbe {
             var page = OffsetRequest.ofPage(1, 1);
             assertEquals(0, entries.named(Title.of("Foreign")).page(page).totalElements());
             assertEquals(2, entries.named(Title.of("Own")).page(page).totalElements());
+            var report = entries.projected(Title.of("Own")).page(page);
+            assertEquals(2, report.totalElements());
+            assertEquals("Own", report.items().get(0).title().string());
+            assertEquals(0, entries.projected(Title.of("Foreign")).page(page).totalElements());
             var first = entries.ordered().page(CursorRequest.first(1));
             var next = first.nextCursor().orElseThrow();
             var second = entries.ordered().page(CursorRequest.after(next, 1));

@@ -54,6 +54,16 @@ class RepositoryQueryPostgresTest {
                 () -> new VernacCompiler().analyzeProject(root));
         assertTrue(failure.getMessage().contains("Cursor sort fields must be required: alternative.title"));
     }
+    @Test void rejectsProjectionWithIncompatibleTypeOrMissingField() throws Exception {
+        Path root = model();
+        Path file = root.resolve("querydemo/model.vernac");
+        String original = Files.readString(file);
+        for (String selection : List.of("id", "id, tour.id", "id, alternative.title")) {
+            Files.writeString(file, original.replace("select id, tour.title where", "select " + selection + " where"));
+            assertThrows(org.vernac.compiler.analyzer.SemanticValidationException.class,
+                    () -> new VernacCompiler().analyzeProject(root), selection);
+        }
+    }
     @Test @EnabledIfEnvironmentVariable(named="VERNAC_PG_TEST_URL",matches=".+")
     void generatedRepositoryExecutesQueriesAndLoadsCompleteGraphs() throws Exception {
         Path root=model();

@@ -38,7 +38,10 @@ repository ArchiveRepository for Archive {}
 
 id ReportEntryId;
 tenant aggregate ReportEntry[ReportEntryId](InvoiceId invoice references Invoice) list ReportEntries;
+value ReportRow(ReportEntryId id, Title title) list ReportRows;
 repository ReportEntryRepository for ReportEntry {
+    find offset ReportRows projected(Title title) select id, invoice.title
+        where invoice.title = :title order by invoice.title, id counting;
     find offset ReportEntries named(Title title)
         where invoice.title = :title order by invoice.title, id counting;
     find cursor ReportEntries ordered() order by invoice.title, id;

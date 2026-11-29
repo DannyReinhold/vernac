@@ -8,7 +8,7 @@ import org.vernac.compiler.symbols.ResolvedType;
 
 /** Semantic query contract; SQL columns are bound from the shared storage plan. */
 public record ResolvedQuery(RepositoryMethodNode method, ResolvedType result, boolean singleton,
-        List<Predicate> predicates, List<Order> orders) {
+        List<Predicate> predicates, List<Order> orders, List<Field> projection, ResolvedType element) {
     public record Field(String name, ResolvedType type, boolean optional, String scalar, String accessor, Reference reference) {
         public Field(String name, ResolvedType type, boolean optional, String scalar, String accessor) {
             this(name, type, optional, scalar, accessor, null);

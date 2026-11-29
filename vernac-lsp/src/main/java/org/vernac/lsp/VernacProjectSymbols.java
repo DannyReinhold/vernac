@@ -1062,6 +1062,9 @@ final class VernacProjectSymbols {
                 if(contains(p.parameterName,point)) { name=p.parameterName; parameter=true; }
                 else if(contains(p.field,point)) name=p.field;
             } else if(node instanceof VernacParser.RepositoryOrderContext o && contains(o.field,point)) name=o.field;
+            else if (node instanceof VernacParser.RepositoryFindMethodContext method)
+                for (var selection : method.selectedFields)
+                    if (contains(selection, point)) name = selection;
             if(name==null) return;
             ParseTree parent=node;
             while(parent!=null && !(parent instanceof VernacParser.RepositoryFindMethodContext)) parent=parent.getParent();
@@ -1285,7 +1288,8 @@ final class VernacProjectSymbols {
                 String name=p.name==null?VernacNames.defaultMemberName(p.paramType.rawType.getText()):p.name.getText();
                 choices.put(name,queryLocation(d.symbol().sourceFile(),source,p.name==null?p.paramType:p.name));
                 if (p.referenceTarget != null && (reference.name().getParent() instanceof VernacParser.RepositoryPredicateContext
-                        || reference.name().getParent() instanceof VernacParser.RepositoryOrderContext))
+                        || reference.name().getParent() instanceof VernacParser.RepositoryOrderContext
+                        || reference.name().getParent() instanceof VernacParser.RepositoryFindMethodContext))
                     addRelatedQueryChoices(source, p.referenceTarget.getText(), name, choices);
             }
         }

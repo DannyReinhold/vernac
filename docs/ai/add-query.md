@@ -57,3 +57,21 @@ find offset Bookings byTourTitle(Title? title)
 absent, the sort still applies. Put the source root's `id` last for stable
 pagination. A cursor sort can use a related field when both the reference and
 the field are required.
+
+
+## Select report values
+
+Use a value list for a SQL report. Put selection paths in the report value's
+field order and keep the same type at each position.
+
+```vernac
+value BookingCard(BookingId booking, Title tourTitle) list BookingCards;
+
+// Inside BookingRepository:
+find offset BookingCards byLabel(Title label)
+    select id, tour.title where label = :label
+    order by tour.title, id counting;
+```
+
+The page contains report values. Use optional report fields for nullable paths.
+Call the query from native behavior with `byLabelPage: 1 size: 20 label: label`.

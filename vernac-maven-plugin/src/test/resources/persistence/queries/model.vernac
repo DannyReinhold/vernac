@@ -119,6 +119,11 @@ repository BookingRepository for Booking {
         where label = :label order by tour.title desc, id;
     find cursor Bookings cursorTourTime(Title label)
         where label = :label order by tour.createdAt asc, id;
+    find offset BookingCards projected(Title label)
+        select id, tour.title where label = :label order by tour.title, id counting;
+    find offset BookingDetails projectedDetails(Title label)
+        select id, alternative.title, tour.status, tour.createdAt
+        where label = :label order by alternative.title, id;
     find Bookings sortedTours(Title label)
         where label = :label order by tour.title desc;
     find offset Bookings sortedTourPage(Title label)
@@ -136,5 +141,12 @@ uses BookingRepository, TourRepository behavior {
         let page = bookingRepository forLabelPage: 1 size: 2 label: label.
         return page collect: [booking | BookingCard booking: (booking id)
             tourTitle: ((tourRepository byId: (booking tour)) title)] into: BookingCards.
+    }
+}
+
+value BookingDetail(BookingId booking, Title? alternative, Status tourStatus, Instant createdAt) list BookingDetails;
+usecase DatabaseBookingReport(Title label) returns counted offset BookingCards uses BookingRepository behavior {
+    execute vernac {
+        return bookingRepository projectedPage: 1 size: 2 label: label.
     }
 }

@@ -56,6 +56,11 @@ public final class QueryResolver {
                 ResolvedType returns=resolveType(scope,method.returnType());
                 boolean singleton=method.returnType().isOptional();
                 boolean list=false;
+                boolean projected = !method.projection().isEmpty();
+                ResolvedType element = target;
+                var projection = new ArrayList<ResolvedQuery.Field>();
+                if (projected && (!method.offset() || singleton))
+                    error(method.location(), "SQL report projections require an offset query returning a value list.");
                 if(singleton) {
                     if(!target.equals(returns)) error(method.location(),"Optional query result must be the repository aggregate: "+aggregate.name()+"?");
                     if(!method.orders().isEmpty()) error(method.location(),"Optional singleton queries cannot use order by; multiple matches are an error.");
@@ -63,10 +68,33 @@ public final class QueryResolver {
                     var collection = returns instanceof ResolvedType.Declared rt
                             && rt.symbol().kind() == TypeSymbol.Kind.COLLECTION
                             ? CollectionTypes.find(project, rt.symbol().identity()) : Optional.<CollectionDeclaration>empty();
-                    if (collection.isEmpty() || !((ResolvedType.Declared) returns).symbol().identity().namespace().equals(target.symbol().identity().namespace())
-                            || !collection.get().elementName().equals(aggregate.name()))
-                        error(method.location(),"Query result requires an explicitly declared list or set of "+aggregate.name()+". Declare it on the aggregate, or use "+aggregate.name()+"?.");
                     list = collection.isPresent() && collection.get().definition().kind() == CollectionDefinitionNode.Kind.LIST;
+                    if (projected && list) {
+                        var identity = ((ResolvedType.Declared) returns).symbol().identity();
+                        var rowName = identity.namespace() + "." + collection.orElseThrow().elementName();
+                        var row = definitions.get(rowName);
+                        var rowType = scope.resolve(rowName, method.location()).type().orElse(null);
+                        if (!(row instanceof ValueObjectNode value) || !(rowType instanceof ResolvedType.Declared rowDeclaration)
+                                || rowDeclaration.symbol().kind() != TypeSymbol.Kind.VALUE_OBJECT
+                                || value.fields().size() != method.projection().size()) {
+                            error(method.location(), "Projection paths must match the report value fields in declaration order.");
+                        } else {
+                            element = rowType;
+                            for (int i = 0; i < value.fields().size(); i++) {
+                                var field = predicateField(aggregate, method.projection().get(i), method.location(), scopes);
+                                var output = value.fields().get(i);
+                                if (field == null) continue;
+                                if (!field.type().equals(types.get(output.type()))
+                                        || field.optional() && !output.type().isOptional())
+                                    error(method.location(), "Projection path must match the type and optionality of " + output.name());
+                                projection.add(field);
+                            }
+                        }
+                    } else if (collection.isEmpty() || projected
+                            || !((ResolvedType.Declared) returns).symbol().identity().namespace().equals(target.symbol().identity().namespace())
+                            || !collection.orElseThrow().elementName().equals(aggregate.name())) {
+                        error(method.location(),"Query result requires an explicitly declared list or set of "+aggregate.name()+". Declare it on the aggregate, or use "+aggregate.name()+"?.");
+                    }
                     if(!list && !method.orders().isEmpty()) error(method.location(),"A set result cannot preserve order by; use a list result.");
                     if(list && method.orders().isEmpty()) diagnostics.add(CompilerDiagnostic.warning(method.location(),"List query has no order by; result order is unspecified."));
                 }
@@ -124,7 +152,7 @@ public final class QueryResolver {
                     orders.add(new ResolvedQuery.Order(f,o.descending()));
                 }
                 if(returns!=null && diagnostics.subList(before,diagnostics.size()).stream().noneMatch(x->x.severity()==CompilerDiagnostic.Severity.ERROR))
-                    result.put(method,new ResolvedQuery(method,returns,singleton,List.copyOf(predicates),List.copyOf(orders)));
+                    result.put(method,new ResolvedQuery(method,returns,singleton,List.copyOf(predicates),List.copyOf(orders),List.copyOf(projection),element));
             }
         }
         return result;

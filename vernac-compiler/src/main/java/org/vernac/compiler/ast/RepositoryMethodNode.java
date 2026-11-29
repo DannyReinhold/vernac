@@ -14,8 +14,14 @@ public record RepositoryMethodNode(
         List<Order> orders,
         Expression condition,
         Pagination pagination,
-        boolean counting
+        boolean counting,
+        List<String> projection
 ) {
+    public RepositoryMethodNode(SourceLocation location, TypeNode returnType, String name, List<FieldNode> parameters,
+            List<Predicate> predicates, List<Order> orders, Expression condition, Pagination pagination, boolean counting) {
+        this(location, returnType, name, parameters, predicates, orders, condition, pagination, counting, List.of());
+    }
+    public RepositoryMethodNode { projection = List.copyOf(projection); }
     public enum Pagination { NONE, OFFSET, CURSOR }
     public boolean offset() { return pagination == Pagination.OFFSET; }
     public boolean cursor() { return pagination == Pagination.CURSOR; }

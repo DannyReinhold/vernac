@@ -7,8 +7,8 @@ tests are opt-in and must be run against the supported PostgreSQL deployment.
 Existing `byId`, `save` and `delete` remain available. Declarative offset/cursor
 [pagination](pagination.md) is also implemented. Handwritten Java helpers can use the
 explicit [generated JDBC extension capability](repository-extensions.md), which retains
-canonical hydration, scope and return guards. General query projections and repository
-behavior/implemented-by declarations remain deferred; no new DSL syntax is required.
+canonical hydration, scope and return guards. Typed offset report projections are
+supported. Repository behavior/implemented-by declarations remain deferred.
 
 ## Declaration and result contract
 
@@ -132,6 +132,29 @@ The query returns fully hydrated source aggregates.
 This traversal is available for persisted global roots and roots in the same tenant.
 The database correlates tenant and ID for tenant references. SQL projection of
 report rows remains separate.
+
+## Select typed report rows in PostgreSQL
+
+```vernac
+value BookingCard(BookingId booking, Title tourTitle) list BookingCards;
+
+repository BookingRepository for Booking {
+    find offset BookingCards byLabel(Title label)
+        select id, tour.title
+        where label = :label order by tour.title, id counting;
+}
+```
+
+Use a declared list of value objects and supply one selection path per value
+field, in constructor order. Each path must match its field's nominal type.
+Nullable paths require optional fields. A selected path can refer to the source
+root or traverse one declared same-scope aggregate reference.
+
+Plain and counted offset queries use the same filter, order and page window as
+root queries. The generated adapter decodes the selected values and constructs
+the report rows directly. It skips aggregate hydration. For tenant roots, the
+query applies the existing transaction scope and correlates the tenant on every
+related read. Cursor projections are currently unavailable.
 
 ## Compose a report from several repositories
 

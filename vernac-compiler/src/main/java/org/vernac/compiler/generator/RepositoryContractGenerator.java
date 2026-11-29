@@ -36,7 +36,7 @@ public final class RepositoryContractGenerator {
         if (method.paginated()) returns = ParameterizedTypeName.get(
                 ClassName.get("org.vernac.runtime.pagination",
                         method.cursor() ? "CursorQuery" : method.counting() ? "CountedOffsetQuery" : "OffsetQuery"),
-                aggregate, result);
+                ResolvedJavaTypes.javaType(query.element()), result);
         var signature = MethodSpec.methodBuilder(method.name()).addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
                 .returns(returns);
         for (var parameter : method.parameters()) {
