@@ -35,6 +35,7 @@ public final class MvcResponses {
         response.addObject("inputs", inputs.publicValues());
         response.addObject("vernacFormSelections", inputs.publicSelections());
         response.addObject("vernacFormFields", inputs.publicFields());
+        response.addObject("vernacFieldErrors", Map.of());
         if (modelName != null) response.addObject(modelName, Objects.requireNonNull(result));
         return response;
     }
@@ -89,7 +90,13 @@ public final class MvcResponses {
             response.addObject("vernacFormSelections", inputs.publicSelections());
             response.addObject("vernacFormFields", inputs.publicFields());
             response.addObject("error", new InboundHttpErrors.Body(reply.code(), reply.message()));
-            if (field != null) response.addObject("vernacInvalidField", field);
+            var fieldErrors = new LinkedHashMap<String, String>();
+            if (original instanceof WireValueException wire) fieldErrors.putAll(wire.fieldErrors());
+            if (field != null) {
+                response.addObject("vernacInvalidField", field);
+                fieldErrors.put(field, reply.message());
+            }
+            response.addObject("vernacFieldErrors", Map.copyOf(fieldErrors));
             if (reply.status() >= 500)
                 Logger.getLogger(MvcResponses.class.getName())
                         .log(Level.SEVERE, "MVC inbound failure", original);

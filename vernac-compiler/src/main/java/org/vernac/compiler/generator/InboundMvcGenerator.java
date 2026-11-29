@@ -61,7 +61,7 @@ public final class InboundMvcGenerator {
         type.addMethod(constructor.build());
         for (var endpoint : plan.endpoints()) {
             type.addMethod(entry(adapter, endpoint.source()));
-            type.addMethod(loader(endpoint, mappings));
+            type.addMethod(loader(adapter.name(), endpoint, mappings));
         }
         for (var endpoint : adapter.endpoints()) {
             if (!endpoint.dependency().isEmpty()) continue;
@@ -215,7 +215,7 @@ public final class InboundMvcGenerator {
         return method.build();
     }
 
-    private MethodSpec loader(ResolvedInbound.Endpoint endpoint, ClassName mappings) {
+    private MethodSpec loader(String adapterName, ResolvedInbound.Endpoint endpoint, ClassName mappings) {
         var source = endpoint.source();
         var view = source.view().orElseThrow();
         var method =
@@ -224,7 +224,7 @@ public final class InboundMvcGenerator {
                         .returns(VIEW)
                         .addParameter(INPUTS, "inputs")
                         .addParameter(REQUEST, "request")
-                        .addStatement("inputs.check()");
+                        .addStatement("var __validation = inputs.validation()");
         Map<String, String> variables = new HashMap<>();
         int index = 0;
         for (var b : source.bindings()) {
@@ -233,32 +233,33 @@ public final class InboundMvcGenerator {
             var java = TypeName.get(scalar);
             variables.put(b.kind() + "." + b.name(), "__wire" + index);
             String key = b.kind() + "." + b.externalName();
+            var wireValues = ClassName.get("org.vernac.runtime.http.inbound", "WireValues");
+            CodeBlock parsed;
             if (b.repeated())
-                method.addStatement("var __wire$L = inputs.repeated($S).stream().map(value -> ($T) $T.parse($S, value)).toList()",
-                        index, key, java.box(), ClassName.get("org.vernac.runtime.http.inbound", "WireValues"), b.type().name());
+                parsed = CodeBlock.of("inputs.repeated($S).stream().map(value -> ($T) $T.parse($S, value)).toList()",
+                        key, java.box(), wireValues, b.type().name());
             else if (b.type().isOptional())
-                method.addStatement(
-                        "$T<$T> __wire$L = inputs.optional($S).map(value -> ($T) $T.parse($S,"
-                            + " value))",
-                        Optional.class,
-                        java.box(),
-                        index,
-                        key,
-                        java.box(),
-                        ClassName.get("org.vernac.runtime.http.inbound", "WireValues"),
-                        b.type().name());
+                parsed = CodeBlock.of("inputs.optional($S).map(value -> ($T) $T.parse($S, value))",
+                        key, java.box(), wireValues, b.type().name());
             else
-                method.addStatement(
-                        "$T __wire$L = ($T) $T.parse($S, inputs.required($S, $L))",
-                        java,
-                        index,
-                        java.box(),
-                        ClassName.get("org.vernac.runtime.http.inbound", "WireValues"),
-                        b.type().name(),
-                        key,
-                        b.defaultValue()
-                                .map(s -> CodeBlock.of("$S", s))
-                                .orElse(CodeBlock.of("null")));
+                parsed = CodeBlock.of("($T) $T.parse($S, inputs.required($S, $L))",
+                        java.box(), wireValues, b.type().name(), key,
+                        b.defaultValue().map(s -> CodeBlock.of("$S", s)).orElse(CodeBlock.of("null")));
+            var field = b.kind().equals("form")
+                    ? CodeBlock.of("$S", adapterName + "." + source.name() + "." + b.name())
+                    : CodeBlock.of("null");
+            method.addStatement("var __captured$L = __validation.read($S, $L, () -> $L)",
+                    index++, key, field, parsed);
+        }
+        method.addStatement("__validation.check()");
+        index = 0;
+        for (var binding : source.bindings()) {
+            if (binding.repeated() || binding.type().isOptional())
+                method.addStatement("var __wire$L = $T.requireNonNull(__captured$L)", index, Objects.class, index);
+            else
+                method.addStatement("$T __wire$L = $T.requireNonNull(__captured$L)",
+                        TypeName.get(org.vernac.compiler.symbols.BuiltinTypes.find(binding.type().name()).orElseThrow()),
+                        index, Objects.class, index);
             index++;
         }
         var arguments = new ArrayList<CodeBlock>();

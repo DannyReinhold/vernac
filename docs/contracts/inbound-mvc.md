@@ -171,11 +171,17 @@ explicit policies, for example remote TIMEOUT → 503. Technical failures are lo
 the boundary itself MUST NOT log input maps. Custom exceptions/logging remain the
 application author's responsibility.
 
-Every error view receives `error` (safe code/message) and `inputs` (allowed raw
-strings). This first version supports a form-wide public message; it MUST NOT
-pretend to know which form field caused an arbitrary domain exception. Structured
-field errors may be added later. Escaping is the template author's responsibility;
-the supplied Thymeleaf starter uses escaped text/values, never `th:utext` for input.
+Error views receive a safe code and message in `error` and permitted raw strings
+in `inputs`. On `when invalid request then redisplay ...`, MVC validates all
+declared wire bindings before calling the usecase. Missing or malformed values,
+duplicate scalars and over-limit selections can produce separate messages in
+the same response. Generated form controls link to their own message using
+`aria-describedby`. Custom templates can read `vernacFieldErrors`, keyed by
+`Adapter.endpoint.field`. Messages contain no submitted text.
+
+Use a `field` clause on a redisplay rule to associate an explicit policy message
+with a control. Other domain failures use the form-wide message. The supplied
+Thymeleaf views escape submitted text and field messages.
 
 Routing/content negotiation failures and security filters may reject a request
 before the controller is selected. They keep the framework's HTTP behavior; MVC

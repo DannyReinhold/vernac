@@ -8,6 +8,7 @@ import org.jspecify.annotations.*;
 import org.springframework.web.servlet.HandlerMapping;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 /** Declared input values only. Never exposes the servlet request, headers or sensitive fields. */
 @NullMarked
@@ -105,6 +106,44 @@ public final class MvcInputs {
             }
         }
         return new MvcInputs(selected, Map.of(), selectedRepeated, Map.of(), duplicateKeys, excessiveKeys, Set.of());
+    }
+
+    /** Collect independent binding failures before a generated endpoint invokes its usecase. */
+    public Validation validation() {
+        return new Validation();
+    }
+
+    public final class Validation {
+        private final Map<String, String> fieldErrors = new LinkedHashMap<>();
+        private boolean invalid;
+
+        private Validation() {}
+
+        public <T> @Nullable T read(
+                String key, @Nullable String field, Supplier<T> binding) {
+            String normalized = normalize(key);
+            if (duplicates.contains(normalized)) {
+                reject(field, "Submit only one value.");
+            } else if (excessive.contains(normalized)) {
+                reject(field, "Choose fewer values.");
+            } else {
+                try {
+                    return binding.get();
+                } catch (WireValueException error) {
+                    reject(field, "Enter a valid value.");
+                }
+            }
+            return null;
+        }
+
+        private void reject(@Nullable String field, String message) {
+            invalid = true;
+            if (field != null) fieldErrors.put(field, message);
+        }
+
+        public void check() {
+            if (invalid) throw WireValueException.invalidInputs(fieldErrors);
+        }
     }
 
     public void check() {

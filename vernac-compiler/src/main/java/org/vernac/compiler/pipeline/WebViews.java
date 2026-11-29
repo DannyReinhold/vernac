@@ -541,21 +541,24 @@ public final class WebViews {
                 error(control.location(), "Unknown, unsupported or duplicate form field: " + field);
                 continue;
             }
-            boolean fieldFeedback = endpoint.errorRules().stream()
-                    .flatMap(rule -> rule.view().stream())
-                    .anyMatch(view -> view.field().filter(field::equals).isPresent());
+            boolean fieldFeedback = controlGroup.equals("form") && endpoint.errorRules().stream()
+                    .anyMatch(rule -> rule.view().filter(view -> view.reload().isPresent())
+                            .filter(view -> rule.selector().equals("invalidrequest")
+                                    || view.field().filter(field::equals).isPresent()).isPresent());
+            if (!fieldFeedback) {
+                formControl(html, control, binding, model, mapping, "");
+                continue;
+            }
             String feedbackId = "vernacFeedback" + ++variableSequence;
-            String invalid = "vernacInvalidField == '" + adapter.name() + "." + endpoint.name() + "." + field + "'";
-            if (fieldFeedback)
-                html.append("<div th:with=\"").append(feedbackId).append("=${#ids.seq('")
-                        .append(feedbackId).append("')}\">");
-            String feedback = fieldFeedback
-                    ? " th:aria-invalid=\"${" + invalid + "}\" th:aria-describedby=\"${" + invalid + " ? " + feedbackId + " : null}\""
-                    : "";
+            String message = "vernacFieldErrors['" + adapter.name() + "." + endpoint.name() + "." + field + "']";
+            String invalid = "vernacFieldErrors != null and " + message + " != null";
+            html.append("<div th:with=\"").append(feedbackId).append("=${#ids.seq('")
+                    .append(feedbackId).append("')}\">");
+            String feedback = " th:aria-invalid=\"${" + invalid + " ? 'true' : null}\""
+                    + " th:aria-describedby=\"${" + invalid + " ? " + feedbackId + " : null}\"";
             formControl(html, control, binding, model, mapping, feedback);
-            if (fieldFeedback)
-                html.append("<p th:if=\"${").append(invalid).append("}\" th:id=\"${").append(feedbackId)
-                        .append("}\" th:text=\"${error.message()}\"></p></div>\n");
+            html.append("<p th:if=\"${").append(invalid).append("}\" th:id=\"${").append(feedbackId)
+                    .append("}\" th:text=\"${").append(message).append("}\"></p></div>\n");
         }
         for (String field : buttonFields) {
             if (fields.contains(field))
@@ -815,7 +818,7 @@ public final class WebViews {
     }
 
     private static boolean reserved(String name) {
-        return name.startsWith("__") || name.startsWith("vernacViewItem") || Set.of("notice", "error", "inputs", "class", "vernacFormSelections", "vernacFormFields", "vernacInvalidField").contains(name);
+        return name.startsWith("__") || name.startsWith("vernacViewItem") || Set.of("notice", "error", "inputs", "class", "vernacFormSelections", "vernacFormFields", "vernacInvalidField", "vernacFieldErrors").contains(name);
     }
 
     private static String escape(String text) {

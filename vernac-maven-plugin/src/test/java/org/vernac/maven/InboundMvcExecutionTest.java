@@ -178,7 +178,10 @@ class InboundMvcExecutionTest {
                     form many 2 String labels; form many 5 int flags;
                     execute submitter { text <- form.title; note <- form.note; password <- form.password; tags <- form.labels; }
                     redirect when form.intent equals "close" then board otherwise editPage;
-                    errors { when validation then redisplay editPage status 422 "INVALID_EDIT" "Review title." field title; }
+                    errors {
+                        when invalid request then redisplay editPage status 400 "INVALID_INPUT" "Check the submitted fields.";
+                        when validation then redisplay editPage status 422 "INVALID_EDIT" "Review title." field title;
+                    }
                 }
                 customPolicy {
                     POST "/custom"; form String title;
@@ -405,6 +408,31 @@ class InboundMvcExecutionTest {
                 org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "a/b?x#y")));
         assertThrows(IllegalArgumentException.class,
                 () -> org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "..")));
+    }
+
+    @Test
+    void generatedFormShowsIndependentWireErrorsWithoutInvokingTheUsecase() throws Exception {
+        try (var fixture = fixture()) {
+            var response = fixture.web().perform(post("/edit")
+                            .contentType("application/x-www-form-urlencoded")
+                            .param("title", "PRIVATE_DUPLICATE", "second")
+                            .param("note", "<b>keep this</b>")
+                            .param("labels", "alpha", "beta", "third")
+                            .param("category", "beta")
+                            .param("password", "PRIVATE_SECRET"))
+                    .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+            var html = org.jsoup.Jsoup.parse(response);
+            var title = html.selectFirst("[name=title]");
+            var labels = html.selectFirst("[name=labels]");
+            assertEquals("true", title.attr("aria-invalid"));
+            assertEquals("true", labels.attr("aria-invalid"));
+            assertEquals("Submit only one value.", html.getElementById(title.attr("aria-describedby")).text());
+            assertEquals("Choose fewer values.", html.getElementById(labels.attr("aria-describedby")).text());
+            assertFalse(html.selectFirst("[name=category]").hasAttr("aria-invalid"));
+            assertEquals("<b>keep this</b>", html.selectFirst("[name=note]").val());
+            assertFalse(response.contains("PRIVATE_"));
+            assertEquals(0, fixture.count("submits"));
+        }
     }
 
     @Test
