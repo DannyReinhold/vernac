@@ -97,7 +97,7 @@ public final class MvcResponses {
      * approved version under the captured tenant.
      */
     public static Optional<ModelAndView> approvedAttachment(
-            FileUploadStorage storage, Supplier<Optional<ApprovedVersion>> authorize) {
+            AttachmentStorage storage, Supplier<Optional<ApprovedVersion>> authorize) {
         Objects.requireNonNull(storage);
         UUID tenant = TenantContext.requireTenant().value();
         return authorize.get().map(approved -> binaryAttachment(

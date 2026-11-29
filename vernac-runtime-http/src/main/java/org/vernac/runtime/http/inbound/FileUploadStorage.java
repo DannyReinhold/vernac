@@ -14,12 +14,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.Objects;
 import java.util.UUID;
 
 /** Private local storage for immutable uploaded versions. The caller authorizes each operation. */
 @NullMarked
-public final class FileUploadStorage {
+public final class FileUploadStorage implements AttachmentStorage {
     private final Path root;
 
     public FileUploadStorage(Path root) {
@@ -34,6 +33,7 @@ public final class FileUploadStorage {
      * Stages a fresh version reserved by the application before streaming.
      * The application must serialize lifecycle operations for that reservation.
      */
+    @Override
     public MultipartUpload.Staging<UUID> staging(UUID tenant, UUID version) {
         return () -> {
             Path directory = root.resolve(tenant.toString());
@@ -73,6 +73,7 @@ public final class FileUploadStorage {
      * Call only after excluding writers and while holding the application's reservation
      * lock. A partial upload remains private and must be abandoned separately.
      */
+    @Override
     public boolean recoverCompletedUpload(UUID tenant, UUID version) throws IOException {
         Path quarantined = path(tenant, version, ".quarantine");
         BasicFileAttributes attributes;
@@ -89,31 +90,13 @@ public final class FileUploadStorage {
         return true;
     }
 
+    @Override
     public InputStream openForReview(UUID tenant, UUID version) throws IOException {
         return Files.newInputStream(path(tenant, version, ".quarantine"));
     }
 
-    public enum ScanVerdict { CLEAN, REJECTED }
-
-    /** A clean verdict requires consuming the entire version. Rejection can stop early. */
-    @FunctionalInterface
-    public interface Scanner {
-        ScanVerdict scan(InputStream content) throws IOException;
-    }
-
-    /** Scans one quarantined version. The application records the result before approving or discarding it. */
-    public ScanVerdict scan(UUID tenant, UUID version, Scanner scanner) throws IOException {
-        Objects.requireNonNull(scanner);
-        try (var content = openForReview(tenant, version)) {
-            var verdict = Objects.requireNonNull(scanner.scan(content));
-            if (verdict == ScanVerdict.CLEAN && content.read() != -1) {
-                throw new IOException("A clean scan must consume the complete file version.");
-            }
-            return verdict;
-        }
-    }
-
     /** Repeating approval for the same tenant and version succeeds if it is already approved. */
+    @Override
     public void approve(UUID tenant, UUID version) throws IOException {
         Path approved = path(tenant, version, ".approved");
         try {
@@ -128,6 +111,7 @@ public final class FileUploadStorage {
     }
 
     /** Deletes an exact version after the application has durably retired it. */
+    @Override
     public boolean discardVersion(UUID tenant, UUID version) throws IOException {
         // A concurrent approval can move content only from quarantine to approved.
         // Delete in that order, so either the move or the removal wins at the source.
@@ -140,11 +124,13 @@ public final class FileUploadStorage {
      * Cleans up an abandoned reservation after the application has excluded all writers.
      * The application must never reuse this version after abandonment.
      */
+    @Override
     public void discardAbandonedUpload(UUID tenant, UUID version) throws IOException {
         Files.deleteIfExists(path(tenant, version, ".pending"));
         Files.deleteIfExists(path(tenant, version, ".quarantine"));
     }
 
+    @Override
     public InputStream openApproved(UUID tenant, UUID version) throws IOException {
         return Files.newInputStream(path(tenant, version, ".approved"));
     }

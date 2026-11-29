@@ -6,6 +6,7 @@ import jakarta.servlet.http.Part;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.vernac.runtime.http.inbound.InboundHttpErrors;
+import org.vernac.runtime.http.inbound.AttachmentStorage;
 import org.vernac.runtime.http.inbound.FileUploadStorage;
 import org.vernac.runtime.http.inbound.MultipartUpload;
 
@@ -165,9 +166,9 @@ class MultipartUploadTest {
         assertThrows(NoSuchFileException.class, () -> storage.openApproved(tenant, version));
         assertThrows(NoSuchFileException.class, () -> storage.scan(UUID.randomUUID(), version,
                 content -> fail("A foreign tenant's bytes reached the scanner")));
-        assertEquals(FileUploadStorage.ScanVerdict.CLEAN, storage.scan(tenant, version, content -> {
+        assertEquals(AttachmentStorage.ScanVerdict.CLEAN, storage.scan(tenant, version, content -> {
             assertEquals(3, content.readAllBytes().length);
-            return FileUploadStorage.ScanVerdict.CLEAN;
+            return AttachmentStorage.ScanVerdict.CLEAN;
         }));
         assertThrows(NoSuchFileException.class, () -> storage.openApproved(tenant, version));
         storage.approve(tenant, version);
@@ -182,17 +183,17 @@ class MultipartUploadTest {
         UUID version = MultipartUpload.stage(part(new Content(3), 3), 3, storage.staging(tenant));
         assertThrows(IOException.class, () -> storage.scan(tenant, version, content -> {
             assertEquals(0, content.read());
-            return FileUploadStorage.ScanVerdict.CLEAN;
+            return AttachmentStorage.ScanVerdict.CLEAN;
         }));
-        assertEquals(FileUploadStorage.ScanVerdict.REJECTED, storage.scan(tenant, version, content -> {
+        assertEquals(AttachmentStorage.ScanVerdict.REJECTED, storage.scan(tenant, version, content -> {
             assertEquals(0, content.read());
-            return FileUploadStorage.ScanVerdict.REJECTED;
+            return AttachmentStorage.ScanVerdict.REJECTED;
         }));
         assertThrows(NoSuchFileException.class, () -> storage.openApproved(tenant, version));
-        assertEquals(FileUploadStorage.ScanVerdict.CLEAN, new FileUploadStorage(root)
+        assertEquals(AttachmentStorage.ScanVerdict.CLEAN, new FileUploadStorage(root)
                 .scan(tenant, version, content -> {
                     assertArrayEquals(new byte[3], content.readNBytes(3));
-                    return FileUploadStorage.ScanVerdict.CLEAN;
+                    return AttachmentStorage.ScanVerdict.CLEAN;
                 }));
     }
 

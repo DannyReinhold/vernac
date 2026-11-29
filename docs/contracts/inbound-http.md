@@ -305,6 +305,13 @@ the handle's `close` to discard unpublished content on every exit. The handle
 can return a quarantine reference. Application policies determine authorization,
 scanning and promotion from quarantine.
 
+`AttachmentStorage` is the provider contract for private staging, recovery,
+promotion, downloads and cleanup. The application supplies the implementation.
+Keys, bucket names, endpoint URLs, directory paths and credentials belong to
+its configuration. Each provider maps tenant and version UUIDs to its own
+physical layout. Vernac ships the local adapter. An S3-compatible backend
+requires an application-provided adapter.
+
 For a local filesystem, `FileUploadStorage` supplies a private staging
 implementation. Pass the authenticated tenant's UUID to `staging`. A
 completed upload gets an opaque version UUID and starts in quarantine.
@@ -398,7 +405,7 @@ together and expect repeat scans after worker crashes.
 
 ## Serve an approved binary attachment
 
-A tenant-scoped custom MVC controller using local file storage can call
+A tenant-scoped custom MVC controller using an `AttachmentStorage` provider can call
 `MvcResponses.approvedAttachment(storage, authorize)` within a verified
 `TenantContext`. The callback invokes the application operation that checks
 the requesting actor's access to the attachment and its committed release
@@ -408,7 +415,7 @@ to its existing absent response. The helper captures the verified tenant
 before invoking the callback and uses it when opening the version for
 rendering. Quarantined bytes cannot be opened by this response.
 
-For other storage backends, a custom controller can use
+For integrations outside the attachment storage contract, a custom controller can use
 `MvcResponses.binaryAttachment(filename, source)` after authorizing the
 download. The source must open the exact approved version for that tenant.
 Vernac opens the stream during response rendering, copies it to the response,
