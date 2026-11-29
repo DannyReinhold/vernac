@@ -14,6 +14,7 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.vernac.compiler.persistence.SchemaModel;
+import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.pipeline.VernacCompiler;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -21,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class AggregateMembershipModulePrototypeTest {
     @TempDir Path root;
 
-    @Test void separatelyCompiledConsumerCanUseGuardedProducerWithoutReplacingChild() throws Exception {
+    @Test void separatelyCompiledConsumerUsesGeneratedProducerGuard() throws Exception {
         var compiler = new VernacCompiler();
         Path producer = root.resolve("producer");
         writeModel(producer, "shipping", """
@@ -49,18 +50,26 @@ class AggregateMembershipModulePrototypeTest {
                     modify void deliver(Units units) { self.stop().change(units); }
                 };
                 """);
+        var legacy = ModuleDescriptor.JSON.valueToTree(descriptor);
+        for (var definition : legacy.path("exports")) {
+            if (!definition.path("kind").asText().equals("ENTITY")) continue;
+            var old = (tools.jackson.databind.node.ObjectNode) definition;
+            ((tools.jackson.databind.node.ObjectNode) old.path("javaMembers")).remove("@aggregateMembership");
+            var unsigned = ModuleDescriptor.JSON.treeToValue(old, ModuleDescriptor.Definition.class);
+            old.put("fingerprint", ModuleContracts.fingerprint(unsigned));
+        }
+        var oldDescriptor = ModuleDescriptor.JSON.treeToValue(legacy, ModuleDescriptor.class);
+        var diagnostic = assertThrows(SemanticValidationException.class,
+                () -> compiler.analyzeProject(consumer, List.of(oldDescriptor)));
+        assertTrue(diagnostic.getMessage().contains("Rebuild the module exporting shipping.Stop"));
+
         var application = compiler.analyzeProject(consumer, List.of(descriptor));
         var consumerFiles = compiler.generate(application, SchemaModel.empty(), java.util.Map.of()).generatedFiles();
         assertTrue(consumerFiles.stream().noneMatch(file -> file.packageName().startsWith("shipping")));
 
-        Path legacy = jar("legacy", javac("legacy", producerFiles, null, false));
-        Path guarded = jar("guarded", javac("guarded", producerFiles, null, true));
-        Path app = javac("app", consumerFiles, guarded, false);
+        Path guarded = jar("guarded", javac("guarded", producerFiles, null));
+        Path app = javac("app", consumerFiles, guarded);
         var parent = getClass().getClassLoader();
-        try (var oldLoader = new URLClassLoader(new URL[]{legacy.toUri().toURL()}, parent)) {
-            assertThrows(NoSuchMethodException.class,
-                    () -> oldLoader.loadClass("shipping.domain.Stop").getMethod("__prototypeBind", Object.class));
-        }
         try (var loader = new URLClassLoader(new URL[]{guarded.toUri().toURL(), app.toUri().toURL()}, parent)) {
             var stopType = loader.loadClass("shipping.domain.Stop");
             var unitsType = loader.loadClass("shipping.domain.Units");
@@ -68,7 +77,6 @@ class AggregateMembershipModulePrototypeTest {
             var of = unitsType.getMethod("of", int.class);
             var stop = stopType.getMethod("create", unitsType).invoke(null, of.invoke(null, 30));
             var tour = tourType.getMethod("create", stopType).invoke(null, stop);
-            stopType.getMethod("__prototypeBind", Object.class).invoke(stop, tour);
             var next = of.invoke(null, 35);
             var rejected = assertThrows(InvocationTargetException.class,
                     () -> stopType.getMethod("change", unitsType).invoke(stop, next));
@@ -91,7 +99,7 @@ class AggregateMembershipModulePrototypeTest {
         return archive;
     }
 
-    private Path javac(String name, List<JavaFile> files, Path dependency, boolean prototype) throws Exception {
+    private Path javac(String name, List<JavaFile> files, Path dependency) throws Exception {
         Path output = Files.createDirectories(root.resolve(name));
         String classpath = System.getProperty("java.class.path");
         if (dependency != null) classpath += java.io.File.pathSeparator + dependency;
@@ -99,34 +107,7 @@ class AggregateMembershipModulePrototypeTest {
         for (var file : files) {
             Path source = Files.createDirectories(root.resolve(name + "-src").resolve(file.packageName().replace('.', '/')))
                     .resolve(file.typeSpec().name() + ".java");
-            String java = file.toString();
-            if (prototype && file.typeSpec().name().equals("Stop")) {
-                // Inject the experimental producer hook at the generated public entry point.
-                String signature = "public void change(Units units) {";
-                assertTrue(java.contains(signature), java);
-                int end = java.lastIndexOf('}');
-                java = java.substring(0, end) + """
-                        private Object prototypeOwner;
-                        public void __prototypeBind(Object owner) { prototypeOwner = owner; }
-                        }
-                        """;
-                java = java.replace(signature, """
-                        public void change(Units units) {
-                            if (prototypeOwner != null && !org.vernac.runtime.BehaviorModification.read(
-                                    prototypeOwner, "prototypeAuthority", false)) {
-                                throw new IllegalStateException("Missing owning tour command");
-                            }
-                        """);
-            }
-            if (name.equals("app") && file.typeSpec().name().equals("Tour")) {
-                String boundary = "BehaviorModification.run(this,";
-                assertTrue(java.contains(boundary), java);
-                int body = java.indexOf("() -> {", java.indexOf(boundary)) + "() -> {".length();
-                java = java.substring(0, body)
-                        + " BehaviorModification.stage(this, \"prototypeAuthority\", true, ignored -> {});"
-                        + java.substring(body);
-            }
-            Files.writeString(source, java);
+            Files.writeString(source, file.toString());
             args.add(source.toString());
         }
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new)));

@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.vernac.compiler.testutil.InMemoryJavaCompiler;
 
 class AggregateInvariantBaselineTest {
-    @Test void documentsGapsBeforeAggregateMembershipIsEnforced() throws Exception {
+    @Test void guardsOwnedChildrenAndRecordsValidationWorkForM2() throws Exception {
         var generated = new VernacCompiler().compileSource("""
                 namespace inquiry;
                 id TourId; id LegId; id StopId; value Units(int);
@@ -16,6 +16,17 @@ class AggregateInvariantBaselineTest {
                 behavior { modify void change(Units n) { self.units(n); } };
                 entity Leg[LegId](Stop stop, Units limit)
                 validates { require(self.stop().units().intValue() <= self.limit().intValue(), "leg limit"); };
+                aggregate Route[TourId](mut Leg? first, mut Leg? second)
+                behavior {
+                    modify void replaceFirst(Leg? next) { self.first(next); }
+                    modify void detach() { self.first(null); self.second(null); }
+                    modify void attachAndChange(Leg leg, Leg second, Units next) {
+                        self.first(leg); self.second(second); leg.stop().change(next);
+                    }
+                    modify void failAttach(Leg leg) {
+                        self.first(leg); throw new IllegalArgumentException("rejected");
+                    }
+                };
                 aggregate Tour[TourId](Leg leg, Stop primaryStop, mut Units capacity)
                 validates { require(self.leg().stop().units().intValue() <= self.capacity().intValue(), "tour limit"); }
                 behavior {
@@ -44,6 +55,32 @@ class AggregateInvariantBaselineTest {
                         var stop = Stop.create(Units.of(30));
                         return Tour.create(Leg.create(stop, Units.of(legLimit)), stop, Units.of(cap));
                     }
+                    static void membershipLifecycle() {
+                        var stop = Stop.create(Units.of(30));
+                        var first = Leg.create(stop, Units.of(80));
+                        var second = Leg.create(stop, Units.of(80));
+                        Route route = Route.create(first, second);
+                        try { route.replaceFirst(null); throw new AssertionError("partial detach"); }
+                        catch (IllegalStateException expected) { }
+                        expect(route.first().orElseThrow() == first && route.second().orElseThrow() == second);
+                        try { Route.create(first, null); throw new AssertionError("second owner"); }
+                        catch (IllegalStateException expected) { }
+                        route.detach();
+                        stop.change(Units.of(31));
+                        try { route.failAttach(first); throw new AssertionError("failed attachment"); }
+                        catch (IllegalArgumentException expected) { }
+                        expect(route.first().isEmpty());
+                        stop.change(Units.of(32));
+                        try { route.attachAndChange(first, second, Units.of(-1)); throw new AssertionError("invalid child"); }
+                        catch (DomainValidationException expected) { }
+                        expect(route.first().isEmpty() && stop.units().intValue() == 32);
+                        Route other = Route.create();
+                        route.attachAndChange(first, second, Units.of(35));
+                        expect(route.first().orElseThrow() == first && stop.units().intValue() == 35);
+                        try { other.replaceFirst(first); throw new AssertionError("other root"); }
+                        catch (IllegalStateException expected) { }
+                        expect(other.first().isEmpty());
+                    }
                     public static void run() {
                         Tour a = tour(40, 55);
                         Stop retained = a.leg().stop();
@@ -55,16 +92,20 @@ class AggregateInvariantBaselineTest {
                         try { a.deliver(Units.of(50)); throw new AssertionError(); }
                         catch (DomainValidationException expected) { }
                         expect(retained.units().intValue() == 30 && a.updatedAt().equals(initialTime));
-                        retained.change(Units.of(50));
-                        expect(retained.units().intValue() == 50 && a.capacity().intValue() == 40 && a.updatedAt().equals(initialTime));
+                        try { retained.change(Units.of(50)); throw new AssertionError(); }
+                        catch (IllegalStateException expected) { }
+                        expect(retained.units().intValue() == 30 && a.capacity().intValue() == 40 && a.updatedAt().equals(initialTime));
                         Tour b = tour(100, 40);
                         b.deliver(Units.of(50));
                         expect(b.leg().stop().units().intValue() == 50 && b.leg().limit().intValue() == 40);
                         Tour c = tour(40, 55);
-                        expect(c.accidentalWrite(Units.of(50)) == 50 && c.capacity().intValue() == 40);
+                        try { c.accidentalWrite(Units.of(50)); throw new AssertionError(); }
+                        catch (IllegalStateException expected) { }
+                        expect(c.primaryStop().units().intValue() == 30);
                         Tour d = tour(40, 55);
                         d.catchBadInput(Units.of(60));
                         expect(d.capacity().intValue() == 60);
+                        membershipLifecycle();
                     }
                 }
                 """);

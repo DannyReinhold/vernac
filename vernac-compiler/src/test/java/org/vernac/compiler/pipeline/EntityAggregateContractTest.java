@@ -58,7 +58,8 @@ class EntityAggregateContractTest {
                     check(fresh.persistenceState().version() == 0);
                     Instant created = Instant.parse("2000-01-01T00:00:00Z");
                     Instant updated = Instant.parse("2001-01-01T00:00:00Z");
-                    Tour tour = Tour.reconstitute(fresh.id(), label, fresh.stops(), null, created, updated, 7L);
+                    Tour tour = Tour.reconstitute(fresh.id(), label, Stops.of(List.of(Stop.reconstitute(stop.id(), label, Units.of(1), null))), null, created, updated, 7L);
+                    stop = tour.stops().by(stop.id()).orElseThrow();
                     check(tour.id().equals(fresh.id())); check(tour.createdAt().equals(created));
                     check(tour.updatedAt().equals(updated)); check(tour.persistenceState().version() == 7);
                     tour.change(stop.id(), Units.of(1)); check(tour.updatedAt().equals(updated));
@@ -74,10 +75,18 @@ class EntityAggregateContractTest {
                     try { tour.fail(stop.id()); throw new AssertionError(); }
                     catch (IllegalStateException expected) { }
                     check(stop.units().intValue() == 3); check(tour.updatedAt().equals(successful));
-                    // No owner tracking: a direct child call cannot touch the parent timestamp.
-                    stop.change(Units.of(4)); check(tour.updatedAt().equals(successful));
+                    try { stop.change(Units.of(4)); throw new AssertionError(); }
+                    catch (IllegalStateException expected) { }
+                    check(tour.updatedAt().equals(successful));
                     Stop replacement = Stop.reconstitute(stop.id(), label, Units.of(5), null);
+                    try {
+                        tour.replace(Stops.of(List.of(stop, replacement)));
+                        throw new AssertionError("conflicting instances");
+                    } catch (IllegalStateException expected) { }
+                    check(tour.stops().by(stop.id()).orElseThrow() == stop);
                     tour.replace(Stops.of(List.of(replacement)));
+                    stop.change(Units.of(4));
+                    check(stop.units().intValue() == 4);
                     check(tour.stops().by(stop.id()).orElseThrow() == replacement);
                     Instant beforePersistence = tour.updatedAt();
                     tour.persistenceState().version(8L);

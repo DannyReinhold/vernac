@@ -148,10 +148,29 @@ Therefore a child change inside a tour modify method updates the tour timestamp,
 when no tour field itself is reassigned. A completed, unrelated sibling invocation is
 not marked by subsequent changes elsewhere in the scope.
 
-**No persistent ownership tracking exists.** A direct call to a child outside its
-aggregate's modify behavior cannot discover or timestamp the aggregate. Invoke changes
-through the aggregate when aggregate-wide validation and timing are needed. Read views
-are shallow and do not provide a purity/security boundary.
+### Aggregate membership
+
+An entity reached through a required or optional entity field, list or set belongs to
+the concrete aggregate instance. A retained reference stays readable. To modify a
+bound entity, call a command on the owning root. The generated child method checks
+authority against the active command and its staged containment. A standalone entity
+can still receive a direct command.
+
+Multiple paths may reach the same instance. Removing all paths releases membership.
+An operation that would leave a detached entity with a containment edge into the
+aggregate is rejected. Attaching one live entity to two roots or storing distinct
+instances with the same entity type and ID inside one root is also rejected.
+Membership changes publish with the staged fields after validation. Reconstitution
+creates membership for the graph returned by that load.
+
+This membership protocol applies to generated domain objects. A binary dependency
+used as a source of contained entities must export the membership protocol V1.
+Rebuild older producers when adopting their entities into an aggregate.
+
+M1 establishes membership and command authority. Final validation currently covers
+participating modify receivers. The 0.8.0 plan extends validation to intermediate
+and shared ancestors and makes generated read behavior read-only throughout a command.
+[0.8.0 contract and implementation status](../development/release-0.8.0.md)
 
 ### Failure semantics
 
@@ -202,9 +221,7 @@ discarded candidate changes, entity replacement, and technical version access. R
 callback ordering and scope cleanup. LSP tests verify live diagnostics and their removal.
 
 Persistence and events have separate contracts for schema generation, mappings,
-migrations, transactions and delivery. Deep aggregate ownership enforcement remains
-a separate design topic. See
-[the planning record](../development/entity-behavior-and-change-contexts.md).
+migrations, transactions and delivery. The [original design record](../development/entity-behavior-and-change-contexts.md) documents the earlier ownership proposal.
 
 ## Generated API layout and readability
 

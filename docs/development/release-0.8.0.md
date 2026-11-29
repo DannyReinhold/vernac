@@ -245,6 +245,25 @@ measured **0.97 µs p50** and **11.83 µs p95**, including the staging and valid
 in 0.7.0. This single-process baseline is a reference for the same fixture. M5 measures graph sizes,
 allocation and the packaged warm workflow separately.
 
+## M1 membership implementation
+
+Generated entities and aggregate roots expose the technical membership protocol V1. Creation and
+reconstitution validate and register containment. Required and optional fields and entity
+collections supply their current edges through candidate-aware getters. Changes to membership
+are prepared before publication and committed with the staged fields. A bound entity can be
+modified from its owning root command, including after attachment in the same command. Detachment
+requires removal of all paths to the entity. Distinct instances with the same entity type and ID
+in one aggregate and ownership across two roots are rejected.
+
+Vernac emits a rebuild diagnostic at a local containment field that refers to an old producer
+without the protocol, including when the reference is through a collection. Tenant provenance
+and the SQL representation remain independent of in-memory membership. Application code with
+an independent child mutation must move the operation into a command on the root.
+
+M2 extends final validation from invoked receivers to the complete affected graph and handles
+read behavior inside a command, nested argument checks and the remaining publication rules.
+The release notes describe the complete guarantee as the 0.8.0 target.
+
 ## Delivery plan
 
 Estimates are engineering days for one contributor familiar with the compiler and runtime. They include

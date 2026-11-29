@@ -45,7 +45,7 @@ class EntityGeneratorTest {
                 .contains("private final TaskTitle title;")
                 .contains("private TaskStatus status;")
                 .contains("public void status(TaskStatus status)")
-                .contains("validate();")
+                .contains("this.__vernacMembership.finishConstruction(this::validate);")
                 .contains("public void complete()")
                 .contains("public TaskId id()")
                 .contains("public TaskTitle title()")

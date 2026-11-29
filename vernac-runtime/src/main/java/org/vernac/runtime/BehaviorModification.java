@@ -16,6 +16,7 @@ import java.util.function.Supplier;
 @NullMarked
 public final class BehaviorModification {
     private static final ThreadLocal<Scope> CURRENT = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> CONSTRUCTION_VALIDATION = new ThreadLocal<>();
     private BehaviorModification() { }
 
     public static void run(Object owner, Runnable validation, Runnable body) {
@@ -29,9 +30,17 @@ public final class BehaviorModification {
     }
     public static <T> T execute(Object owner, Runnable validation, Consumer<Instant> afterChange, Supplier<T> body) {
         Scope scope = CURRENT.get();
-        if (scope != null && scope.validating) throw new IllegalStateException("Cannot invoke modify behavior during validation");
+        if (Boolean.TRUE.equals(CONSTRUCTION_VALIDATION.get()) || (scope != null && scope.validating)) {
+            var failure = new IllegalStateException("Cannot invoke modify behavior during validation");
+            if (scope != null && scope.nestedFailure == null) scope.nestedFailure = failure;
+            throw failure;
+        }
         boolean outermost = scope == null;
-        if (scope == null) { scope = new Scope(); CURRENT.set(scope); }
+        if (scope == null) {
+            scope = new Scope();
+            if (owner instanceof AggregateMembership.Member member) scope.command = member.__vernacMembershipV1();
+            CURRENT.set(scope);
+        }
         Entry entry = scope.owners.get(owner);
         if (entry == null) {
             entry = new Entry(validation, afterChange);
@@ -40,14 +49,23 @@ public final class BehaviorModification {
         }
         scope.stack.add(entry);
         try {
+            if (owner instanceof AggregateMembership.Member member) {
+                var membership = member.__vernacMembershipV1();
+                if (!outermost || !membership.isRoot()) {
+                    AggregateMembership.requireAuthority(membership, outermost ? null : scope.command);
+                }
+                scope.memberships.add(membership);
+            }
             T result = body.get();
             if (outermost) {
                 if (scope.nestedFailure != null)
                     throw new IllegalStateException("A nested Vernac modification failed", scope.nestedFailure);
                 scope.validating = true;
+                var publishMembership = AggregateMembership.prepare(scope.memberships);
                 for (int i = scope.entries.size() - 1; i >= 0; i--) scope.entries.get(i).validation.run();
                 for (Entry participant : scope.entries)
                     for (var write : participant.writes.values()) write.publish().run();
+                publishMembership.run();
                 // One timestamp shared by all changed participants, after the final validation.
                 if (scope.entries.stream().anyMatch(e -> e.changed)) {
                     Instant now = Instant.now();
@@ -81,14 +99,39 @@ public final class BehaviorModification {
 
     /** Stages a generated field assignment and retains the owner instance for publication. */
     public static <T extends @Nullable Object> void stage(Object owner, String field, T value, Consumer<T> publish) {
-        changed(owner);
         var scope = CURRENT.get();
+        if (scope != null && owner instanceof AggregateMembership.Member member) {
+            AggregateMembership.requireAuthority(member.__vernacMembershipV1(), scope.command);
+        }
+        changed(owner);
         scope.owners.get(owner).writes.put(field, new Write(value, () -> publish.accept(value)));
+    }
+
+    static void validateConstruction(Runnable validation) {
+        if (Boolean.TRUE.equals(CONSTRUCTION_VALIDATION.get())) {
+            validation.run();
+            return;
+        }
+        CONSTRUCTION_VALIDATION.set(true);
+        try {
+            validation.run();
+        } finally {
+            CONSTRUCTION_VALIDATION.remove();
+        }
+    }
+
+    static void registerConstruction(AggregateMembership membership) {
+        var scope = CURRENT.get();
+        if (scope == null) AggregateMembership.prepare(java.util.List.of(membership)).run();
+        else {
+            if (scope.validating) throw new IllegalStateException("Cannot construct a mutable graph during validation");
+            scope.memberships.add(membership);
+        }
     }
 
     public static void emit(DomainEvent event) {
         var scope = CURRENT.get();
-        if (scope == null || scope.validating || !scope.active)
+        if (scope == null || scope.validating || !scope.active || Boolean.TRUE.equals(CONSTRUCTION_VALIDATION.get()))
             throw new IllegalStateException("No writable Vernac modification context for event");
         scope.events.add(event);
     }
@@ -109,7 +152,7 @@ public final class BehaviorModification {
         Scope scope = CURRENT.get();
         if (scope == null) throw new IllegalStateException("No active Vernac modify behavior");
         return () -> {
-            if (!scope.active || scope.validating || CURRENT.get() != scope)
+            if (!scope.active || scope.validating || CURRENT.get() != scope || Boolean.TRUE.equals(CONSTRUCTION_VALIDATION.get()))
                 throw new IllegalStateException("Vernac behavior access is closed or not writable");
         };
     }
@@ -125,6 +168,8 @@ public final class BehaviorModification {
         final ArrayList<Entry> entries = new ArrayList<>();
         final ArrayList<Entry> stack = new ArrayList<>();
         final ArrayList<DomainEvent> events = new ArrayList<>();
+        final ArrayList<AggregateMembership> memberships = new ArrayList<>();
+        @Nullable AggregateMembership command;
         @Nullable Throwable nestedFailure;
         boolean active = true;
         boolean validating;

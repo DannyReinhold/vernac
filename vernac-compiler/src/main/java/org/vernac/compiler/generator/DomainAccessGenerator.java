@@ -10,6 +10,7 @@ import org.vernac.compiler.ast.*;
 import org.vernac.compiler.pipeline.ResolvedProject;
 import org.vernac.runtime.BehaviorContractException;
 import org.vernac.runtime.BehaviorModification;
+import org.vernac.runtime.AggregateMembership;
 import javax.lang.model.element.Modifier;
 import java.util.*;
 
@@ -36,6 +37,7 @@ public final class DomainAccessGenerator {
     }
 
     public void addTo(TypeSpec.Builder entity, MutableDomain model, ClassName owner, ResolvedProject project) {
+        addMembership(entity, model, project);
         var read = TypeSpec.classBuilder("__ReadView").addModifiers(Modifier.PRIVATE)
                 .addSuperinterface(view(owner, "Read"));
         var access = TypeSpec.classBuilder("__AccessView").addModifiers(Modifier.PRIVATE, Modifier.FINAL)
@@ -86,6 +88,32 @@ public final class DomainAccessGenerator {
             factory.addStatement("return create($L)", String.join(", ", args));
             entity.addMethod(factory.build());
         }
+    }
+
+    private void addMembership(TypeSpec.Builder entity, MutableDomain model, ResolvedProject project) {
+        entity.addSuperinterface(AggregateMembership.Member.class)
+                .addField(AggregateMembership.class, "__vernacMembership", Modifier.PRIVATE, Modifier.FINAL)
+                .addMethod(MethodSpec.methodBuilder("__vernacMembershipV1").addModifiers(Modifier.PUBLIC)
+                        .addAnnotation(Override.class).returns(AggregateMembership.class)
+                        .addStatement("return this.__vernacMembership").build());
+        var children = MethodSpec.methodBuilder("__vernacContainedEntities").addModifiers(Modifier.PRIVATE)
+                .returns(ParameterizedTypeName.get(List.class, Object.class))
+                .addStatement("var children = new $T<$T>()", ArrayList.class, Object.class);
+        for (var field : model.fields()) {
+            if (!(project.typeOf(field.type()) instanceof org.vernac.compiler.symbols.ResolvedType.Declared declared)) continue;
+            var kind = declared.symbol().kind();
+            if (kind == org.vernac.compiler.symbols.TypeSymbol.Kind.ENTITY) {
+                if (field.type().isOptional()) children.addStatement("this.$N().ifPresent(children::add)", field.name());
+                else children.addStatement("children.add(this.$N())", field.name());
+            }
+            if (kind == org.vernac.compiler.symbols.TypeSymbol.Kind.COLLECTION
+                    && !org.vernac.compiler.pipeline.CollectionTypes.find(project.project(), declared.symbol().identity())
+                            .orElseThrow().valueElements()) {
+                if (field.type().isOptional()) children.addStatement("this.$N().ifPresent(values -> values.forEach(children::add))", field.name());
+                else children.addStatement("this.$N().forEach(children::add)", field.name());
+            }
+        }
+        entity.addMethod(children.addStatement("return children").build());
     }
 
     private CodeBlock sameValue(FieldNode field, ClassName owner, ResolvedProject project) {

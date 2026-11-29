@@ -85,7 +85,9 @@ public final class ModuleArtifacts {
                 }
                 sources.add(new VernacSourceFile(path,new CompilationUnitNode(at,entry.getKey(),List.of(),definitions,
                     module.vocabulary().stream().filter(t->t.namespace().equals(entry.getKey()))
-                        .map(t->new TermNode(at,t.name(),t.description(),t.examples(),t.notes())).toList()),true));
+                        .map(t->new TermNode(at,t.name(),t.description(),t.examples(),t.notes())).toList()), true,
+                    entry.getValue().stream().filter(d -> "1".equals(d.javaMembers().get("@aggregateMembership")))
+                        .map(ModuleDescriptor.Definition::identity).collect(java.util.stream.Collectors.toSet())));
             }
         }
         var merged=new VernacProjectLoader().index(local.sourceRoot(),sources,issues);

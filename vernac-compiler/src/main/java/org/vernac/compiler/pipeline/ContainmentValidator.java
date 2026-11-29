@@ -11,6 +11,9 @@ import java.util.*;
 final class ContainmentValidator {
     private record Edge(String owner, String target, FieldNode field) { }
     List<CompilerDiagnostic> validate(VernacProject project, Map<TypeNode, ResolvedType> types) {
+        List<CompilerDiagnostic> errors = new ArrayList<>();
+        Map<java.nio.file.Path, VernacSourceFile> sources = new HashMap<>();
+        project.sources().forEach(source -> sources.put(source.path(), source));
         Map<String,List<Edge>> graph = new LinkedHashMap<>();
         for (var source : project.sources()) for (var definition : source.unit().definitions()) {
             var model = MutableDomain.of(definition);
@@ -26,11 +29,18 @@ final class ContainmentValidator {
                     if (c.isEmpty()) continue;
                     target = project.symbols().find(target.identity().namespace() + "." + c.get().elementName()).orElse(null);
                 }
-                if (target != null && target.kind() == TypeSymbol.Kind.ENTITY)
-                    edges.add(new Edge(owner, target.identity().qualifiedName(), field));
+                if (target != null && target.kind() == TypeSymbol.Kind.ENTITY) {
+                    String identity = target.identity().qualifiedName();
+                    var producer = sources.get(target.sourceFile());
+                    if (!source.external() && producer != null && producer.external()
+                            && !producer.membershipTypes().contains(identity)) {
+                        errors.add(CompilerDiagnostic.error(field.location(), "Rebuild the module exporting "
+                                + identity + " with aggregate membership support before containing it."));
+                    }
+                    edges.add(new Edge(owner, identity, field));
+                }
             }
         }
-        List<CompilerDiagnostic> errors = new ArrayList<>();
         Set<String> complete = new HashSet<>();
         LinkedHashSet<String> active = new LinkedHashSet<>();
         List<Edge> path = new ArrayList<>();

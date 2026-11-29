@@ -157,7 +157,10 @@ public class AggregateGenerator {
         if(node.tenant()) constructor.addStatement("this.persistenceState = __vernacState");
         else constructor.addStatement("this.persistenceState = new $T(version)", org.vernac.runtime.PersistenceState.class);
 
-        constructor.addStatement("validate()");
+        constructor.addStatement("this.__vernacMembership = new $T(new $T(getClass(), this.$N), $L, this::__vernacContainedEntities)",
+                org.vernac.runtime.AggregateMembership.class, org.vernac.runtime.AggregateMembership.Identity.class,
+                idFieldName, true);
+        constructor.addStatement("this.__vernacMembership.finishConstruction(this::validate)");
 
         return constructor.build();
     }

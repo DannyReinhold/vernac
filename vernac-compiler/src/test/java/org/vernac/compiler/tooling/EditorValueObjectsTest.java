@@ -604,6 +604,7 @@ class EditorValueObjectsTest {
             } list Lines;
             aggregate Order[OrderId](mut Lines) behavior {
                 modify void add(Line line){self.lines(self.lines().plus(line));}
+                modify void rename(Line line, Label label){line.rename(label);}
             };
             """);
         var api = new EditorValueObjects().build(project);
@@ -626,7 +627,10 @@ class EditorValueObjectsTest {
         var line = lineType.getMethod("create", labelType).invoke(null, before);
         var order = orderType.getMethod("create", linesType).invoke(null, linesType.getMethod("empty").invoke(null));
         orderType.getMethod("add", lineType).invoke(order, line);
-        lineType.getMethod("rename", labelType).invoke(line, after);
+        var direct = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                () -> lineType.getMethod("rename", labelType).invoke(line, after));
+        assertInstanceOf(IllegalStateException.class, direct.getCause());
+        orderType.getMethod("rename", lineType, labelType).invoke(order, line, after);
         var lines = orderType.getMethod("lines").invoke(order);
         assertSame(line, linesType.getMethod("get", int.class).invoke(lines, 0));
         assertSame(after, lineType.getMethod("describe").invoke(line));
@@ -638,7 +642,7 @@ class EditorValueObjectsTest {
         var local = model("import shared.Child; id OwnerId; aggregate Owner[OwnerId](Child);");
         var external = new VernacSourceFile(root.resolve("external-contract.vernac"),
             new VernacSourceParser().parse("external-contract.vernac",
-                "namespace shared; id ChildId; value Name(String); entity Child[ChildId](Name) list Children;"), true);
+                "namespace shared; id ChildId; value Name(String); entity Child[ChildId](Name) list Children;"), true, java.util.Set.of("shared.Child"));
         var sources = new ArrayList<>(local.sources());
         sources.add(external);
         var api = new EditorValueObjects().build(new VernacProjectLoader().index(root, sources));

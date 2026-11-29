@@ -95,6 +95,7 @@ public final class ModuleContracts {
                 members.put("@storage",Boolean.toString(generated.stream().anyMatch(f->(f.packageName()+"."+f.typeSpec().name()).equals(storage))));
             }
             if(declared instanceof OutboundAdapterNode adapter)members.put("@configuration",adapter.configuration().stream().map(c->c.type()+":"+c.name()+":"+c.property()).toList().toString());
+            if (declared instanceof EntityNode || declared instanceof AggregateNode) members.put("@aggregateMembership", "1");
             var spec=file.typeSpec();members.put("@type",spec.kind()+":"+spec.superclass()+":"+spec.superinterfaces());
             for(var method:spec.methodSpecs()) if(method.modifiers().contains(Modifier.PUBLIC)&&!(Set.of("DOMAIN_SERVICE","USE_CASE").contains(symbol.kind().name())&&method.isConstructor())) {
                 String key=method.name()+"("+method.parameters().stream().map(p->p.type().toString()).collect(java.util.stream.Collectors.joining(","))+")";
