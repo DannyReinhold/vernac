@@ -1550,6 +1550,9 @@ reservation first and pass its UUID to `FileUploadStorage.staging(tenant, versio
 Under the application reservation lock, after excluding active writers, use
 `recoverCompletedUpload(tenant, version)` to resume registration of complete
 quarantined bytes or durably abandon the reservation and clean it up.
+Choose the local `FileUploadStorage` or the built-in `S3AttachmentStorage`.
+Supply the S3 client, bucket, key prefix and private staging directory through
+application configuration.
 For tenant-scoped downloads through an application-configured `AttachmentStorage` provider,
 `MvcResponses.approvedAttachment(storage, authorize)` binds the storage open
 to the verified tenant and exact approved version. The application operation

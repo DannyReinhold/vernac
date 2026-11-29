@@ -309,8 +309,30 @@ scanning and promotion from quarantine.
 promotion, downloads and cleanup. The application supplies the implementation.
 Keys, bucket names, endpoint URLs, directory paths and credentials belong to
 its configuration. Each provider maps tenant and version UUIDs to its own
-physical layout. Vernac ships the local adapter. An S3-compatible backend
-requires an application-provided adapter.
+physical layout. Vernac ships the local adapter and `S3AttachmentStorage`
+for S3 and compatible endpoints.
+
+For S3, add the optional AWS SDK for Java v2 dependency
+`software.amazon.awssdk:s3` to the application. Configure an `S3Client` with
+the region and credential provider, and optionally an endpoint override and
+path-style addressing. Let the application manage the client lifecycle. Wire
+it into `new S3AttachmentStorage(client, bucket, prefix, stagingDirectory)`
+using application configuration.
+
+The adapter uses a private bucket or prefix and needs PUT, GET, HEAD and DELETE
+access. Configure bucket listing permissions for missing-object checks to
+return 404. The endpoint must support create-only conditional PUTs and
+read-after-write consistency. The version's bytes are uploaded once and
+approval publishes a separate marker. Deletion removes the current objects.
+Configure retention for noncurrent versions separately if bucket versioning
+is enabled. The provider uses a single PUT per file, so set the route limit
+within your backend's single-request limit.
+
+The staging directory must be writable by the application only. It holds
+bounded temporary content until the provider can send a fixed-length upload.
+Recovery removes leftover staging files at the configured location. Workers
+that recover each other's uploads need access to the same staging directory,
+or node-local staging must have its own cleanup policy after writer recovery.
 
 For a local filesystem, `FileUploadStorage` supplies a private staging
 implementation. Pass the authenticated tenant's UUID to `staging`. A
