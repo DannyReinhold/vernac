@@ -141,6 +141,51 @@ class VernacMcpServerTest {
         }
     }
 
+    @Test
+    void harnessPolicyProtectsDeclarationsInAMixedFileAndNarrowsToolDiscovery() throws Exception {
+        var main = Files.createDirectories(root.resolve("src/main/vernac/proof"));
+        var model = main.resolve("model.vernac");
+        String original = "namespace proof; value Label(String); view Board() { page \"Old\" {} }";
+        Files.writeString(model, original);
+        var policy = root.resolve("harness.json");
+        Files.writeString(policy, """
+                {"roles":{"ux-designer":{"write":["views"],"tools":["open_overlay","apply_checked","list_symbols","preview_create_aggregate"]}}}
+                """);
+        var role = McpAgentRole.load(policy, "ux-designer");
+        assertThrows(IllegalArgumentException.class, () -> McpAgentRole.load(policy, "unknown"));
+        try (var daemon = ScenarioDaemonLauncher.daemon(root, "domain")) {
+            var server = new VernacMcpServer(daemon, root, "domain", role);
+            var tools = exchange(server, """
+                    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+                    {"jsonrpc":"2.0","method":"notifications/initialized"}
+                    {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+                    {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"open_overlay","arguments":{"revision":0}}}
+                    """).get(1).at("/result/tools");
+            assertEquals(List.of("apply_checked", "list_symbols", "open_overlay"),
+                    tools.valueStream().map(tool -> tool.path("name").asText()).toList());
+
+            String updated = original.replace("Old", "New");
+            for (String forbidden : List.of(updated.replace("Label(String)", "Label(int)"),
+                    updated.replace("value Label(String);", ""), updated.replace("namespace proof", "namespace other"),
+                    updated.replace("value Label", "import another.Name; value Label"))) {
+                var denied = applyModel(server, forbidden);
+                assertEquals("agent_role_denied", denied.at("/result/structuredContent/code").asText());
+                assertTrue(denied.at("/result/structuredContent/message").asText().contains("ux-designer"));
+            }
+            assertTrue(applyModel(server, updated).at("/result/structuredContent/applied").asBoolean());
+            assertEquals(original, Files.readString(model));
+        }
+    }
+
+    private static JsonNode applyModel(VernacMcpServer server, String source) throws Exception {
+        var request = JSON.createObjectNode().put("jsonrpc", "2.0").put("id", 4).put("method", "tools/call");
+        var arguments = request.putObject("params").put("name", "apply_checked").putObject("arguments");
+        arguments.put("client", "1").put("revision", 0);
+        arguments.putArray("edits").addObject().put("kind", "put")
+                .put("path", "src/main/vernac/proof/model.vernac").put("text", source);
+        return exchange(server, JSON.writeValueAsString(request)).getFirst();
+    }
+
     private static List<JsonNode> exchange(VernacMcpServer server, String requests) throws Exception {
         var output = new StringWriter();
         server.serve(new StringReader(requests), output);

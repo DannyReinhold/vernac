@@ -83,14 +83,69 @@ Starting with Vernac 0.8, the harness can choose one role per MCP process. For e
 | `tester` | `src/test/vernac` | Hidden |
 | `reviewer` | None | Hidden |
 
-All roles retain model inspection, documentation and scenario tools. The server
-filters `tools/list` and returns `agent_role_denied` if the agent calls a hidden
-tool or sends a disallowed edit. It validates both sides of a move and rejects
-the entire batch before touching the overlay. Select the role in the harness
-launch configuration and keep checking actual working-tree changes in your
-static gates. A role applies only to calls on that MCP connection. Source
-classification uses the workspace roots, so main-source views, styling and
-business logic share the coder's edit scope.
+The presets retain model inspection, documentation and scenario tools.
+
+### Define harness roles
+
+Pass a harness-owned JSON file and the role name as process arguments. The name
+is an exact key in `roles`; it can use your harness's own vocabulary.
+
+```json
+{
+  "roles": {
+    "ux-designer": {
+      "write": ["views"],
+      "tools": ["workspace_revision", "open_overlay", "close_overlay", "list_symbols",
+                "describe_symbol", "apply_checked", "check_overlay", "search_docs"]
+    },
+    "architect": {
+      "write": ["domain", "application"]
+    },
+    "design-reviewer": {
+      "write": [],
+      "tools": ["list_symbols", "describe_symbol", "find_relationships", "search_docs"]
+    }
+  }
+}
+```
+
+```sh
+vernac mcp /work/project domain --agent-role ux-designer --agent-policy /harness/vernac-roles.json
+```
+
+| Write area | Editable Vernac sources |
+| --- | --- |
+| `views` | View and component declarations, including their layout and theme references |
+| `mvc` | Inbound MVC adapters, including routes and their usecase bindings |
+| `domain` | IDs, values, events, entities, aggregates, repositories and domain services |
+| `application` | Usecases and listeners |
+| `integrations` | Ports, outbound adapters and inbound HTTP adapters |
+| `authorization` | Permission and role declarations |
+| `vocabulary` | Terms |
+| `tests` | Files under `src/test/vernac` |
+| `main` | All editable sources under `src/main/vernac`, including the areas above except tests |
+
+Every role in the example declares a `write` array. An empty array allows
+inspection only. The optional `tools` array is an allowlist of exact MCP tool
+names. Omitting it keeps the role-compatible catalog. Domain-edit previews
+require `domain` or `main`, even when the allowlist includes them. MCP
+documentation resources remain available. Invalid selected roles fail startup.
+
+For granular main-source roles, Vernac parses the original and proposed source.
+A designer can edit a view in a file that also declares a value object. The
+protected declaration text and the shared namespace and imports must stay the
+same. A file containing only writable declarations can change its namespace
+and imports. Granular main-source edits require syntactically valid production
+source. Separate CSS and assets live outside the Vernac overlay.
+
+The selected role is fixed for the process. The server filters `tools/list`
+and returns `agent_role_denied` on a denied direct call or edit. Both ends of a
+move are checked and a denied edit leaves the overlay revision unchanged.
+Store the policy in the harness configuration and retain static gates on the
+actual working-tree changes. Permissions cover MCP tools and overlay writes.
+An allowed inspection tool can still return information across write areas.
+
+### Work with revisions and tools
 
 - Use `workspace_revision`, then `check_saved` or `test_affected_saved` with that revision.
   The first test request establishes the comparison baseline. Send the returned revision next.

@@ -123,6 +123,15 @@ public final class ScenarioWorkspace {
         return sources.apply(baseRevision, batch).revision();
     }
 
+    void checkAgentEdits(McpAgentRole role, long revision, List<VersionedSources.Edit> edits) {
+        role.checkPaths(root, edits);
+        if (role.checksDeclarations()) {
+            var before = sources.snapshot(revision);
+            var after = sources.preview(revision, validatedBatch(revision, edits));
+            role.checkDeclarations(root, before.sources(), after.sources());
+        }
+    }
+
     CheckedEdit applyChecked(long baseRevision, List<VersionedSources.Edit> edits) throws IOException {
         var batch = validatedBatch(baseRevision, edits);
         var candidate = sources.preview(baseRevision, batch);

@@ -101,6 +101,8 @@ final class VernacMcpServer {
                     Map.of("query", TEXT), "query"))
             .stream().collect(Collectors.toUnmodifiableMap(Tool::name, Function.identity()));
 
+    static Set<String> toolNames() { return TOOLS.keySet(); }
+
     private final ScenarioDaemon daemon;
     private final Path workspace;
     private final String profile;
@@ -163,7 +165,7 @@ final class VernacMcpServer {
             if (!initialized) return error(id, -32000, "MCP session is not initialized");
             return switch (method) {
                 case "tools/list" -> success(id, Map.of("tools", TOOLS.values().stream()
-                        .filter(tool -> role.allows(tool.operation()))
+                        .filter(tool -> role.allows(tool.name(), tool.operation()))
                         .sorted(Comparator.comparing(Tool::name)).map(Tool::advertised).toList()));
                 case "tools/call" -> success(id, call(params, id));
                 case "resources/list" -> success(id, docs.list());
@@ -193,7 +195,7 @@ final class VernacMcpServer {
         String name = requiredText(params, "name");
         var tool = TOOLS.get(name);
         if (tool == null) throw new IllegalArgumentException("Unknown Vernac tool: " + name);
-        if (!role.allows(tool.operation()))
+        if (!role.allows(tool.name(), tool.operation()))
             return denied(role.denial(name));
         var input = params.path("arguments");
         if (!input.isMissingNode() && !input.isObject()) {
@@ -204,14 +206,6 @@ final class VernacMcpServer {
         for (String field : request.propertyNames()) {
             if (!fields.containsKey(field)) {
                 return toolResult(Map.of("code", "invalid_request", "message", "Unknown argument: " + field), true);
-            }
-        }
-        if (role != McpAgentRole.FULL && (tool.operation().equals("apply") || tool.operation().equals("applyChecked"))) {
-            try {
-                String denial = role.deniedEdit(workspace, ScenarioDaemon.edits(request));
-                if (denial != null) return denied(denial);
-            } catch (IllegalArgumentException failure) {
-                return toolResult(new ScenarioDaemon.Problem("invalid_request", failure.getMessage(), null), true);
             }
         }
         if (tool.operation().equals("searchDocs")) {
@@ -260,7 +254,7 @@ final class VernacMcpServer {
         }
         request.set("id", id);
         request.put("op", tool.operation());
-        var reply = daemon.execute(request);
+        var reply = daemon.execute(request, role);
         return reply.error() == null ? toolResult(reply.result(), false) : toolResult(reply.error(), true);
     }
 
