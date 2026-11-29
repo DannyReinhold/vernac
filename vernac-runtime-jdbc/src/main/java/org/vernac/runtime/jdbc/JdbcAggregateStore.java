@@ -275,7 +275,10 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
         }
         return new CursorWindow<>(items,next);
     }
-    public A save(A aggregate) {return execute(()->saveImpl(aggregate));}
+    public A save(A aggregate) {
+        org.vernac.runtime.BehaviorModification.requireOutsideCandidate();
+        return execute(() -> saveImpl(aggregate));
+    }
     private A saveImpl(A aggregate) {
         requireTransaction(); unique.requireWriter(); Objects.requireNonNull(aggregate);
         UUID id=root.id().apply(aggregate);
@@ -322,7 +325,10 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
         }
     }
 
-    public void delete(A aggregate) {execute(()->{deleteImpl(aggregate);return true;});}
+    public void delete(A aggregate) {
+        org.vernac.runtime.BehaviorModification.requireOutsideCandidate();
+        execute(() -> { deleteImpl(aggregate); return true; });
+    }
     private void deleteImpl(A aggregate) {
         requireTransaction(); unique.requireWriter(); checkOwnership(aggregate); UUID id=root.id().apply(aggregate);
         long version=aggregate.persistenceState().version();

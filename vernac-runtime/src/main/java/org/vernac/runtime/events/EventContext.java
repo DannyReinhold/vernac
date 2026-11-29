@@ -47,8 +47,17 @@ public final class EventContext implements AutoCloseable {
         return new EventContext(state);
     }
 
+    /** Preflight for a staged batch before its domain state is published. */
+    public static void requirePublicationContext() {
+        State state = CURRENT.get();
+        if (state == null) throw new IllegalStateException("emit requires an active Vernac event context.");
+        requireTransaction(state);
+        if (state.failed) throw new IllegalStateException("Event context has already failed.");
+    }
+
     /** Publishes immediately; any delivery failure prevents the surrounding transaction committing. */
     public static void emit(DomainEvent event) {
+        org.vernac.runtime.BehaviorModification.requireOutsideCandidate();
         State state = CURRENT.get();
         if (state == null) throw new IllegalStateException("emit requires an active Vernac event context.");
         try {

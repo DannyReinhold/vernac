@@ -68,4 +68,32 @@ class BehaviorModificationTest {
         assertThatThrownBy(guard[0]::run).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> BehaviorModification.changed(owner)).isInstanceOf(IllegalStateException.class);
     }
+    @Test void missingEventContextRejectsBeforePublication() {
+        var receiver = new Object();
+        var writes = new ArrayList<String>();
+        var event = new DomainEvent() {
+            @Override public EventId eventId() { throw new AssertionError("Event reached delivery"); }
+            @Override public Instant occurredAt() { throw new AssertionError("Event reached delivery"); }
+        };
+        assertThatThrownBy(() -> BehaviorModification.run(receiver, () -> {}, () -> {
+            BehaviorModification.stage(receiver, "field", "candidate", writes::add);
+            BehaviorModification.emit(event);
+        })).isInstanceOf(IllegalStateException.class).hasMessageContaining("event context");
+        assertThat(writes).isEmpty();
+    }
+
+    @Test void validationReadsTheExactTimestampThatIsPublished() {
+        var receiver = new Object();
+        var old = Instant.EPOCH;
+        var observed = new ArrayList<Instant>();
+        BehaviorModification.run(receiver,
+                () -> observed.add(BehaviorModification.updatedAt(receiver, old)),
+                observed::add,
+                () -> {
+                    BehaviorModification.changed(receiver);
+                    assertThat(BehaviorModification.updatedAt(receiver, old)).isEqualTo(old);
+                });
+        assertThat(observed).hasSize(2);
+        assertThat(observed.getFirst()).isAfter(old).isEqualTo(observed.getLast());
+    }
 }

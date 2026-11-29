@@ -129,8 +129,8 @@ view. They have no domain setters. `createdAt` never changes after construction.
 Generated write operations mark effective changes in the synchronous modification scope.
 After the outermost modify body returns successfully, all registered validations run.
 Only if they all succeed are changed participants' timestamp callbacks invoked, once per
-owner, with one shared current timestamp. Behavior and validation see the previous update
-time until this final step.
+owner, with one shared current timestamp. Behavior sees the previous update time. Final validation sees the proposed timestamp,
+and publication installs that same value.
 
 - Equal ids and value objects, including value collections, count as unchanged.
 - Reassigning the same entity instance counts as unchanged.
@@ -140,8 +140,7 @@ time until this final step.
 - Entity sets compare instance membership without order. Their ordinary equality and
   duplicate-handling rules remain unchanged; existing set elements still win on `plus`.
 - A no-op setter or modify call does not update the timestamp.
-- A write followed by a write back still counts as a modification. There is no final-state
-  snapshot comparison or candidate-state machinery.
+- A write followed by a write back still counts as a modification. Vernac tracks effective writes as they occur, including writes later reversed within the command.
 
 Changes in nested child modify calls also mark currently enclosing modify participants.
 Therefore a child change inside a tour modify method updates the tour timestamp, even
@@ -167,9 +166,10 @@ This membership protocol applies to generated domain objects. A binary dependenc
 used as a source of contained entities must export the membership protocol V1.
 Rebuild older producers when adopting their entities into an aggregate.
 
-M1 establishes membership and command authority. Final validation currently covers
-participating modify receivers. The 0.8.0 plan extends validation to intermediate
-and shared ancestors and makes generated read behavior read-only throughout a command.
+Final validation traverses the candidate graph from children to parents. A shared
+entity is validated once and every containing parent is checked. Generated read
+methods and validation reject generated mutation, including through a retained child
+reference in a command.
 [0.8.0 contract and implementation status](../development/release-0.8.0.md)
 
 ### Failure semantics
@@ -179,7 +179,9 @@ A body or final-validation exception discards the candidate, retaining existing 
 child identities and timestamps. A nested body exception invalidates the outer modification
 even if its caller catches it. Generated write views expire at scope exit and cannot be used
 from another thread or during validation. The objects themselves are not thread-safe.
-Event delivery follows successful state publication. Database rollback and external side
+Staged events require an active synchronized transaction before state publication.
+Delivery runs after publication. Generated JDBC writes and direct event delivery
+require the domain command to finish first. Database rollback and external side
 effects have their own lifecycles.
 
 ### Technical version access

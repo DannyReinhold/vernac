@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -26,6 +27,7 @@ public final class AggregateMembership {
     private final Identity id;
     private final boolean root;
     private final Supplier<List<Object>> edges;
+    private Runnable validation = () -> {};
     private List<AggregateMembership> children = List.of();
     private Set<AggregateMembership> parents = identities();
     private @Nullable AggregateMembership owner;
@@ -39,6 +41,7 @@ public final class AggregateMembership {
     boolean isRoot() { return root; }
 
     public void finishConstruction(Runnable validation) {
+        this.validation = validation;
         BehaviorModification.validateConstruction(validation);
         BehaviorModification.registerConstruction(this);
     }
@@ -63,8 +66,8 @@ public final class AggregateMembership {
         return false;
     }
 
-    static Runnable prepare(List<AggregateMembership> participants) {
-        var candidate = new IdentityHashMap<AggregateMembership, List<AggregateMembership>>();
+    static Runnable prepare(List<AggregateMembership> participants, boolean validate) {
+        var candidate = new java.util.LinkedHashMap<AggregateMembership, List<AggregateMembership>>();
         var pending = new ArrayDeque<>(participants);
         while (!pending.isEmpty()) {
             var node = pending.removeFirst();
@@ -77,7 +80,7 @@ public final class AggregateMembership {
         }
 
         var incoming = new IdentityHashMap<AggregateMembership, Set<AggregateMembership>>();
-        for (var node : candidate.keySet()) incoming.put(node, identities());
+        for (var node : candidate.keySet()) incoming.put(node, new LinkedHashSet<>());
         candidate.forEach((node, edges) -> edges.forEach(child -> incoming.get(child).add(node)));
 
         var owners = new IdentityHashMap<AggregateMembership, AggregateMembership>();
@@ -93,11 +96,25 @@ public final class AggregateMembership {
                 }
             }
         }
+        if (validate) {
+            var visited = AggregateMembership.<AggregateMembership>identities();
+            for (var node : participants) {
+                if (node.root) validate(node, candidate, visited);
+            }
+            for (var node : candidate.keySet()) validate(node, candidate, visited);
+        }
         return () -> candidate.forEach((node, next) -> {
             node.children = next;
             node.parents = incoming.get(node);
             node.owner = owners.get(node);
         });
+    }
+
+    private static void validate(AggregateMembership node,
+            Map<AggregateMembership, List<AggregateMembership>> graph, Set<AggregateMembership> visited) {
+        if (!visited.add(node)) return;
+        for (var child : graph.get(node)) validate(child, graph, visited);
+        node.validation.run();
     }
 
     private static void assign(AggregateMembership node, AggregateMembership root,

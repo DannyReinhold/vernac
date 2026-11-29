@@ -96,7 +96,7 @@ public class AggregateGenerator {
                 .addModifiers(Modifier.PUBLIC)
                 .addAnnotation(Override.class)
                 .returns(Instant.class)
-                .addStatement("return this.updatedAt")
+                .addStatement("return $T.updatedAt(this, this.updatedAt)", org.vernac.runtime.BehaviorModification.class)
                 .build());
 
         classBuilder.addMethod(MethodSpec.methodBuilder("persistenceState")

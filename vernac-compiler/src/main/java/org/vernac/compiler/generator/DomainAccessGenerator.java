@@ -134,13 +134,14 @@ public final class DomainAccessGenerator {
 
     private MethodSpec wrapper(MethodNode method, ClassName owner, ResolvedProject project, boolean aggregate) {
         var wrapper = behavior.signature(method, project).addModifiers(Modifier.PUBLIC);
-        for (var p : method.parameters()) if (!p.type().isOptional() && !type(p, project).isPrimitive())
-            wrapper.addStatement("$T.requireNonNull($N, $S)", org.vernac.runtime.DomainChecks.class, p.name(), owner.simpleName() + "." + method.name() + "." + p.name());
         boolean modify = method.mode() == MethodNode.Mode.MODIFY;
         boolean nothing = method.returnType().name().equals("void");
         if (modify) wrapper.addCode((nothing ? "" : "return ") + "$T.$L(this, this::validate, "
                         + (aggregate ? "__vernacTime -> this.updatedAt = __vernacTime" : "__vernacTime -> {}") + ", () -> {\n$>",
                 BehaviorModification.class, nothing ? "run" : "execute");
+        else wrapper.addCode((nothing ? "" : "return ") + "$T.readOnly(() -> {\n$>", BehaviorModification.class);
+        for (var p : method.parameters()) if (!p.type().isOptional() && !type(p, project).isPrimitive())
+            wrapper.addStatement("$T.requireNonNull($N, $S)", org.vernac.runtime.DomainChecks.class, p.name(), owner.simpleName() + "." + method.name() + "." + p.name());
         var call = CodeBlock.of("$T.$N(new $L(), $L)", BehaviorGenerator.companion(owner), method.name(),
                 modify ? "__AccessView" : "__ReadView", arguments(method));
         // Avoid a trailing comma on parameterless methods.
@@ -148,7 +149,7 @@ public final class DomainAccessGenerator {
         if (nothing) wrapper.addStatement("$L", call);
         else if (behavior.returnType(method, project).isPrimitive()) wrapper.addStatement("return $L", call);
         else wrapper.addStatement("return $T.requireResult($L, $S)", BehaviorContractException.class, call, owner.canonicalName() + "." + method.name());
-        if (modify) wrapper.addCode("$<});\n");
+        wrapper.addCode("$<});\n");
         return wrapper.build();
     }
     private static String arguments(MethodNode method) { return String.join(", ", method.parameters().stream().map(FieldNode::name).toList()); }

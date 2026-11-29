@@ -260,9 +260,21 @@ without the protocol, including when the reference is through a collection. Tena
 and the SQL representation remain independent of in-memory membership. Application code with
 an independent child mutation must move the operation into a command on the root.
 
-M2 extends final validation from invoked receivers to the complete affected graph and handles
-read behavior inside a command, nested argument checks and the remaining publication rules.
-The release notes describe the complete guarantee as the 0.8.0 target.
+## M2 command validation and publication
+
+The generated command validates the candidate containment graph from children to parents,
+including intermediate entities, shared descendants and changed entities detached by the command.
+Generated read methods establish a read-only phase. Nested argument checks run inside the command
+boundary, so catching a failing nested modification still prevents publication.
+
+The runtime prepares the timestamp and checks the event context before publishing fields and
+membership. Final validation reads the proposed timestamp. Buffered events are delivered after
+publication through the existing transaction context. Generated JDBC writes and direct event
+delivery are fenced while a candidate or generated read is active.
+
+The tests exercise the existing and proposed state through retained references, including after
+a skipped parent rejects a change. The [release notes](../maintainers/releases/0.8.0.md) highlight
+the guarantee. Native collection lookup and the packaged tooling acceptance follow in M3.
 
 ## Delivery plan
 
