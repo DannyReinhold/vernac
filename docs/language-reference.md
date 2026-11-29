@@ -3,9 +3,9 @@ title: Vernac language reference
 ---
 # Vernac language reference
 
-This reference describes the **Vernac 0.5.4 language and generated API**. Use matching
-compiler and runtime versions. Source checkouts default to 0.6.0-SNAPSHOT;
-released consumers select matching 0.5.4 artifacts after publication. Obsolete experimental syntax is not supported.
+This reference describes **Vernac 0.7.0**. Use matching compiler and runtime
+versions. Source checkouts default to **0.7.0-SNAPSHOT**. The
+[release notes](maintainers/releases/0.7.0.md) summarize new syntax and migration.
 The [specification index](specification/index.md) identifies the normative document
 for each rule. A discrepancy between implementation and contract is a defect to
 investigate, not permission to silently redefine the contract.
@@ -22,7 +22,7 @@ contains a complete model. For an introduction, follow the [tutorials](tutorials
 
 </details>
 
-In the 0.6.0 development line, `src/test/vernac` contains executable
+`src/test/vernac` contains executable
 [suites and scenarios](tutorials/domain-scenarios.md) with the domain, MVC and PostgreSQL profiles.
 
 ## Files, namespaces and imports
@@ -186,6 +186,13 @@ in the [collection contract](contracts/collections.md).
 
 ## Behavior and validation
 
+Native method bodies use `vernac { ... }` and usecase bodies use
+`execute vernac { ... }`. Native validation uses `require condition else Code.`.
+Typed unary and keyword messages such as `document documentTitle string`
+and `document renameTo: title` share their expression syntax with scenarios.
+See the [native behavior example](ai/native-behavior.md) and
+[behavior contract](contracts/behavior.md).
+
 ```vernac
 value ProductName(String) behavior {
     java imports { java.util.Locale; }
@@ -241,15 +248,12 @@ See [entities and aggregates](contracts/entities-and-aggregates.md).
 
 ### Validation failures and object state
 
-Modify operations change live objects. Validation occurs at successful outermost
-modify completion, including participating nested receivers. Failed behavior or
-validation does not restore fields or metadata. Do not continue using a failed
-graph as though it had rolled back. Abort the operation and obtain fresh state when
-needed. Database rollback does not repair Java objects or undo external I/O.
-
-Read protection is shallow: returned children are ordinary entity instances, not
-recursively immutable proxies. The contract does not enforce aggregate ownership
-against every direct Java reference. Candidate-state rollback is not implemented.
+Generated writes and event intents are staged until the outermost modification validates,
+including participating nested receivers. A body or final-validation exception discards
+the candidate. This preserves fields, child identities and timestamps. A nested body
+exception invalidates the outer modification even if its caller catches it.
+Database transactions and external I/O have separate lifecycles.
+See the [failure contract](contracts/entities-and-aggregates.md#failure-semantics).
 
 ## Repositories and queries
 

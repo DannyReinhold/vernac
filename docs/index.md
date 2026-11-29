@@ -126,8 +126,16 @@ chooses synchronous participation or durable deferred handling.
 
 ## Designed for AI‑assisted development
 
-Give an agent the affected model file and the task page for its change. For an empty project,
-start with the small, executable task model. [AI language reference](ai-language-reference.md)
+Vernac gives AI coding agents direct access to the domain model. An agent can ask
+which usecase changes an aggregate, which permission protects it, and which
+scenarios refer to it. The CLI and MCP return typed answers and source locations
+so the model can work with a few declarations at a time. Native keyword messages
+keep the same domain words in business behavior, validation and tests.
+
+Give the agent the [AI quick reference](ai-language-reference.md), name one change
+and ask it to run the relevant scenario in the warm workspace. The
+[agent guide](ai/work-with-agents.md) includes a copyable prompt and covers both
+shell-only agents such as Pi and MCP clients.
 
 ---
 
@@ -149,9 +157,9 @@ start with the small, executable task model. [AI language reference](ai-language
 
 ## Version and prerequisites
 
-These pages describe the **Vernac 0.5.4 language and API**.
-Source checkouts default to **0.6.0-SNAPSHOT**. Released consumers select matching
-**0.5.4** artifacts after publication; older versions do not support all features below.
+These pages describe **Vernac 0.7.0**. Use matching compiler, runtime, CLI and
+IntelliJ artifacts. Source checkouts default to **0.7.0-SNAPSHOT**.
+See the [0.7.0 release notes](maintainers/releases/0.7.0.md) for installation and upgrade details.
 Use JDK 25 to build the repository; generated applications target Java 21.  
 Persistence examples use PostgreSQL 17.
 
@@ -207,15 +215,14 @@ from Maven or open its diagram directly from IntelliJ.
 
 ## Debug the business rule, in its source
 
-With the **0.5.4 compiler and plugin**, put a breakpoint inside an inline Vernac
-behavior and inspect the live JVM state without first finding its generated Java
+With matching compiler and plugin versions, put a breakpoint inside an inline
+Java behavior in Vernac and inspect the live JVM state without first finding its generated Java
 implementation. Step through the rule, inspect `self` and locals, evaluate Java
 expressions and use conditional breakpoints.
 
 The [debugging walkthrough](tutorials/debugging.md) takes you through a
 small runnable example, including private helpers, handwritten Java transitions
-and logpoints. It explains the current coverage and limits. Use matching 0.5.4 release artifacts, or matching
-0.6.0-SNAPSHOT artifacts when building this source checkout.
+and logpoints. It explains the current coverage and limits. Use matching release or source-checkout artifacts.
 
 ### Server-rendered applications
 

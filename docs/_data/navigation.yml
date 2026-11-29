@@ -30,6 +30,8 @@
       url: /language-reference.html
     - title: Specification and contracts
       url: /specification/index.html
+    - title: Work with AI coding agents
+      url: /ai/work-with-agents.html
     - title: AI language and tools
       url: /ai-language-reference.html
 - title: Work on Vernac
@@ -39,4 +41,4 @@
     - title: IntelliJ lessons learned
       url: /development/lessons-learned/index.html
     - title: Release notes
-      url: /maintainers/releases/0.5.0.html
+      url: /maintainers/releases/0.7.0.html

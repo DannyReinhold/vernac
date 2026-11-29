@@ -20,7 +20,7 @@ image illustrates the UI, not a completed PostgreSQL deployment test.*
 
 ## Start with a small win
 
-Install the 0.5.0 plugin and matching Maven artifacts (or the matching SNAPSHOT source build) as
+Install the 0.7.0 plugin and matching Maven artifacts (or the matching SNAPSHOT source build) as
 explained in the [IntelliJ guide](intellij-plugin.md). Select a JDK 25, enter your
 Maven coordinates and namespace, and keep **Spring Boot Web Application** selected.
 Docker with Compose v2 must be running. Nothing is started during project creation.

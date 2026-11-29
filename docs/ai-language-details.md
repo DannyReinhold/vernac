@@ -1,7 +1,9 @@
 # Vernac language details and worked examples
 
-The task guides target **Vernac 0.6.0**, including executable tests and typed views.
-Historical version labels below identify when particular language features were introduced.
+This is the detailed reference for **Vernac 0.7.0**. Use the
+[AI quick reference](ai-language-reference.md) first. For native rules and shared
+scenario expressions, start with [the native behavior task](ai/native-behavior.md).
+Historical version labels identify when individual features were introduced.
 
 For MVC routes that only select a template, use `GET "/about"; render "about";`
 inside an endpoint without an `execute` clause. In both HTTP and MVC adapters,
@@ -246,8 +248,9 @@ a suitable read operation where supported. Supply explicit messages.
 
 Required null checks run before invariants. Factories/reconstitute validate.
 Mutable behaviors validate on successful outermost completion, including nested
-participants. Mutations are live: exceptions do **not** restore fields or metadata.
-A DB rollback does not restore Java objects. Validators must not have side effects;
+participants. Generated writes and event intents are staged until validation completes.
+A failed body or final validation discards the candidate. A database rollback has a
+separate lifecycle. Validators must avoid side effects;
 the Read API is a design boundary, not a proof of Java purity.
 
 ## 7. Collections
