@@ -679,9 +679,17 @@ final class ModelInspection {
             case PortNode port -> result.put("methods", port.methods().stream().map(method -> operation(method.method())).toList());
             case DomainServiceNode service -> result.put("methods", service.methods().stream()
                     .map(method -> operation(method.method())).toList());
-            case RepositoryNode repository -> result.put("queries", repository.methods().stream().map(method ->
-                    new Operation(method.name(), parameters(method.parameters()), method.returnType().name(),
-                            method.pagination().name())).toList());
+            case RepositoryNode repository -> {
+                result.put("queries", repository.methods().stream().map(method ->
+                        new Operation(method.name(), parameters(method.parameters()), method.returnType().name(),
+                                method.pagination().name())).toList());
+                var optionalFilters = repository.methods().stream().flatMap(method -> method.predicates().stream()
+                        .filter(RepositoryMethodNode.Predicate::guarded)
+                        .map(predicate -> Map.of("query", method.name(), "field", predicate.field(),
+                                "operator", predicate.operator(), "parameter", predicate.parameter(),
+                                "source", position(predicate.location())))).toList();
+                if (!optionalFilters.isEmpty()) result.put("optionalFilters", optionalFilters);
+            }
             case PermissionNode permission -> result.put("members",
                     permission.members().stream().map(EnumConstantNode::name).toList());
             case InboundHttpAdapterNode adapter -> result.put("endpoints", adapter.endpoints().stream().map(endpoint ->

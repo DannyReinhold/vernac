@@ -58,8 +58,21 @@ class RepositoryQueryTest {
         rejects("find Tours all() order by ratio;","Ordering is not supported");
         rejects("find Tour? all() order by title;","singleton queries cannot");
         rejects("find Tours save();","reserved repository method");
-        rejects("find Tours all(Title? title) where title = :title;","non-optional");
+        rejects("find Tours all(Title? title) where title = :title;","when present");
     }
+    @Test void composesOptionalFiltersWithoutChangingBooleanAlternatives() throws Exception {
+        source(MODEL, """
+                find Tours filtered(Title? title, Price? low)
+                    where title = :title when present and price >= :low when present order by title;
+                """);
+        var java = new VernacCompiler().compileProject(root).generatedFiles().toString();
+        assertTrue(java.contains("@Nullable Title title"), java);
+        assertTrue(java.contains("title == null ? \"TRUE\""), java);
+        rejects("find Tours all(Title? title) where not title = :title when present;", "cannot appear within OR or NOT");
+        rejects("find Tours all(Title? title) where reference is absent or title = :title when present;", "cannot appear within OR or NOT");
+        rejects("find Tours all(Title title) where title = :title when present;", "exactly");
+    }
+
     @Test void textSearchUsesStringParametersWithoutUnwrappingThem() throws Exception {
         source(MODEL, """
             find Tours matching(String pattern) where title like :pattern order by title;

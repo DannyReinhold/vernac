@@ -75,11 +75,16 @@ public final class InboundHttpErrors {
             case "invalidcursor" -> error instanceof org.vernac.runtime.pagination.InvalidCursorException;
             case "validation" -> error instanceof DomainValidationException && !(error instanceof org.vernac.runtime.pagination.InvalidCursorException);
             case "notfound" -> error instanceof AggregateNotFoundException;
-            case "optimisticconflict" -> error instanceof OptimisticLockingFailureException;
+            case "optimisticconflict" -> optimisticConflict(error);
             case "domainrejection" -> error instanceof VernacDomainException;
             default -> throw new IllegalArgumentException("Unknown inbound error selector");
         };
     }
+    private static boolean optimisticConflict(Exception error) {
+        return error instanceof OptimisticLockingFailureException
+                || error instanceof org.vernac.runtime.StaleAggregateVersionException;
+    }
+
     public static Reply withStatus(Exception error,int status) {
         Reply defaults=defaultReply(error);
         if (authorizationReply(error).isPresent()) return defaults;
@@ -105,7 +110,7 @@ public final class InboundHttpErrors {
                 || error instanceof MethodArgumentTypeMismatchException || error instanceof WireValueException || error instanceof DtoContractException)
             return new Reply(400,"INVALID_REQUEST","Check the supplied fields and identifiers.");
         if(error instanceof AggregateNotFoundException)return new Reply(404,"NOT_FOUND","The requested resource was not found.");
-        if(error instanceof OptimisticLockingFailureException)return new Reply(409,"OPTIMISTIC_LOCK_CONFLICT","The resource changed. Reload it before retrying.");
+        if(optimisticConflict(error))return new Reply(409,"OPTIMISTIC_LOCK_CONFLICT","The resource changed. Reload it before retrying.");
         if(error instanceof org.vernac.runtime.pagination.InvalidCursorException)
             return new Reply(400,"INVALID_CURSOR","Start a new traversal with the same search criteria.");
         if(error instanceof DomainValidationException)return new Reply(422,"DOMAIN_VALIDATION","The supplied values do not meet the domain requirements.");

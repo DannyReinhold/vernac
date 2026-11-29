@@ -226,6 +226,7 @@ class InboundMvcExecutionTest {
                         case "invalid" -> throw new org.vernac.runtime.DomainValidationException("PRIVATE_DOMAIN_DETAIL");
                         case "bug" -> throw new IllegalStateException("PRIVATE_INTERNAL_DETAIL");
                         case "conflict" -> throw new org.springframework.dao.OptimisticLockingFailureException("PRIVATE_LOCK_DETAIL");
+                        case "stale" -> throw new org.vernac.runtime.StaleAggregateVersionException();
                         case "missing" -> throw new org.vernac.runtime.AggregateNotFoundException(mvc.domain.ItemId.class, "PRIVATE_ID");
                         case "reject" -> throw new org.vernac.runtime.ports.PortRejectedException(context, mvc.domain.Reason.CLOSED, "PRIVATE_REJECTION_DETAIL");
                         case "other-reject" -> throw new org.vernac.runtime.ports.PortRejectedException(context, mvc.domain.OtherReason.CLOSED, "PRIVATE_REJECTION_DETAIL");
@@ -687,6 +688,8 @@ class InboundMvcExecutionTest {
                                     "missing",
                                     404,
                                     "conflict",
+                                    409,
+                                    "stale",
                                     409,
                                     "timeout",
                                     503,

@@ -39,8 +39,11 @@ public final class RepositoryContractGenerator {
                 aggregate, result);
         var signature = MethodSpec.methodBuilder(method.name()).addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
                 .returns(returns);
-        for (var parameter : method.parameters()) signature.addParameter(
-                ResolvedJavaTypes.javaType(project.typeOf(parameter.type())), parameter.name());
+        for (var parameter : method.parameters()) {
+            var argument = ParameterSpec.builder(ResolvedJavaTypes.javaType(project.typeOf(parameter.type())), parameter.name());
+            if (parameter.type().isOptional()) argument.addAnnotation(org.jspecify.annotations.Nullable.class);
+            signature.addParameter(argument.build());
+        }
         return signature.build();
     }
 }

@@ -194,11 +194,14 @@ requires no Spring or database.
 
 ## Read and project a page in Vernac
 
-Declare a parameterless counted offset query in the repository. The named
+Declare a counted offset query in the repository. The named
 `Page:size:` message fetches one page in the usecase transaction. Each item
 can be projected with `collect:into:`; the result keeps the original count,
 page number, size and order. The [Small wins starter](spring-boot-starter.md)
 uses this for its task cards, so its view sees only presentation values.
+When the query declares parameters, supply their names as keyword arguments
+after the page and size. Optional query filters use
+[`when present`](../contracts/repository-queries.md).
 
 ```vernac
 value TaskCard(TaskId, TaskTitle, TaskStatus) list TaskCards;

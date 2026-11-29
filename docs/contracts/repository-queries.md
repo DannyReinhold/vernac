@@ -66,7 +66,27 @@ optional root fields supported by this increment. Range predicates apply to the 
 including root `createdAt` and `updatedAt` (Instant).
 No implicit conversion between distinct Vernac types, even if their scalar
 representations match. A non-optional parameter may compare to an optional field;
-absence does not match that parameter, for either `=` or `!=`. Optional query parameters are deferred.
+absence does not match that parameter, for either `=` or `!=`. An optional query parameter requires an explicit `when present`
+guard at each comparison. Absent arguments omit that comparison. Guarded
+comparisons compose with AND. OR and NOT may contain ordinary comparisons,
+while guarded comparisons must remain outside those groups. A caller must
+still provide every non-optional parameter.
+
+```vernac
+find offset Tickets filtered(Title? title, TicketState? state)
+    where title = :title when present and ticketState = :state when present
+    order by createdAt desc, id asc counting;
+```
+
+A native usecase can pass its optional inputs through to a counted offset query.
+The filter keywords follow the page number and size in declaration order.
+
+```vernac
+let page = ticketRepository filteredPage: 1 size: 20 title: title state: state.
+```
+
+Optional built-in scalars use boxed types. A supplied filter still uses the
+ordinary exact type checks and SQL parameter binding.
 
 Value predicates address root IDs, enums and single-value objects directly
 wrapping one required supported scalar. Multi-value equality, nested field paths, nested VO

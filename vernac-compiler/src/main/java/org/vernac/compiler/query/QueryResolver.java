@@ -78,8 +78,11 @@ public final class QueryResolver {
                     resolveType(scope,p.type());
                     if(p.name().startsWith("__vernac") || !p.hasExplicitName() || !SourceVersion.isIdentifier(p.name()) || SourceVersion.isKeyword(p.name()) || params.putIfAbsent(p.name(),p)!=null)
                         error(p.location(),"Query parameters require explicit, valid and unique names.");
-                    if(p.type().isOptional() || p.isMutable()) error(p.location(),"Query parameters must be non-optional and immutable.");
+                    if (p.isMutable() || p.type().isOptional() && types.get(p.type()) instanceof ResolvedType.Builtin builtin
+                            && builtin.javaType().isPrimitive())
+                        error(p.location(), "Query parameters must be immutable and optional scalars must use boxed types.");
                 }
+                validateGuardPlacement(method.condition(), true);
                 List<ResolvedQuery.Predicate> predicates=new ArrayList<>();
                 Set<String> used=new HashSet<>();
                 for(var p:method.predicates()) {
@@ -98,6 +101,8 @@ public final class QueryResolver {
                                 error(p.location(),"Text search requires a String parameter, not a domain value object.");
                         }
                         else if(!Objects.equals(f.type(),types.get(param.type()))) error(p.location(),"Query field and parameter must have the same Vernac type: "+p.field()+" and :"+p.parameter());
+                        if (param != null && param.type().isOptional() != p.guarded())
+                            error(p.location(), "Use when present exactly on comparisons with optional query parameters.");
                         if(!Set.of("=","!=","like","contains","starts","ends").contains(p.operator()) && !ORDERED.contains(f.scalar()))
                             error(p.location(),"Range comparison is not supported for "+p.field()+" ("+f.scalar()+").");
                     }
@@ -145,5 +150,20 @@ public final class QueryResolver {
         error(location,"Query field requires an ID, enum or single-value object with one required built-in scalar: "+name);
         return null;
     }
+    private void validateGuardPlacement(RepositoryMethodNode.Expression expression, boolean allowed) {
+        switch (expression) {
+            case null -> { }
+            case RepositoryMethodNode.Predicate predicate -> {
+                if (predicate.guarded() && !allowed)
+                    error(predicate.location(), "An optional query filter cannot appear within OR or NOT.");
+            }
+            case RepositoryMethodNode.Negation negation -> validateGuardPlacement(negation.child(), false);
+            case RepositoryMethodNode.Junction group -> {
+                boolean childrenAllowed = allowed && (group.children().size() == 1 || group.operator().equals("and"));
+                group.children().forEach(child -> validateGuardPlacement(child, childrenAllowed));
+            }
+        }
+    }
+
     private void error(SourceLocation at,String message) { diagnostics.add(CompilerDiagnostic.error(at,message)); }
 }

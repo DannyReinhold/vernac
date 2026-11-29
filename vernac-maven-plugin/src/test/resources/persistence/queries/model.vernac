@@ -44,6 +44,8 @@ repository TourRepository for Tour {
     find Tours beginning(String text) where title starts with :text order by title;
     find Tours ending(String text) where title ends with :text order by title;
     find Tours all() order by title;
+    find offset Tours filtered(Title? title, Status? status)
+        where title = :title when present and status = :status when present order by title, id counting;
     find Tours titled(Title title) where title = :title order by title;
     find Tours other(Title title) where reference != :title order by title;
     find Tour? unique(Title title) where title = :title;
@@ -83,5 +85,13 @@ usecase RenameChecked(TourId, StopId, Title, EditVersion) uses TourRepository be
         let tour = tourRepository byId: tourId expectedVersion: (editVersion longValue).
         tour renameStop: stopId title: title.
         tourRepository save: tour.
+    }
+}
+
+value FilterCard(TourId, Title) list FilterCards;
+usecase BrowseTours(Title? title, Status? status) returns counted offset FilterCards uses TourRepository behavior {
+    execute vernac {
+        let page = tourRepository filteredPage: 1 size: 20 title: title status: status.
+        return page collect: [tour | FilterCard tourId: (tour id) title: (tour title)] into: FilterCards.
     }
 }

@@ -45,7 +45,7 @@ public final class PersistenceState {
     /** Reject an edit based on an older persisted snapshot before applying its command. */
     public void requireVersion(long expected) {
         if (version != expected)
-            throw new org.springframework.dao.OptimisticLockingFailureException("The aggregate was changed after it was read.");
+            throw new StaleAggregateVersionException();
     }
 
     /** Updates the same aggregate's persisted version; does not replace its identity. */

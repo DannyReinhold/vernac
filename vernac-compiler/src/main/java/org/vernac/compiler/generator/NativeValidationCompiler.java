@@ -144,9 +144,8 @@ public final class NativeValidationCompiler {
 
     private static void emitUseCase(MethodSpec.Builder implementation, TypeSpec.Builder companion, ClassName receiver,
                                     UseCaseNode useCase, ResolvedProject project, Editor editor) {
-        if (useCase.resultType().map(TypeNode::isOptional).orElse(false)
-                || useCase.parameters().stream().anyMatch(parameter -> parameter.type().isOptional())) {
-            throw error(useCase.location(), "Native execute currently requires non-optional inputs and result");
+        if (useCase.resultType().map(TypeNode::isOptional).orElse(false)) {
+            throw error(useCase.location(), "Native execute currently requires a non-optional result");
         }
         var result = useCase.resultType().map(project::typeOf).orElseGet(ResolvedType.VoidReturn::new);
         var owner = ClassName.get(receiver.packageName().substring(0, receiver.packageName().lastIndexOf('.')), useCase.name());
@@ -174,8 +173,10 @@ public final class NativeValidationCompiler {
                         BEHAVIOR_FORMAT_VERSION, bodyProgram.localCount(), List.class,
                         CodeBlock.join(bodyProgram.instructions(), ",\n"), implementationClass, index)
                 .build());
-        var arguments = parameters.stream().map(FieldNode::name).collect(java.util.stream.Collectors.joining(", "));
-        var execute = CodeBlock.of("$N.execute(self, $T.of($L), $T.class, $L)", name, List.class, arguments,
+        var arguments = parameters.stream().map(parameter -> parameter.type().isOptional()
+                ? CodeBlock.of("$T.ofNullable($N)", java.util.Optional.class, parameter.name())
+                : CodeBlock.of("$N", parameter.name())).toList();
+        var execute = CodeBlock.of("$N.execute(self, $T.of($L), $T.class, $L)", name, List.class, CodeBlock.join(arguments, ", "),
                 implementationClass, index);
         if (returnsValue) {
             TypeName resultType = compoundResult != null ? compoundResult : ResolvedJavaTypes.javaType(returns);
@@ -584,7 +585,7 @@ public final class NativeValidationCompiler {
             var parameter = parameters.get(index);
             if (parameter.name().equals(name.name())) {
                 return new Local(CodeBlock.of("$L.arguments().get($L)", context(bindings.size()), index),
-                        project.typeOf(parameter.type()), false);
+                        project.typeOf(parameter.type()), parameter.type().isOptional());
             }
         }
         for (int index = 0; index < locals.size(); index++) {
@@ -773,7 +774,8 @@ public final class NativeValidationCompiler {
                                  MethodNode.Mode effect, RepositoryNode repository) {
         completeRepository(message, effect);
         String selector = message.selector();
-        if (effect == MethodNode.Mode.READ && selector.endsWith("Page:size:"))
+        if (effect == MethodNode.Mode.READ && message.parts().size() >= 2
+                && message.parts().getFirst().name().endsWith("Page") && message.parts().get(1).name().equals("size"))
             return repositoryPage(name, message, repository);
         boolean checkVersion = selector.equals("byId:expectedVersion:");
         if (!Set.of("byId:", "save:", "delete:").contains(selector)
@@ -810,23 +812,42 @@ public final class NativeValidationCompiler {
     }
 
     private static boolean supportsNativePage(RepositoryMethodNode method) {
-        return method.offset() && method.counting() && method.parameters().isEmpty();
+        return method.offset() && method.counting();
     }
 
     private Typed repositoryPage(KeywordExpression.Name receiver, KeywordExpression.Message message,
                                  RepositoryNode repository) {
-        var query = repository.methods().stream()
-                .filter(NativeValidationCompiler::supportsNativePage)
-                .filter(method -> message.selector().equals(method.name() + "Page:size:"))
-                .findFirst().orElseThrow(() -> error(message, "Expected a parameterless counted offset repository query"));
+        var parts = message.parts();
+        var query = repository.methods().stream().filter(NativeValidationCompiler::supportsNativePage)
+                .filter(method -> parts.getFirst().name().equals(method.name() + "Page")
+                        && parts.subList(2, parts.size()).stream().map(KeywordExpression.KeywordPart::name).toList()
+                                .equals(method.parameters().stream().map(FieldNode::name).toList()))
+                .findFirst().orElseThrow(() -> error(message, "Expected a counted offset query and its declared filter arguments"));
         var collection = (ResolvedType.Declared) project.typeOf(query.returnType());
         var element = NativeKeywordMessages.collectionElement(project, collection);
         if (element == null) throw error(message, "Expected a repository query returning a collection");
-        referencePart(message.parts().getFirst(), query.location());
+        referencePart(parts.getFirst(), query.location());
         relation("calls", repository.location(), message);
-        var values = message.parts().stream().map(part -> compileValue(part.argument(), INT)).toList();
-        return callProgram(values, CodeBlock.of("$L.$N().$N().page($T.ofPage((int) values.get(0), (int) values.get(1)))",
-                self(), receiver.name(), query.name(), org.vernac.runtime.pagination.OffsetRequest.class),
+        var values = new java.util.ArrayList<CodeBlock>();
+        values.add(compileValue(parts.getFirst().argument(), INT));
+        values.add(compileValue(parts.get(1).argument(), INT));
+        var filters = new java.util.ArrayList<CodeBlock>();
+        for (int i = 0; i < query.parameters().size(); i++) {
+            var parameter = query.parameters().get(i);
+            var part = parts.get(i + 2);
+            var argument = resolve(part.argument());
+            var type = project.typeOf(parameter.type());
+            if (!argument.type().equals(type) || argument.optional() && !parameter.type().isOptional())
+                throw error(part.argument(), "The filter argument must match the declared query parameter");
+            referencePart(part, parameter.location());
+            values.add(argument.program());
+            var wire = argument.optional() ? CodeBlock.of("(($T<?>) values.get($L)).orElse(null)", java.util.Optional.class, i + 2)
+                    : CodeBlock.of("values.get($L)", i + 2);
+            filters.add(CodeBlock.of("($T) $L", ResolvedJavaTypes.javaType(type), wire));
+        }
+        return callProgram(values, CodeBlock.of("$L.$N().$N($L).page($T.ofPage((int) values.get(0), (int) values.get(1)))",
+                self(), receiver.name(), query.name(), CodeBlock.join(filters, ", "),
+                org.vernac.runtime.pagination.OffsetRequest.class),
                 new ResolvedType.Page(TypeNode.PageKind.COUNTED_OFFSET, collection, element), false);
     }
 
@@ -900,7 +921,11 @@ public final class NativeValidationCompiler {
                                     offer(new Completion("byId", List.of("id", "expectedVersion"), true));
                                 if (effect == MethodNode.Mode.READ) repository.methods().stream()
                                         .filter(NativeValidationCompiler::supportsNativePage)
-                                        .forEach(method -> offer(new Completion(method.name() + "Page", List.of("number", "size"), true)));
+                                        .forEach(method -> {
+                                            var names = new java.util.ArrayList<>(List.of("number", "size"));
+                                            method.parameters().forEach(parameter -> names.add(parameter.name()));
+                                            offer(new Completion(method.name() + "Page", names, true));
+                                        });
                             }
                             case null, default -> { }
                         }

@@ -838,7 +838,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         var p = ctx.repositoryPredicate();
         var leaf = new RepositoryMethodNode.Predicate(toLocation(p), p.field.getText(),
                 p.operator != null ? p.operator.getText() : p.presence.getText(),
-                p.parameterName == null ? "" : p.parameterName.getText());
+                p.parameterName == null ? "" : p.parameterName.getText(), p.guarded != null);
         leaves.add(leaf);
         return leaf;
     }

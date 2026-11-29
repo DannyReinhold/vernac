@@ -176,7 +176,7 @@ public final class JdbcRepositoryGenerator {
                     .addAnnotation(Override.class).returns(signature.returnType()).addParameters(signature.parameters());
             for(var p:method.parameters()) {
                 TypeName type=ResolvedJavaTypes.javaType(project.typeOf(p.type()));
-                if(!type.isPrimitive()) impl.addStatement("$T.requireNonNull($L, $S)",Objects.class,p.name(),"Query parameter "+p.name()+" must not be null");
+                if(!type.isPrimitive() && !p.type().isOptional()) impl.addStatement("$T.requireNonNull($L, $S)",Objects.class,p.name(),"Query parameter "+p.name()+" must not be null");
             }
             impl.addStatement("$T __vernacQuery = new $T()",queryType,queryType);
             List<CodeBlock> clauses=new ArrayList<>();
@@ -194,7 +194,11 @@ public final class JdbcRepositoryGenerator {
                         schema.enumCodes().get(symbol.identity().qualifiedName()).forEach((constant,code)->cases.add("case $L -> $S;\n",constant,code));
                         value=cases.add("}").build();
                     }
-                    clauses.add(CodeBlock.of("__vernacQuery.compare($S, $L, $S, $L)",scalar,strings(columns),predicate.operator(),value));
+                    var comparison = CodeBlock.of("__vernacQuery.compare($S, $L, $S, $L)", scalar,
+                            strings(columns), predicate.operator(), value);
+                    clauses.add(predicate.parameter().type().isOptional()
+                            ? CodeBlock.of("($N == null ? $S : $L)", predicate.parameter().name(), "TRUE", comparison)
+                            : comparison);
                 }
             }
             List<CodeBlock> orders=new ArrayList<>();

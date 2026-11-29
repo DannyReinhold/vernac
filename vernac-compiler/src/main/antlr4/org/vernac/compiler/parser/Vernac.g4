@@ -258,7 +258,7 @@ webFormElement
       ('rows' rows=INT_LITERAL)? ('initial' initial=qualifiedName)? ';'
     | kind='checkbox' field=variableName 'label' literal=STRING_LITERAL ('initial' initial=qualifiedName)? ';'
     | kind='hiddenField' field=variableName 'initial' initial=qualifiedName ';'
-    | kind=('selectField' | 'radioGroup' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill' | 'send' | 'field') field=variableName 'label' literal=STRING_LITERAL
+    | kind=('selectField' | 'radioGroup' | 'multiSelect' | 'checkboxGroup') field=variableName 'label' literal=STRING_LITERAL
       ('initial' initial=qualifiedName)? '{'
       (webFormOption+ | 'options' choices=qualifiedName 'value' optionValue=qualifiedName 'label' optionLabel=qualifiedName ';')
       '}'
@@ -391,7 +391,7 @@ repositoryExpression : repositoryAnd ('or' repositoryAnd)* ;
 repositoryAnd : repositoryNot ('and' repositoryNot)* ;
 repositoryNot : 'not' repositoryNot | '(' repositoryExpression ')' | repositoryPredicate ;
 repositoryPredicate
-    : field=qualifiedNameSegment ((operator=('=' | '!=' | '<' | '<=' | '>' | '>=' | 'like' | 'contains') | operator=('starts' | 'ends') 'with') ':' parameterName=variableName
+    : field=qualifiedNameSegment ((operator=('=' | '!=' | '<' | '<=' | '>' | '>=' | 'like' | 'contains') | operator=('starts' | 'ends') 'with') ':' parameterName=variableName (guarded='when' 'present')?
         | 'is' presence=('absent' | 'present'))
     ;
 repositoryOrder
@@ -623,6 +623,7 @@ uiName
     : 'group' | 'style' | 'copy' | 'placeholder' | 'maxLength'
     | 'textarea' | 'inputField' | 'rows' | 'initial' | 'checkbox' | 'hiddenField'
     | 'selectField' | 'radioGroup' | 'option' | 'options' | 'blank' | 'many' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill'
+    | 'send' | 'field'
     ;
 
 methodName

@@ -23,6 +23,6 @@ public record RepositoryMethodNode(
     public sealed interface Expression permits Predicate, Junction, Negation { }
     public record Junction(String operator, List<Expression> children) implements Expression { }
     public record Negation(Expression child) implements Expression { }
-    public record Predicate(SourceLocation location, String field, String operator, String parameter) implements Expression { }
+    public record Predicate(SourceLocation location, String field, String operator, String parameter, boolean guarded) implements Expression { }
     public record Order(SourceLocation location, String field, boolean descending) { }
 }
