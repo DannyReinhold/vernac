@@ -106,6 +106,13 @@ gate rejects missing required suites and skipped/failed reactor reports, includi
 PostgreSQL, HTTP inbound, documentation and plugin distribution checks.
 A green local build with skipped PostgreSQL tests cannot satisfy that gate.
 
+The push candidate enforces the warm p95 budgets (100 ms for view diagnostics,
+500 ms for affected scenarios). Keep green timing evidence for the accepted
+candidate. Manual signing and publication runs repeat the same measured workloads
+and archive the samples. If a correct run exceeds a latency budget on a shared
+runner, it records a warning and continues. A failed workload or invalid result
+still blocks both kinds of run.
+
 Download `vernac-plugin-0.7.0-<attempt>` from the run's artifacts. Install the inner
 plugin ZIP from inside the GitHub download archive. Keep its `release.json`.
 Extract the CLI from `vernac-cli-0.7.0-<attempt>` and keep its separate
