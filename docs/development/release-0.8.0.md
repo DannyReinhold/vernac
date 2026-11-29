@@ -302,6 +302,12 @@ locking, event ordering, rollback and reconstruction with a separately built pro
 module. The [upgrade example](invariant-upgrade-example.md) shows a read-only audit and
 an explicit data migration for a tightened rule with identical generated schema.
 
+## M5 release acceptance
+
+The [acceptance evidence](release-0.8.0-evidence.md) records the candidate build,
+PostgreSQL tests, generated projects, packaged CLI and editor checks. Manual
+IntelliJ acceptance follows the automated checks.
+
 ## Delivery plan
 
 Estimates are engineering days for one contributor familiar with the compiler and runtime. They include

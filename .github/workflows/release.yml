@@ -22,7 +22,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'vernac-release-signing' || 'vernac-release' }}
+  group: ${{ github.event_name == 'push' && format('vernac-release-candidate-{0}', github.ref)
+    || inputs.dry_run && 'vernac-release-signing' || 'vernac-release' }}
   cancel-in-progress: false
 
 jobs:

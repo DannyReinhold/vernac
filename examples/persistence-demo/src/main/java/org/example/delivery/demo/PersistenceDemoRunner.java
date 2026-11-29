@@ -39,8 +39,8 @@ public class PersistenceDemoRunner implements ApplicationRunner {
         require(changed.preferredStop().orElseThrow().address().street().equals("Changed Street"),"Entity changes survive reload");
         try { usecases.saveDetached(initial); throw new IllegalStateException("Expected optimistic lock conflict"); }
         catch(OptimisticLockingFailureException expected) { log.info("Expected optimistic lock conflict for stale snapshot"); }
-        try { usecases.conflictingInstances(id); throw new IllegalStateException("Expected identity conflict"); }
-        catch(IllegalArgumentException expected) { log.info("Expected conflicting-entity-instance rejection: {}",expected.getMessage()); }
+        try { usecases.conflictingInstances(id); throw new AssertionError("Expected identity conflict"); }
+        catch(IllegalStateException expected) { log.info("Expected conflicting-entity-instance rejection: {}",expected.getMessage()); }
 
         usecases.clearRecommendations(id);
         require(usecases.load(id).allStops().size()==3,"Removing one relationship preserves shared state");

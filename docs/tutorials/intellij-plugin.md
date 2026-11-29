@@ -672,3 +672,24 @@ name remains `Reply`. Changing the schema updates the live record API; no genera
 file needs to exist first. MVC adapters use the same live DTO/mapping mechanism.
 The endpoint and its runtime error handling still require building and starting the
 application normally.
+
+## Vernac 0.8.0 aggregate invariant walkthrough
+
+Use the candidate plugin ZIP and the matching CLI. Open the delivery example under
+`examples/namespace-values` and let IntelliJ import it as a Maven project.
+
+1. In the tour's `changeDelivery` body, temporarily replace `changeUnits:` with
+   `cha`. Invoke completion and select `changeUnits:`. Use Go to Declaration on
+   the selector to open the corresponding `Stop` behavior.
+2. In the aggregate invariant, change `stop units intValue` to
+   `stop unknown intValue`. Verify the diagnostic appears in the unsaved file.
+   Restore the field name and check that the diagnostic clears. Format the file
+   twice and verify the second format produces the same text.
+3. Run `org.example.delivery.TourInvariants.rejectsAndRetriesDelivery` from
+   **Tools → Vernac → Run Warm Tests**. It exercises a missing ID, a rejected
+   capacity change and a successful retry through the same retained child.
+4. Create and import a Minimal Domain Project and a Spring Boot Web Application
+   from the candidate wizard. Run the generated scenario in each project.
+
+Record the IntelliJ build, CLI version, plugin version and result for each step.
+[0.8.0 release notes](../maintainers/releases/0.8.0.md)

@@ -13,8 +13,11 @@ value Weight(BigDecimal);
 value TourStatus = PLANNED | COMPLETED;
 
 entity Parcel[ParcelId](TrackingNumber, mut Weight) set Parcels;
-entity Stop[StopId](mut Address, Parcels) behavior {
+entity Stop[StopId](mut Address, mut Parcels) behavior {
     modify void changeAddress(Address address) { self.address(address); }
+    modify void removeSharedParcels(Parcels retained) {
+        self.parcels(Parcels.of(self.parcels().stream().filter(parcel -> !retained.contains(parcel)).toList()));
+    }
 } list Stops;
 
 aggregate Tour[TourId](
@@ -33,6 +36,14 @@ aggregate Tour[TourId](
     modify void reverseStops() { self.allStops(Stops.of(self.allStops().asList().reversed())); }
     modify void clearRecommendations() { self.niceStops(Stops.empty()); self.preferredStop(null); }
     modify void removeStop(StopId id) {
+        var attached = java.util.stream.Stream.concat(
+                java.util.stream.Stream.concat(self.allStops().stream(), self.niceStops().stream()),
+                self.preferredStop().stream()).toList();
+        var retained = Parcels.of(attached.stream()
+                .filter(stop -> !stop.id().equals(id))
+                .flatMap(stop -> stop.parcels().stream()).toList());
+        attached.stream().filter(stop -> stop.id().equals(id)).findFirst()
+                .ifPresent(stop -> stop.removeSharedParcels(retained));
         self.allStops(self.allStops().minusAllId(id));
         self.niceStops(self.niceStops().minusAllId(id));
         if (self.preferredStop().map(stop -> stop.id().equals(id)).orElse(false)) self.preferredStop(null);
