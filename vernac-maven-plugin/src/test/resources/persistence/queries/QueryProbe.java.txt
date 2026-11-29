@@ -405,6 +405,12 @@ public final class QueryProbe {
             assertEquals(java.util.List.of("Nordsee", "Nordsee"),
                     page.items().asList().stream().map(card -> card.tourTitle().string()).toList());
             assertEquals(2, page.items().asList().stream().map(BookingCard::booking).distinct().count());
+            var window = org.vernac.runtime.pagination.OffsetRequest.ofPage(1, 2);
+            assertEquals(4, bookings.byTourTitle(Title.of("Nordsee")).page(window).totalElements());
+            assertEquals(0, bookings.byTourTitle(Title.of("Unknown tour")).page(window).totalElements());
+            assertEquals(4, bookings.byTourTitle(null).page(window).totalElements());
+            assertEquals(2, bookings.withTourReference().page(
+                    org.vernac.runtime.pagination.CursorRequest.first(2)).items().size());
             assertEquals(2, lookups.get());
             assertEquals(0, report.execute(Title.of("Missing")).totalElements());
             assertEquals(2, lookups.get());

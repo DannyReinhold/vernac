@@ -393,7 +393,7 @@ repositoryExpression : repositoryAnd ('or' repositoryAnd)* ;
 repositoryAnd : repositoryNot ('and' repositoryNot)* ;
 repositoryNot : 'not' repositoryNot | '(' repositoryExpression ')' | repositoryPredicate ;
 repositoryPredicate
-    : field=qualifiedNameSegment ((operator=('=' | '!=' | '<' | '<=' | '>' | '>=' | 'like' | 'contains') | operator=('starts' | 'ends') 'with') ':' parameterName=variableName (guarded='when' 'present')?
+    : field=qualifiedName ((operator=('=' | '!=' | '<' | '<=' | '>' | '>=' | 'like' | 'contains') | operator=('starts' | 'ends') 'with') ':' parameterName=variableName (guarded='when' 'present')?
         | 'is' presence=('absent' | 'present'))
     ;
 repositoryOrder

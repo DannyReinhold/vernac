@@ -20,7 +20,13 @@ public final class JdbcRepositoryGenerator {
     private final SchemaModel schema;
     private TypeSpec.Builder currentAdapter;
     private int bindingNumber;
-    public JdbcRepositoryGenerator(ResolvedProject project,SchemaModel schema) { this.project=project; this.schema=schema; }
+    private final List<StoragePlan> plans;
+    public JdbcRepositoryGenerator(ResolvedProject project, SchemaModel schema) { this(project, schema, List.of()); }
+    public JdbcRepositoryGenerator(ResolvedProject project, SchemaModel schema, List<StoragePlan> plans) {
+        this.project = project;
+        this.schema = schema;
+        this.plans = plans;
+    }
 
     public List<JavaFile> generate(StoragePlan plan) {
         ClassName aggregate=ClassName.get(plan.aggregateNamespace()+".domain",plan.aggregate().name());
@@ -181,9 +187,16 @@ public final class JdbcRepositoryGenerator {
             impl.addStatement("$T __vernacQuery = new $T()",queryType,queryType);
             List<CodeBlock> clauses=new ArrayList<>();
             for(var predicate:query.predicates()) {
-                var f=predicate.field(); var columns=queryColumns(plan,f);
+                var f=predicate.field();
+                var related = f.reference() == null ? plan : plans.stream()
+                        .filter(candidate -> (candidate.aggregateNamespace() + "." + candidate.aggregate().name())
+                                .equals(f.reference().targetIdentity())).findFirst().orElseThrow();
+                var columns=queryColumns(related,f);
                 if(predicate.parameter()==null) {
-                    clauses.add(CodeBlock.of("$T.presence($S, $L)",queryType,SqlNames.physical(columns.getFirst()),predicate.operator().equals("present")));
+                    var presence = CodeBlock.of("$T.presence($S, $L)",queryType,SqlNames.physical(columns.getFirst()),predicate.operator().equals("present"));
+                    var scoped = relatedPredicate(plan, related, f, presence);
+                    clauses.add(f.reference() == null ? scoped : CodeBlock.of("$S + $L + $S", "COALESCE(",
+                            scoped, predicate.operator().equals("present") ? ", FALSE)" : ", TRUE)"));
                 } else {
                     String scalar=f.scalar();
                     CodeBlock value=CodeBlock.of("$L$L",predicate.parameter().name(),(Set.of("like","contains","starts","ends").contains(predicate.operator()) || f.accessor().isEmpty())?"":"."+f.accessor()+"()");
@@ -196,9 +209,10 @@ public final class JdbcRepositoryGenerator {
                     }
                     var comparison = CodeBlock.of("__vernacQuery.compare($S, $L, $S, $L)", scalar,
                             strings(columns), predicate.operator(), value);
+                    var scoped = relatedPredicate(plan, related, f, comparison);
                     clauses.add(predicate.parameter().type().isOptional()
-                            ? CodeBlock.of("($N == null ? $S : $L)", predicate.parameter().name(), "TRUE", comparison)
-                            : comparison);
+                            ? CodeBlock.of("($N == null ? $S : $L)", predicate.parameter().name(), "TRUE", scoped)
+                            : scoped);
                 }
             }
             List<CodeBlock> orders=new ArrayList<>();
@@ -232,6 +246,22 @@ public final class JdbcRepositoryGenerator {
             adapter.addMethod(impl.build());
         }
     }
+    private CodeBlock relatedPredicate(StoragePlan owner, StoragePlan target,
+                                       org.vernac.compiler.query.ResolvedQuery.Field field, CodeBlock predicate) {
+        if (field.reference() == null) return predicate;
+        var ownerRoot = rootRelation(owner);
+        var targetRoot = rootRelation(target);
+        var reference = ownerRoot.properties().stream()
+                .filter(property -> property.name().equals(field.reference().ownerField())).findFirst().orElseThrow();
+        String sql = " FROM " + targetRoot.table().sqlName() + " AS \"@related\" WHERE \"@related\".\"id\" = "
+                + ownerRoot.table().sqlName() + "." + SqlNames.name(reference.value().columns().getFirst()) + ")";
+        return CodeBlock.of("($S + $L + $S)", "(SELECT ", predicate, sql);
+    }
+
+    private StoragePlan.Relation rootRelation(StoragePlan plan) {
+        return plan.relations().stream().filter(relation -> relation.depth() == 0).findFirst().orElseThrow();
+    }
+
     private List<String> queryColumns(StoragePlan plan, org.vernac.compiler.query.ResolvedQuery.Field field) {
         if(field.name().equals("id")) return List.of("id");
         if(field.name().equals("createdAt") || field.name().equals("updatedAt"))

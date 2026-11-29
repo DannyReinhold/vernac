@@ -386,11 +386,15 @@ final class VernacProjectSymbols {
         if(query!=null) {
             List<CompletionItem> result=new ArrayList<>();
             Range queryRange=new Range(position(file.text(),start),position(file.text(),end));
+            String qualifier = query.name().getText();
+            qualifier = qualifier.endsWith("." + CURSOR)
+                    ? qualifier.substring(0, qualifier.length() - CURSOR.length()) : "";
+            String qualifiedPrefix = qualifier;
             queryChoices(path,file,query).forEach((name,target)->{
-                if(name.startsWith(prefix)) {
+                if(name.startsWith(qualifiedPrefix + prefix)) {
                     var item=new CompletionItem(name);
                     item.setKind(query.parameter()?CompletionItemKind.Variable:CompletionItemKind.Field);
-                    item.setTextEdit(Either.forLeft(new TextEdit(queryRange,name)));
+                    item.setTextEdit(Either.forLeft(new TextEdit(queryRange,name.substring(qualifiedPrefix.length()))));
                     result.add(item);
                 }
             });
@@ -1284,10 +1288,36 @@ final class VernacProjectSymbols {
             if(a.parameterList()!=null) for(var p:a.parameterList().parameter()) {
                 String name=p.name==null?VernacNames.defaultMemberName(p.paramType.rawType.getText()):p.name.getText();
                 choices.put(name,queryLocation(d.symbol().sourceFile(),source,p.name==null?p.paramType:p.name));
+                if (p.referenceTarget != null && reference.name().getParent() instanceof VernacParser.RepositoryPredicateContext)
+                    addRelatedQueryChoices(source, p.referenceTarget.getText(), name, choices);
             }
         }
         return choices;
     }
+    private void addRelatedQueryChoices(Parsed owner, String target, String prefix, Map<String, Location> choices) {
+        var scope = new FileTypeScope(owner.unit(), index, namespaces);
+        var resolved = scope.resolve(target, owner.unit().location()).type().orElse(null);
+        if (!(resolved instanceof ResolvedType.Declared declared)) return;
+        var path = declared.symbol().sourceFile();
+        var source = files.get(path);
+        if (source == null) return;
+        for (var top : source.tree().topLevelDeclaration()) {
+            var aggregate = top.aggregateDefinition();
+            if (aggregate == null || !aggregate.name.getText().equals(declared.symbol().identity().name())) continue;
+            choices.put(prefix + ".id", queryLocation(path, source, aggregate.idReference()));
+            choices.put(prefix + ".createdAt", queryLocation(path, source, aggregate.name));
+            choices.put(prefix + ".updatedAt", queryLocation(path, source, aggregate.name));
+            if (aggregate.parameterList() == null) continue;
+            for (var parameter : aggregate.parameterList().parameter()) {
+                if (parameter.paramType == null || parameter.paramType.rawType == null) continue;
+                var name = parameter.name == null ? parameter.paramType : parameter.name;
+                String field = parameter.name == null
+                        ? VernacNames.defaultMemberName(parameter.paramType.rawType.getText()) : name.getText();
+                choices.put(prefix + "." + field, queryLocation(path, source, name));
+            }
+        }
+    }
+
     private boolean valueType(TypeSymbol symbol) {
         return switch (symbol.kind()) {
             case ID, VALUE_OBJECT, ENUM -> true;

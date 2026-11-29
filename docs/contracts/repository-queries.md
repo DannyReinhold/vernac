@@ -62,7 +62,7 @@ version is not a query field in this increment.
 ## Initial expression scope
 
 Explicit `=`, `!=`, `<`, `<=`, `>` and `>=` comparisons combined with `and`, `or`, `not` and parentheses; `is absent` / `is present` for
-optional root fields supported by this increment. Range predicates apply to the types with ordering support in the table below,
+optional fields. Range predicates apply to the types with ordering support in the table below,
 including root `createdAt` and `updatedAt` (Instant).
 No implicit conversion between distinct Vernac types, even if their scalar
 representations match. A non-optional parameter may compare to an optional field;
@@ -95,7 +95,7 @@ Optional built-in scalars use boxed types. A supplied filter still uses the
 ordinary exact type checks and SQL parameter binding.
 
 Value predicates address root IDs, enums and single-value objects directly
-wrapping one required supported scalar. Multi-value equality, nested field paths, nested VO
+wrapping one required supported scalar. Multi-value equality, paths through embedded value objects, nested VO
 wrappers, entity traversal and collection predicates are deferred with explicit
 compiler diagnostics. Arbitrary Java types, expressions, SQL and projections are
 not accepted. `is absent` refers to model presence, not to an arbitrary nullable
@@ -104,6 +104,25 @@ storage column; any later extension must reuse the storage plan's presence rules
 In 0.4.0, a root may declare several collections. A query selects its return type explicitly;
 the resolver checks that particular collection's element identity and list/set kind,
 rather than treating the first declaration as a default.
+
+## Filter by a related aggregate
+
+Dotted predicates can traverse one declared [global ID reference](global-id-references.md).
+For a booking with `TourId tour references Tour`, the database can filter the
+booking page before pagination:
+
+```vernac
+find offset Bookings byTourTitle(Title? title)
+    where tour.title = :title when present order by id counting;
+```
+
+The compiler resolves the target field's nominal type and the stored reference.
+The SQL uses a correlated subquery in the source selection. A null reference
+does not match a comparison, and its related field counts as absent for
+`is absent`. Filtering applies to offset pages, cursor pages and ordinary root
+queries. Ordering and returned aggregates still come from the source repository.
+This traversal is available for persisted, explicitly global roots. Tenant joins,
+sorting by related fields and SQL projection of report rows remain separate.
 
 ## Compose a report from several repositories
 

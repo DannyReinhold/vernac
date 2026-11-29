@@ -55,4 +55,18 @@ class RepositoryQuerySymbolsTest {
         assertTrue(symbols(partial).complete(repo,at(partial,":tit")).stream().anyMatch(c->c.getLabel().equals("title")));
     }
 
+    @Test void navigatesAndCompletesReferencedQueryFields() {
+        String source = "namespace model; id TourId; id BookingId; value Title(String); "
+                + "global aggregate Tour[TourId](Title title); "
+                + "global aggregate Booking[BookingId](TourId tour references Tour) list Bookings;";
+        String query = "namespace api; import model.*; repository BookingsQuery for Booking { "
+                + "find Bookings named(Title title) where tour.title = :title; }";
+        var symbols = new VernacProjectSymbols(root, Map.of(model, source, repo, query));
+        var position = at(query, "where tour.tit");
+        assertEquals(source.indexOf("Title title") + 6,
+                symbols.definition(repo, position).getFirst().getRange().getStart().getCharacter());
+        var completion = symbols.complete(repo, position).stream()
+                .filter(item -> item.getLabel().equals("tour.title")).findFirst().orElseThrow();
+        assertEquals("title", completion.getTextEdit().getLeft().getNewText());
+    }
 }

@@ -17,12 +17,16 @@ public final class QueryResolver {
             "long","Long","char","Character","String","BigInteger","BigDecimal","Year","LocalDate",
             "LocalTime","LocalDateTime","Instant","Duration","YearMonth","MonthDay");
     private final Map<String,TopLevelDefinition> definitions = new HashMap<>();
+    private final Map<AggregateNode, Path> aggregateFiles = new IdentityHashMap<>();
     private final Map<TypeNode,ResolvedType> types;
     private final List<CompilerDiagnostic> diagnostics;
     public QueryResolver(VernacProject project, Map<TypeNode,ResolvedType> types, List<CompilerDiagnostic> diagnostics) {
         this.types=types; this.diagnostics=diagnostics;
         for(var source:project.sources()) for(var d:source.unit().definitions()) {
-            if(d instanceof AggregateNode a) definitions.put(source.unit().namespace()+"."+a.name(),a);
+            if(d instanceof AggregateNode a) {
+                definitions.put(source.unit().namespace()+"."+a.name(),a);
+                aggregateFiles.put(a, source.path());
+            }
             if(d instanceof ValueObjectNode v) definitions.put(source.unit().namespace()+"."+v.name(),v);
         }
     }
@@ -86,7 +90,7 @@ public final class QueryResolver {
                 List<ResolvedQuery.Predicate> predicates=new ArrayList<>();
                 Set<String> used=new HashSet<>();
                 for(var p:method.predicates()) {
-                    var f=field(aggregate,p.field(),p.location());
+                    var f=predicateField(aggregate,p.field(),p.location(),scopes);
                     if(f==null) continue;
                     FieldNode param=null;
                     if(p.operator().equals("absent") || p.operator().equals("present")) {
@@ -131,6 +135,31 @@ public final class QueryResolver {
         lookup.type().ifPresent(v->types.put(t,v));
         return lookup.type().orElse(null);
     }
+    private ResolvedQuery.Field predicateField(AggregateNode owner, String name, SourceLocation location,
+                                                Map<Path, FileTypeScope> scopes) {
+        if (!name.contains(".")) return field(owner, name, location);
+        var parts = name.split("\\.", -1);
+        var reference = owner.fields().stream().filter(candidate -> candidate.name().equals(parts[0]))
+                .findFirst().orElse(null);
+        if (parts.length != 2 || !owner.global() || reference == null || reference.referenceTarget() == null) {
+            error(location, "Related query filters require one declared global aggregate reference and a target field: " + name);
+            return null;
+        }
+        var resolved = scopes.get(aggregateFiles.get(owner)).resolve(reference.referenceTarget(), reference.location())
+                .type().orElse(null);
+        if (!(resolved instanceof ResolvedType.Declared target)
+                || !(definitions.get(target.symbol().identity().qualifiedName()) instanceof AggregateNode aggregate)
+                || !aggregate.global()) {
+            error(location, "Related query filters require a persisted global target: " + name);
+            return null;
+        }
+        var leaf = field(aggregate, parts[1], location);
+        if (leaf == null) return null;
+        return new ResolvedQuery.Field(leaf.name(), leaf.type(), reference.type().isOptional() || leaf.optional(),
+                leaf.scalar(), leaf.accessor(), new ResolvedQuery.Reference(reference.name(),
+                        target.symbol().identity().qualifiedName()));
+    }
+
     private ResolvedQuery.Field field(AggregateNode a,String name,SourceLocation location) {
         if(name.equals("createdAt") || name.equals("updatedAt")) return new ResolvedQuery.Field(name,new ResolvedType.Builtin(Instant.class),false,"Instant","");
         if(name.equals("id")) return new ResolvedQuery.Field(name,types.get(a.idDefinition().type()),false,"UUID","value");

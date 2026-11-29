@@ -15,7 +15,7 @@ entity Stop[StopId](mut Title) validates {
 } behavior {
     modify void rename(Title title) { self.title(title); }
 } list Stops;
-aggregate Tour[TourId](Title title, Title? reference, Price price, Status status, mut Stops stops) behavior {
+global aggregate Tour[TourId](Title title, Title? reference, Price price, Status status, mut Stops stops) behavior {
     modify void renameStop(StopId id, Title title) { self.stops().by(id).orElseThrow().rename(title); }
     modify void renameAndAnnounce(StopId id, Title title) {
         self.emit(StopRenamed.create(Title.of("First")));
@@ -107,8 +107,12 @@ usecase BrowseCursor(PageToken? after, Title? title, Status? status) returns cur
 }
 
 id BookingId;
-aggregate Booking[BookingId](TourId tour, Title label) list Bookings;
+global aggregate Booking[BookingId](TourId tour references Tour, Title label) list Bookings;
 repository BookingRepository for Booking {
+    find offset Bookings byTourTitle(Title? title)
+        where tour.title = :title when present order by id counting;
+    find cursor Bookings withTourReference()
+        where tour.reference is absent order by id;
     find offset Bookings forLabel(Title label)
         where label = :label order by id counting;
 }

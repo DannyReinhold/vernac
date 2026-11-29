@@ -103,7 +103,7 @@ public class VernacCompiler {
         }
         SchemaBuilder persistence = new SchemaBuilder(project, previous, enumCodes, options);
         SchemaModel schema = persistence.build();
-        for (StoragePlan plan : persistence.plans()) files.addAll(new JdbcRepositoryGenerator(project,schema).generate(plan));
+        for (StoragePlan plan : persistence.plans()) files.addAll(new JdbcRepositoryGenerator(project,schema,persistence.plans()).generate(plan));
         for (var plan : persistence.eventPlans()) files.add(new JdbcRepositoryGenerator(project,schema).generate(plan));
         GeneratedTypeNames.check(files);
         var documented=org.vernac.compiler.vocabulary.Vocabulary.documentJava(project.project(),files);
