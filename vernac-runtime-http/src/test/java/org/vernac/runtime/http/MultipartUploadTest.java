@@ -1,0 +1,88 @@
+// Copyright 2026 Danny Reinhold
+// SPDX-License-Identifier: Apache-2.0
+package org.vernac.runtime.http;
+
+import jakarta.servlet.http.Part;
+import org.junit.jupiter.api.Test;
+import org.vernac.runtime.http.inbound.InboundHttpErrors;
+import org.vernac.runtime.http.inbound.MultipartUpload;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Proxy;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class MultipartUploadTest {
+    @Test
+    void transfersAtTheLimitAndClosesTheStreamEvenIfAReferenceEscapes() throws IOException {
+        var source = new Content(3);
+        var escaped = new AtomicReference<InputStream>();
+        var target = new ByteArrayOutputStream();
+        long copied = MultipartUpload.transfer(part(source, 3), 3, stream -> {
+            escaped.set(stream);
+            return stream.transferTo(target);
+        });
+        assertEquals(3L, copied);
+        assertArrayEquals(new byte[3], target.toByteArray());
+        assertTrue(source.closed);
+        assertThrows(IOException.class, () -> escaped.get().read());
+    }
+
+    @Test
+    void rejectsOversizedMetadataBeforeOpeningAndCountsActualBytesWhileCopying() {
+        var unopened = part(null, 4);
+        assertThrows(MultipartUpload.LimitExceeded.class,
+                () -> MultipartUpload.transfer(unopened, 3, stream -> fail("Receiver was called")));
+
+        var source = new Content(4);
+        var target = new ByteArrayOutputStream();
+        var failure = assertThrows(MultipartUpload.LimitExceeded.class,
+                () -> MultipartUpload.transfer(part(source, 2), 3, stream -> stream.transferTo(target)));
+        assertEquals(3, target.size());
+        assertTrue(source.closed);
+        assertEquals(413, InboundHttpErrors.defaultReply(failure).status());
+        assertEquals("UPLOAD_TOO_LARGE", InboundHttpErrors.defaultReply(failure).code());
+    }
+
+    @Test
+    void rejectsPartialConsumptionAndClosesOnStorageFailure() {
+        var partial = new Content(2);
+        assertThrows(IOException.class, () -> MultipartUpload.transfer(part(partial, 2), 3, InputStream::read));
+        assertTrue(partial.closed);
+
+        var aborted = new Content(2);
+        var failure = new IOException("Storage unavailable");
+        assertSame(failure, assertThrows(IOException.class,
+                () -> MultipartUpload.transfer(part(aborted, 2), 3, stream -> { throw failure; })));
+        assertTrue(aborted.closed);
+    }
+
+    private static Part part(InputStream stream, long size) {
+        return (Part) Proxy.newProxyInstance(Part.class.getClassLoader(), new Class<?>[] {Part.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getSize" -> size;
+                    case "getInputStream" -> {
+                        assertNotNull(stream, "The oversized part was opened");
+                        yield stream;
+                    }
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
+    private static final class Content extends ByteArrayInputStream {
+        private boolean closed;
+
+        private Content(int size) {
+            super(new byte[size]);
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+}

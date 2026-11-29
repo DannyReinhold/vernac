@@ -285,6 +285,21 @@ External implementation targets also follow the 0.5.0
 [shared Java implementation resolution rules](implementation-contracts.md).
 Their mapping/error-handler calling convention is unchanged.
 
+## Stream a servlet multipart part to storage
+
+A custom inbound adapter can call `MultipartUpload.transfer(part, maximumBytes, receiver)`
+from `org.vernac.runtime.http.inbound`. The receiver consumes the content synchronously,
+for example by copying it to a staging sink. The helper checks the advertised size
+and enforces the limit again as bytes are read. It closes the stream when the
+callback ends, including on rejection or storage failure. The default inbound
+error mapper returns HTTP 413 and `UPLOAD_TOO_LARGE` for a size violation.
+
+The servlet container owns multipart parsing, request limits and temporary parts.
+The helper streams an already-parsed part to the application and does not control
+how the container receives it. Stage storage writes until transfer succeeds and
+discard partial content on failure. Application policies determine authorization,
+scanning and promotion from staging.
+
 ## Endpoint access with Spring Security
 
 Both `inbound http` and `inbound mvc` accept an adapter-wide access policy

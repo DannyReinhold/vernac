@@ -106,6 +106,8 @@ public final class InboundHttpErrors {
         var authorization = authorizationReply(error);
         if (authorization.isPresent()) return authorization.get();
         error=policyError(error);
+        if(error instanceof MultipartUpload.LimitExceeded)
+            return new Reply(413,"UPLOAD_TOO_LARGE","The uploaded file exceeds its size limit.");
         if(error instanceof HttpMessageNotReadableException || error instanceof MissingRequestValueException
                 || error instanceof MethodArgumentTypeMismatchException || error instanceof WireValueException || error instanceof DtoContractException)
             return new Reply(400,"INVALID_REQUEST","Check the supplied fields and identifiers.");
