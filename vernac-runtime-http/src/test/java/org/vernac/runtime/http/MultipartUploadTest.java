@@ -150,6 +150,31 @@ class MultipartUploadTest {
         assertThrows(NoSuchFileException.class, () -> storage.openApproved(tenant, approved));
     }
 
+    @Test
+    void scannerFailureLeavesExactVersionAvailableForRetry(@TempDir Path root) throws IOException {
+        var storage = new FileUploadStorage(root);
+        UUID tenant = UUID.randomUUID();
+        UUID version = MultipartUpload.stage(part(new Content(3), 3), 3, storage.staging(tenant));
+        var stream = new AtomicReference<InputStream>();
+        assertThrows(IOException.class, () -> storage.scan(tenant, version, content -> {
+            stream.set(content);
+            assertEquals(0, content.read());
+            throw new IOException("Scanner temporarily unavailable");
+        }));
+        assertThrows(IOException.class, () -> stream.get().read());
+        assertThrows(NoSuchFileException.class, () -> storage.openApproved(tenant, version));
+        assertThrows(NoSuchFileException.class, () -> storage.scan(UUID.randomUUID(), version,
+                content -> fail("A foreign tenant's bytes reached the scanner")));
+        assertEquals(FileUploadStorage.ScanVerdict.CLEAN, storage.scan(tenant, version, content -> {
+            assertEquals(3, content.readAllBytes().length);
+            return FileUploadStorage.ScanVerdict.CLEAN;
+        }));
+        assertThrows(NoSuchFileException.class, () -> storage.openApproved(tenant, version));
+        storage.approve(tenant, version);
+        assertThrows(NoSuchFileException.class, () -> storage.scan(tenant, version,
+                content -> fail("An approved version is no longer in quarantine")));
+    }
+
     private static Part part(InputStream stream, long size) {
         return (Part) Proxy.newProxyInstance(Part.class.getClassLoader(), new Class<?>[] {Part.class},
                 (proxy, method, args) -> switch (method.getName()) {

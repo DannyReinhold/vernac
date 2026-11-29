@@ -12,6 +12,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Private local storage for immutable uploaded versions. The caller authorizes each operation. */
@@ -53,6 +54,21 @@ public final class FileUploadStorage {
 
     public InputStream openForReview(UUID tenant, UUID version) throws IOException {
         return Files.newInputStream(path(tenant, version, ".quarantine"));
+    }
+
+    public enum ScanVerdict { CLEAN, REJECTED }
+
+    @FunctionalInterface
+    public interface Scanner {
+        ScanVerdict scan(InputStream content) throws IOException;
+    }
+
+    /** Scans one quarantined version. The application records the result before approving or discarding it. */
+    public ScanVerdict scan(UUID tenant, UUID version, Scanner scanner) throws IOException {
+        Objects.requireNonNull(scanner);
+        try (var content = openForReview(tenant, version)) {
+            return Objects.requireNonNull(scanner.scan(content));
+        }
     }
 
     /** Repeating approval for the same tenant and version succeeds if it is already approved. */

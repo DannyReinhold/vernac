@@ -308,7 +308,10 @@ scanning and promotion from quarantine.
 For a local filesystem, `FileUploadStorage` supplies a private staging
 implementation. Pass the authenticated tenant's UUID to `staging`. A
 completed upload gets an opaque version UUID and starts in quarantine.
-Use `openForReview` to inspect that exact version, `approve` after a
+Use `openForReview` to inspect that exact version or `scan` to pass a scoped
+stream to a scanner adapter. A scanner returns `CLEAN` or `REJECTED`; an I/O
+failure leaves the quarantined version available for a retry. Persist the
+verdict in the application. Use `approve` after a
 successful check, or `discardQuarantined` after rejection. Only
 `openApproved` opens approved versions for download. The supplied root
 must be writable by the application only, outside the public web root,
