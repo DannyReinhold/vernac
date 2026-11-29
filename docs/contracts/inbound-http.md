@@ -309,9 +309,11 @@ For a local filesystem, `FileUploadStorage` supplies a private staging
 implementation. Pass the authenticated tenant's UUID to `staging`. A
 completed upload gets an opaque version UUID and starts in quarantine.
 Use `openForReview` to inspect that exact version or `scan` to pass a scoped
-stream to a scanner adapter. A scanner returns `CLEAN` or `REJECTED`; an I/O
-failure leaves the quarantined version available for a retry. Persist the
-verdict in the application. Use `approve` after a
+stream to a scanner adapter. The adapter must read the whole version before
+returning `CLEAN`. Storage verifies that it reached the end of the stream.
+`REJECTED` can stop at the first finding. Storage owns the stream and closes it.
+An I/O failure leaves the quarantined version available for a retry. Persist
+the verdict in the application. Use `approve` after a
 successful check, or `discardQuarantined` after rejection. Only
 `openApproved` opens approved versions for download. The supplied root
 must be writable by the application only, outside the public web root,
@@ -355,6 +357,28 @@ The job calls `discardVersion(tenant, version)`. Retrying that exact deletion
 after a crash is safe even if the previous attempt removed the bytes. Before
 opening a download, verify that the attachment is available for the caller.
 A transfer already opened before retirement can finish.
+
+### Resume interrupted file work
+
+Use [tenant event delivery](events.md) for durable work tied to an attachment.
+The application uses an attachment ID and the expected file version in each
+event. The worker uses the verified delivery tenant and loads that attachment
+again. If the attachment has advanced to another version or state, acknowledge
+the obsolete work without acting on its storage. For cleanup, retain the exact
+retired version in a durable record until deletion has been acknowledged.
+
+| Application transaction | Deferred listener |
+| --- | --- |
+| Record the staged version and emit its submission event together. | Scan the exact quarantined version. On scanner failure, let delivery retry. On a verdict, record the decision and emit the next event in the same transaction. |
+| Commit the clean verdict and the event for promotion together. | Promote the same version, then mark it available. If the move succeeds and the listener transaction rolls back, a retry repeats the idempotent move and marks it available again. |
+| Record rejection or retirement and emit the event for deletion together. | Delete the recorded version from private storage. A retry after deletion can acknowledge the already absent version. |
+
+A filesystem operation and a database commit are separate. A crash between
+staging and the first database commit can leave an unregistered file. Cleanup
+of that gap requires reconciliation against application records and active
+uploads. An unregistered file's age alone does not establish that it is safe to
+delete. Configure the event lease and scanner timeout together and expect repeat
+scans after worker crashes.
 
 ## Serve an approved binary attachment
 

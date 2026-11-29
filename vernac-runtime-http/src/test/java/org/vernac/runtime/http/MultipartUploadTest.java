@@ -175,6 +175,27 @@ class MultipartUploadTest {
                 content -> fail("An approved version is no longer in quarantine")));
     }
 
+    @Test
+    void aPartialScanCanRejectButCannotClearAVersion(@TempDir Path root) throws IOException {
+        var storage = new FileUploadStorage(root);
+        UUID tenant = UUID.randomUUID();
+        UUID version = MultipartUpload.stage(part(new Content(3), 3), 3, storage.staging(tenant));
+        assertThrows(IOException.class, () -> storage.scan(tenant, version, content -> {
+            assertEquals(0, content.read());
+            return FileUploadStorage.ScanVerdict.CLEAN;
+        }));
+        assertEquals(FileUploadStorage.ScanVerdict.REJECTED, storage.scan(tenant, version, content -> {
+            assertEquals(0, content.read());
+            return FileUploadStorage.ScanVerdict.REJECTED;
+        }));
+        assertThrows(NoSuchFileException.class, () -> storage.openApproved(tenant, version));
+        assertEquals(FileUploadStorage.ScanVerdict.CLEAN, new FileUploadStorage(root)
+                .scan(tenant, version, content -> {
+                    assertArrayEquals(new byte[3], content.readNBytes(3));
+                    return FileUploadStorage.ScanVerdict.CLEAN;
+                }));
+    }
+
     private static Part part(InputStream stream, long size) {
         return (Part) Proxy.newProxyInstance(Part.class.getClassLoader(), new Class<?>[] {Part.class},
                 (proxy, method, args) -> switch (method.getName()) {

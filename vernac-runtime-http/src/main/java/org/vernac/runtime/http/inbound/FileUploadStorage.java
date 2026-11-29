@@ -58,6 +58,7 @@ public final class FileUploadStorage {
 
     public enum ScanVerdict { CLEAN, REJECTED }
 
+    /** A clean verdict requires consuming the entire version. Rejection can stop early. */
     @FunctionalInterface
     public interface Scanner {
         ScanVerdict scan(InputStream content) throws IOException;
@@ -67,7 +68,11 @@ public final class FileUploadStorage {
     public ScanVerdict scan(UUID tenant, UUID version, Scanner scanner) throws IOException {
         Objects.requireNonNull(scanner);
         try (var content = openForReview(tenant, version)) {
-            return Objects.requireNonNull(scanner.scan(content));
+            var verdict = Objects.requireNonNull(scanner.scan(content));
+            if (verdict == ScanVerdict.CLEAN && content.read() != -1) {
+                throw new IOException("A clean scan must consume the complete file version.");
+            }
+            return verdict;
         }
     }
 
