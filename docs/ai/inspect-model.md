@@ -68,9 +68,10 @@ result also identifies the operation and parameter types. Validation IDs contain
 a declaration-local ordinal. Refresh them after a source revision changes.
 `validates` points from the rule to the declaration it belongs to. The owning
 declaration lists its rules in `validations` and reports
-`validationAvailability: unavailable` for a dependency whose contract carries
-no rule bodies. Explicit `validates` blocks are indexed. A `require` inside a
-behavior body is a guard and can be read at the behavior's source.
+`validationAvailability: unavailable` for a dependency built before the validation
+inventory was added. Rebuild such a dependency with 0.7.0 to see exported rules.
+Published rule positions are relative to the producer's source root and prefixed
+with `dependency/<module>/`. Edit those rules in the producer checkout.
 
 In MCP, pass the same filters to `list_symbols`, with `owner` in place of
 `--owner`, then use `describe_symbol` and `find_relationships` as above. To
@@ -81,6 +82,30 @@ updated file `text` to `apply_checked` on a private overlay. Inspect the new
 revision and run its scenario before saving the intended change through your
 file editor. The overlay stays in memory. For imported vocabulary, change the
 producer source and rebuild the dependency.
+
+## Inspect behavior guards, view elements and adapter mappings
+
+```sh
+vernac model list --kind guard --query TooManyToReview
+vernac model list --kind view_element --owner view:example.documents.DocumentPage --query button
+vernac model list --workspace examples/dispatch --kind mapping --owner showcase.web.TourApi
+```
+
+For MCP, send the same `kind`, `query` and `owner` to `list_symbols`. Describe
+the returned IDs. Inspect the exact revision of your source or overlay.
+
+| Kind | Details |
+| --- | --- |
+| `guard` | Native `require … else …` condition, rejection, owning operation, position and enclosing branch arms. The `guards` edge leads back to the declaration. |
+| `view_element` | Element type, parent, slot, literal or bindings as applicable, and children. Follow `contains` for repeats, empty arms, conditionals and form controls. A form includes its endpoint and path bindings. |
+| `mapping` | Adapter-local name, source and target types, implementation form and declarative assignments. Follow `uses_mapping` from a mapping or its adapter to find calls to named conversions. Java bodies and delegates are identified by implementation form. |
+
+Owners retain their existing symbol IDs. Numbered guard and view-element IDs
+are positions in the current revision. Fetch them again after editing. Change
+the reported Vernac declaration and use the same save-and-check or checked
+overlay process as for validation rules. Binary module metadata exposes declared
+rules for exported definitions and public operations. Guards, views and mappings
+are inspected in the checkout that declares them.
 
 ## Read only what you need
 

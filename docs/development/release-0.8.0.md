@@ -15,11 +15,19 @@ generated entry points. Field staging already ships on the 0.7.0 candidate. Budg
 days plus 4–6 days of contingency**, subject to the graph and mixed-version prototype in M0.
 [Acceptance scenarios and release gates](release-0.8.0-tests.md)
 
+## Release highlight
+
+**Guaranteed aggregate invariants** lets application code handle a rejected domain command and
+continue with the same aggregate and child references. The planned guarantee applies to declared
+state rules over the complete graph, including shared children and intermediate entities. The
+implementation status and evidence are recorded in [M0 feasibility](#m0-feasibility).
+[Draft release notes](../maintainers/releases/0.8.0.md)
+
 ## What changed since the original design
 
 The [October design record](entity-behavior-and-change-contexts.md) deliberately accepted direct mutation
 at the time. It proposed candidate values, stable child instances, an outer modification boundary and
-a separate, persistent sense of membership. The [0.7.0 source baseline](https://github.com/DannyReinhold/vernac/commit/8468df402e960bb717d196c03a3d1ca3cf6321fa)
+a separate, persistent sense of membership. The [original 0.7.0 source baseline](https://github.com/DannyReinhold/vernac/commit/8468df402e960bb717d196c03a3d1ca3cf6321fa)
 includes the model-inspection changes in [PR 167](https://github.com/DannyReinhold/vernac/pull/167).
 It is a development revision preceding publication. Before cutting a candidate, incorporate any subsequent
 0.7.0 release fixes and rerun the comparison.
@@ -202,6 +210,40 @@ Keep this protocol out of the public domain access views.
   resources, module compatibility and scenario selection. If existing live objects cannot be proved valid
   under a new rule revision, require fresh reconstruction or a development restart before serving that
   revision. The old revision and an unvalidated graph must never be reported as verified under the new one.
+
+## M0 feasibility
+
+The branch incorporates 0.7.0 [PR 168](https://github.com/DannyReinhold/vernac/pull/168), which extends
+model inspection to guards, views, mappings and binary modules. The original observations are now
+executable in `AggregateInvariantBaselineTest`. Its old-behavior assertions become rejection
+assertions when M1 and M2 enforce ownership and validation.
+
+`AggregateMembershipPrototypeTest` uses the production candidate store with a test-local topology
+adapter. A shared stop remains the same instance through both paths. A rejecting second parent and
+an attempt to detach one leg while its child is still owned both preserve fields and relationships.
+A foreign receiver is a technical contract error. A parent's business rule remains a domain
+validation error. The prototype uses child-before-parent validation and case-specific graph checks.
+M1 still needs generated containment descriptors and the full graph traversal.
+
+The native spike executes a typed entity local through the generated JVM bridge. This establishes
+the spelling `let stop = self primaryStop.` followed by `stop change: units.` in an aggregate
+`modify` body. Receiver authority remains the runtime's responsibility. For collection navigation,
+use a typed lookup returning an optional entity and an explicit present branch before sending a
+modification message. M3 must validate the concrete lookup and branch syntax end to end.
+
+Module export metadata from 0.7.0 carries tenant provenance and can now carry rule descriptions.
+The aggregate membership capability must have its own version. The module spike resolves a consumer
+against the producer's published descriptor and builds the consumer against a separate producer JAR.
+A test-injected hook rejects direct mutation of the bound stop and permits the corresponding tour
+command on the same Java instance. A JAR built without the hook lacks that capability. Production
+discovery and the located rebuild diagnostic belong to M1. A 0.7 mutable producer used in a protected
+graph will require rebuilding.
+
+A local timing sample on JDK 25 measured the existing three-object generated tour command in one
+JVM. It alternated two prebuilt unit values after 20,000 warm-up commands. The next 10,000 commands
+measured **0.97 µs p50** and **11.83 µs p95**, including the staging and validation already present
+in 0.7.0. This single-process baseline is a reference for the same fixture. M5 measures graph sizes,
+allocation and the packaged warm workflow separately.
 
 ## Delivery plan
 

@@ -17,7 +17,8 @@ public sealed interface NativeStatement {
     }
 
     record Let(KeywordExpression.Name name, KeywordExpression value) implements NativeStatement { }
-    record Require(KeywordExpression predicate, String rejection) implements NativeStatement { }
+    record Require(SourceLocation source, KeywordExpression predicate, String condition, String rejection)
+            implements NativeStatement { }
     record Assign(SourceLocation location, String field, KeywordExpression value) implements NativeStatement { }
     record Send(KeywordExpression expression) implements NativeStatement { }
     record Return(KeywordExpression value) implements NativeStatement { }

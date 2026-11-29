@@ -10,7 +10,18 @@ import org.vernac.compiler.ast.*;
 
 /** Versioned data, never executable source or Java serialization. */
 public record ModuleDescriptor(int formatVersion,String contractVersion,String module,String groupId,
-        String artifactId,String version,List<Definition> exports,List<Requirement> externalContracts,List<String> internalTypes,List<Component> components,boolean persistent,List<org.vernac.compiler.vocabulary.Vocabulary.Entry> vocabulary,List<UseCaseAccess> usecaseAccess) {
+        String artifactId,String version,List<Definition> exports,List<Requirement> externalContracts,List<String> internalTypes,List<Component> components,boolean persistent,List<org.vernac.compiler.vocabulary.Vocabulary.Entry> vocabulary,List<UseCaseAccess> usecaseAccess, List<PublishedValidation> validationRules) {
+    public ModuleDescriptor(int formatVersion,String contractVersion,String module,String groupId,String artifactId,String version,
+            List<Definition> exports,List<Requirement> externalContracts,List<String> internalTypes,List<Component> components,
+            boolean persistent,List<org.vernac.compiler.vocabulary.Vocabulary.Entry> vocabulary,List<UseCaseAccess> usecaseAccess) {
+        this(formatVersion,contractVersion,module,groupId,artifactId,version,exports,externalContracts,internalTypes,components,
+                persistent,vocabulary,usecaseAccess,null);
+    }
+
+    /** Producer-side source information for inspection only. Older descriptors omit this inventory. */
+    public record PublishedValidation(String owner, String scope, Method operation, String condition,
+                                      String message, String rejection, String source, int line, int column) { }
+
     public ModuleDescriptor(int formatVersion,String contractVersion,String module,String groupId,String artifactId,String version,
             List<Definition> exports,List<Requirement> externalContracts,List<String> internalTypes,List<Component> components,
             boolean persistent,List<org.vernac.compiler.vocabulary.Vocabulary.Entry> vocabulary) {
@@ -24,7 +35,7 @@ public record ModuleDescriptor(int formatVersion,String contractVersion,String m
     /** Retain the runtime/history obligation after the last current storage component is removed. */
     public ModuleDescriptor withPersistentHistory() {
         return new ModuleDescriptor(formatVersion,contractVersion,module,groupId,artifactId,version,exports,externalContracts,
-                internalTypes,components,true,vocabulary,usecaseAccess);
+                internalTypes,components,true,vocabulary,usecaseAccess,validationRules);
     }
     public boolean activatable() {
         return persistent || components.stream().anyMatch(c->org.vernac.runtime.application.ActivationPlan.isFunctionalKind(c.kind()));
@@ -163,6 +174,7 @@ public record ModuleDescriptor(int formatVersion,String contractVersion,String m
         if(formatVersion!=1 || !CONTRACT.equals(contractVersion))throw new IllegalArgumentException("Unsupported Vernac module format/contract version; expected " + CONTRACT + ". Rebuild producer and consumer artifacts.");
         usecaseAccess=Objects.requireNonNull(usecaseAccess,"Missing module authorization inventory; rebuild the producer").stream().sorted(Comparator.comparing(UseCaseAccess::identity)).toList();
         vocabulary=vocabulary==null?List.of():List.copyOf(vocabulary);
+        if (validationRules != null) validationRules = List.copyOf(validationRules);
         components=components==null?List.of():components.stream().sorted(Comparator.comparing(Component::identity)).toList();
         exports=List.copyOf(exports);externalContracts=List.copyOf(externalContracts);internalTypes=internalTypes==null?List.of():List.copyOf(internalTypes);
         Objects.requireNonNull(module);Objects.requireNonNull(groupId);Objects.requireNonNull(artifactId);Objects.requireNonNull(version);

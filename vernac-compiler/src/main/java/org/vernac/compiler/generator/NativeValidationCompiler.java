@@ -515,9 +515,18 @@ public final class NativeValidationCompiler {
 
     private Typed call(KeywordExpression.Message message, MethodNode.Mode effect) {
         if (owner instanceof UseCaseNode useCase) return applicationCall(useCase, message, effect);
-        if (!(message.receiver() instanceof KeywordExpression.Name name) || !name.name().equals("self"))
-            throw error(message, "Native keyword sends currently require self as receiver");
-        return domainCall(owner, self(), message, effect);
+        if (message.receiver() instanceof KeywordExpression.Name name && name.name().equals("self"))
+            return domainCall(owner, self(), message, effect);
+        if (effect == MethodNode.Mode.MODIFY && owner instanceof AggregateNode
+                && message.receiver() instanceof KeywordExpression.Name name && hasBinding(name.name())) {
+            var receiver = binding(name);
+            if (!receiver.optional() && receiver.type() instanceof ResolvedType.Declared declared
+                    && definition(declared) instanceof EntityNode entity) {
+                var target = CodeBlock.of("(($T) $L)", ResolvedJavaTypes.javaType(declared), receiver.code());
+                return domainCall(entity, target, message, effect);
+            }
+        }
+        throw error(message, "Expected self or a non-optional entity binding in an aggregate modify behavior");
     }
 
     private Typed domainCall(TopLevelDefinition receiver, CodeBlock target, KeywordExpression.Message message,
@@ -651,6 +660,7 @@ public final class NativeValidationCompiler {
                     case RepositoryNode repository -> repository.name().equals(identity.name());
                     case EventNode event -> event.name().equals(identity.name());
                     case AggregateNode aggregate -> aggregate.name().equals(identity.name());
+                    case EntityNode entity -> entity.name().equals(identity.name());
                     default -> false;
                 }).findFirst().orElse(null);
     }
@@ -700,6 +710,10 @@ public final class NativeValidationCompiler {
                 }
             } else if (name.name().equals("self")) {
                 completeDomain(owner, effect);
+            } else if (effect == MethodNode.Mode.MODIFY && owner instanceof AggregateNode && hasBinding(name.name())) {
+                var local = binding(name);
+                if (!local.optional() && local.type() instanceof ResolvedType.Declared declared
+                        && definition(declared) instanceof EntityNode entity) completeDomain(entity, effect);
             }
             if (!name.name().equals("self") && !hasBinding(name.name())) {
                 var type = scopeFor(owner).resolve(name.name(), name.location()).type().orElse(null);
