@@ -17,6 +17,21 @@ paths. Relationships are direct, compiler-confirmed references. An event edge id
 emission in a native body, and a scenario edge identifies a declared reference. Neither is runtime
 trace evidence. Generic text editing and the existing structured previews remain available for changes.
 
+## Glossary and validation coverage
+
+| Step | Implementation | Acceptance |
+| --- | --- | --- |
+| 1 | Index parsed workspace and exported dependency terms alongside executable symbols. Give terms their own namespace and name identity. | Query standalone, quoted and model-associated terms with full documentation and follow `documents` edges for exact associations. |
+| 2 | Index explicit validation rules on domain declarations, usecases and service/adapter methods. | Query native and Java-style conditions, rejections or messages, source locations and owners. Mark dependency implementation rules unavailable. |
+| 3 | Use checked source edits for terms and rules. | A valid overlay edit updates both kinds of query. A rejected edit preserves the previous revision. Saved source remains unchanged until explicitly edited. |
+| 4 | Verify installed CLI and MCP parity and update the task guide. | A shell or MCP agent can scope its query, change a rule or term and verify the same model. |
+
+The index covers declared symbols and explicit validation rules. Nested view
+elements, adapter mappings and behavior statements are read at their owning
+declarations. Opaque Java bodies and private implementation details of dependency
+modules are outside the resolved workspace model. The generic edit path works
+for saved or overlay Vernac source using the supported source roots.
+
 For the Vellon model comparison, give each candidate the same pinned ticket, checkout and tool
 budget. Compare file-based work with and without inspection access. Score correct symbol and scenario
 selection, the resulting Vernac diff and actual tests before comparing tokens, file reads and time.

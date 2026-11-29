@@ -125,7 +125,7 @@ public final class ScenarioCli {
         };
         if (operation == null) return usage(output);
         var fields = switch (operation) {
-            case "listSymbols" -> Set.of("namespace", "module", "kind", "query", "offset", "limit");
+            case "listSymbols" -> Set.of("namespace", "module", "kind", "query", "owner", "offset", "limit");
             case "describeSymbol" -> Set.of("symbol");
             default -> Set.of("symbol", "direction", "kind", "offset", "limit");
         };

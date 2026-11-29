@@ -75,7 +75,7 @@ final class VernacMcpServer {
                     Map.of("scenario", TEXT), "scenario"),
             tool("list_symbols", "listSymbols", "Search saved Vernac symbols by namespace, module, kind or name. Supply client and revision for a private overlay.",
                     inspectionFields(Map.of("namespace", TEXT, "module", TEXT, "kind", TEXT, "query", TEXT,
-                            "offset", REVISION, "limit", PAGE_LIMIT))),
+                            "owner", TEXT, "offset", REVISION, "limit", PAGE_LIMIT))),
             tool("describe_symbol", "describeSymbol", "Read a symbol's contract and source position using its exact ID. Supply client and revision for an overlay.",
                     inspectionFields(Map.of("symbol", TEXT)), "symbol"),
             tool("find_relationships", "findRelationships", "Follow direct typed relationships for a symbol. Supply client and revision for an overlay.",

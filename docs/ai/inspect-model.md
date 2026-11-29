@@ -44,6 +44,44 @@ get the session's `workspace_revision`, refresh with `check_saved`, and use that
 returned revision for `open_overlay`. On `stale_revision`, reconcile the current
 overlay revision before continuing.
 
+## Read and change terms and validation rules
+
+List terms in a namespace or validation rules on a declaration. Copy the exact
+ID from the results before describing a symbol or following its edges.
+
+```sh
+vernac model list --kind term --namespace example.documents
+vernac model list --kind validation --owner example.documents.Document
+vernac model describe --symbol example.documents.Document
+vernac model list --kind validation --query EmptyDocumentTitle
+```
+
+A term description includes its name, description, examples, notes and source
+position. A term ID has the form `term:<namespace>:<name>`. The `documents` edge
+points to the same-named modeled definition when one exists. A standalone or
+quoted term can be queried by its own ID.
+
+A validation description includes the condition source, language, owning
+declaration, position and rejection code or message. Its `scope` distinguishes
+`state`, usecase `input` and `operation_input`. For method input validation, the
+result also identifies the operation and parameter types. Validation IDs contain
+a declaration-local ordinal. Refresh them after a source revision changes.
+`validates` points from the rule to the declaration it belongs to. The owning
+declaration lists its rules in `validations` and reports
+`validationAvailability: unavailable` for a dependency whose contract carries
+no rule bodies. Explicit `validates` blocks are indexed. A `require` inside a
+behavior body is a guard and can be read at the behavior's source.
+
+In MCP, pass the same filters to `list_symbols`, with `owner` in place of
+`--owner`, then use `describe_symbol` and `find_relationships` as above. To
+change a term or rule, open its reported file and edit the relevant block.
+With a shell editor, save and run `vernac check --warm` and the affected scenario.
+With MCP, send a `put` edit with the workspace-relative `path` and complete
+updated file `text` to `apply_checked` on a private overlay. Inspect the new
+revision and run its scenario before saving the intended change through your
+file editor. The overlay stays in memory. For imported vocabulary, change the
+producer source and rebuild the dependency.
+
 ## Read only what you need
 
 - Use `namespace` for a namespace and its descendants, or `module` for a

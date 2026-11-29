@@ -5,6 +5,9 @@ package org.vernac.compiler.pipeline;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.vernac.compiler.application.ApplicationDefinition;
+import org.vernac.compiler.modules.ModuleContracts;
+import org.vernac.compiler.modules.ModuleDefinition;
+import org.vernac.compiler.persistence.SchemaModel;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
@@ -67,6 +70,49 @@ class ScenarioDaemonTest {
         assertEquals(1, replies.get(3).at("/result/type/fields").size());
         assertEquals("stale_revision", replies.get(4).at("/error/code").asText());
         assertEquals(0, workspace.revision());
+    }
+
+    @Test
+    void distinguishesPublishedTermsFromUnavailableDependencyValidationRules() throws Exception {
+        Path producer = root.resolve("producer");
+        Path sales = Files.createDirectories(producer.resolve("sales"));
+        Files.writeString(sales.resolve("amount.vernac"), """
+                namespace sales;
+                term Amount { description "An amount published to consumers."; }
+                term "Producer concept" { description "Internal vocabulary."; }
+                value Amount(int units) validates { require self units >= 0 else NegativeAmount. };
+                """);
+        var compiler = new VernacCompiler();
+        var model = compiler.analyzeProject(producer);
+        var manifest = ModuleDefinition.parse(producer.resolve("vernac-module.vmodule"),
+                "module sales.api { export sales.Amount; }");
+        var generated = compiler.generate(model, SchemaModel.empty(), Map.of()).generatedFiles();
+        var dependency = ModuleContracts.publish(manifest, model, generated, "example", "sales", "1", List.of());
+
+        var sources = Map.of(Path.of("src/main/vernac/app/reference.vernac"), """
+                namespace app;
+                term "sales.Amount" { description "A quoted concept."; }
+                value Reference(int number);
+                """);
+        ScenarioRunSession.Executor unused = request -> fail("model operations must not execute tests");
+        var workspace = new ScenarioWorkspace(root, sources, Map.of(), List.of(dependency), unused, null);
+        var json = JsonMapper.builder().build();
+        var terms = json.valueToTree(workspace.inspect(0, "listSymbols",
+                json.readTree("{\"kind\":\"term\",\"module\":\"sales.api\"}")));
+        assertEquals(1, terms.path("symbols").size());
+        assertEquals("term:sales:Amount", terms.at("/symbols/0/id").asText());
+        assertEquals("dependency", terms.at("/symbols/0/origin").asText());
+
+        var term = json.valueToTree(workspace.inspect(0, "describeSymbol",
+                json.readTree("{\"symbol\":\"term:sales:Amount\"}")));
+        assertEquals("An amount published to consumers.", term.path("description").asText());
+        var definition = json.valueToTree(workspace.inspect(0, "describeSymbol",
+                json.readTree("{\"symbol\":\"sales.Amount\"}")));
+        assertEquals("unavailable", definition.path("validationAvailability").asText());
+        assertTrue(definition.path("validations").isEmpty());
+        var quoted = json.valueToTree(workspace.inspect(0, "findRelationships",
+                json.readTree("{\"symbol\":\"term:app:sales.Amount\",\"kind\":\"documents\"}")));
+        assertTrue(quoted.path("relationships").isEmpty());
     }
 
     @Test
