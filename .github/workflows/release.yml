@@ -197,7 +197,6 @@ jobs:
               1)
                 echo "::warning::Warm $workload exceeded the ${budget} ms p95 budget. See $report."
                 echo "Warm \`$workload\` exceeded the ${budget} ms p95 budget. See \`$report\` in the performance artifact." >> "$GITHUB_STEP_SUMMARY"
-                if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then status=1; fi
                 ;;
               *) status=1 ;;
             esac

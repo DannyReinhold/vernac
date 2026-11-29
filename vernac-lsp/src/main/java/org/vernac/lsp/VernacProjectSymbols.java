@@ -1102,6 +1102,8 @@ final class VernacProjectSymbols {
                     references.add(new WebReference(endpoint.generatedView, endpoint));
                 for (var target : Arrays.asList(endpoint.redirectEndpoint, endpoint.redirectFallback))
                     if (webContains(target, point, completion)) references.add(new WebReference(target, endpoint));
+            } else if (node instanceof VernacParser.WebSlotFillContext fill) {
+                if (webContains(fill.name, point, completion)) references.add(new WebReference(fill.name, fill));
             } else if (node instanceof VernacParser.WebViewElementContext element) {
                 for (var name : Arrays.asList(element.componentName, element.adapter, element.endpoint)) {
                     if (webContains(name, point, completion)) references.add(new WebReference(name, element));
@@ -1127,6 +1129,24 @@ final class VernacProjectSymbols {
             }
             return choices;
         }
+        if (reference.owner() instanceof VernacParser.WebSlotFillContext fill
+                && fill.getParent() instanceof VernacParser.WebViewElementContext include
+                && include.componentName != null) {
+            for (var entry : files.entrySet()) {
+                var candidate = entry.getValue();
+                if (!candidate.unit().namespace().equals(file.unit().namespace())) continue;
+                for (var top : candidate.tree().topLevelDeclaration()) {
+                    var component = top.webViewDefinition();
+                    if (component == null || component.component == null || component.name == null
+                            || !component.name.getText().equals(include.componentName.getText())) continue;
+                    walk(component, node -> {
+                        if (node instanceof VernacParser.WebViewElementContext slot && slot.slotName != null)
+                            choices.put(slot.slotName.getText(), queryLocation(entry.getKey(), candidate, slot.slotName));
+                    });
+                }
+            }
+            return choices;
+        }
         var element = reference.owner() instanceof VernacParser.WebViewElementContext view ? view : null;
         for (var entry : files.entrySet()) {
             var candidate = entry.getValue();
@@ -1145,7 +1165,8 @@ final class VernacProjectSymbols {
                     choices.put(adapter.name.getText(), queryLocation(entry.getKey(), candidate, adapter.name));
                 } else if (adapter.name.getText().equals(element.adapter.getText())) {
                     for (var route : adapter.inboundEndpoint()) {
-                        if (route.name != null && route.verb != null && Set.of("GET", "POST").contains(route.verb.getText()))
+                        if (route.name != null && route.verb != null && (route.verb.getText().equals("GET")
+                                || element.link == null && route.verb.getText().equals("POST")))
                             choices.put(route.name.getText(), queryLocation(entry.getKey(), candidate, route.name));
                     }
                 }

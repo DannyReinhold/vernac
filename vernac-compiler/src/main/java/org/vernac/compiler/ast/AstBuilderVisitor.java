@@ -99,21 +99,35 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         if (ctx.getStart().getText().equals("count"))
             return new WebViewNode.Count(location, ctx.path.getText(), style.orElseThrow());
         if (ctx.componentName != null) {
-            return new WebViewNode.Include(location, ctx.componentName.getText(), ctx.path.getText());
+            return new WebViewNode.Include(location, ctx.componentName.getText(), ctx.path.getText(),
+                    ctx.webSlotFill().stream().map(fill -> new WebViewNode.Fill(toLocation(fill), fill.name.getText(),
+                            fill.webViewGroup().webViewElement().stream().map(this::webElement).toList())).toList());
         }
+        if (ctx.slot != null)
+            return new WebViewNode.Slot(location, ctx.slotName.getText(), ctx.webViewGroup().stream().findFirst()
+                    .map(group -> group.webViewElement().stream().map(this::webElement).toList()));
         if (ctx.conditional != null)
-            return new WebViewNode.Conditional(location, ctx.path.getText(), ctx.constant.getText(),
-                    ctx.webViewGroup().getFirst().webViewElement().stream().map(this::webElement).toList());
+            return new WebViewNode.Conditional(location, ctx.path.getText(),
+                    ctx.booleanValue == null ? ctx.constant.getText() : ctx.booleanValue.getText(), ctx.booleanValue != null,
+                    ctx.webViewGroup().getFirst().webViewElement().stream().map(this::webElement).toList(),
+                    ctx.webViewGroup().size() == 1 ? List.of()
+                            : ctx.webViewGroup().getLast().webViewElement().stream().map(this::webElement).toList());
         if (ctx.pagination != null)
             return new WebViewNode.Pagination(location, ctx.path.getText(), errorString(ctx.route.getText(), location), style);
-        if (ctx.link != null)
-            return new WebViewNode.Link(location, errorString(ctx.literal.getText(), location), errorString(ctx.route.getText(), location), style);
+        if (ctx.link != null && ctx.route != null)
+            return new WebViewNode.Link(location, errorString(ctx.literal.getText(), location),
+                    errorString(ctx.route.getText(), location), style, Optional.empty());
         if (ctx.adapter != null) {
-            return new WebViewNode.Form(location, ctx.adapter.getText(), ctx.endpoint.getText(),
-                    ctx.webPathBinding().stream().map(binding -> new MappingAssignmentNode(toLocation(binding),
-                            binding.field.getText(), List.of(binding.value.getText()), Optional.empty())).toList(),
-                    ctx.webQueryBinding().stream().map(binding -> new MappingAssignmentNode(toLocation(binding),
-                            binding.field.getText(), List.of(binding.value.getText()), Optional.empty())).toList(),
+            var paths = ctx.webPathBinding().stream().map(binding -> new MappingAssignmentNode(toLocation(binding),
+                    binding.field.getText(), List.of(binding.value.getText()), Optional.empty())).toList();
+            var queries = ctx.webQueryBinding().stream().map(binding -> new MappingAssignmentNode(toLocation(binding),
+                    binding.field.getText(), List.of(binding.value.getText()), Optional.empty())).toList();
+            String adapter = ctx.adapter.getText();
+            String endpoint = ctx.endpoint.getText();
+            if (ctx.link != null)
+                return new WebViewNode.Link(location, errorString(ctx.literal.getText(), location), "", style,
+                        Optional.of(new WebViewNode.Destination(adapter, endpoint, paths, queries)));
+            return new WebViewNode.Form(location, adapter, endpoint, paths, queries,
                     ctx.webFormElement().stream().map(this::formControl).toList(), style);
         }
         if (ctx.item != null) {

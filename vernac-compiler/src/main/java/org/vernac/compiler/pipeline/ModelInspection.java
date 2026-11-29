@@ -316,6 +316,7 @@ final class ModelInspection {
                 case WebViewNode.Copy ignored -> "copy";
                 case WebViewNode.Count ignored -> "count";
                 case WebViewNode.Include ignored -> "include";
+                case WebViewNode.Slot ignored -> "slot";
                 case WebViewNode.Text text -> text.heading() ? "heading" : "text";
                 case WebViewNode.Repeat ignored -> "repeat";
                 case WebViewNode.Form ignored -> "form";
@@ -330,6 +331,11 @@ final class ModelInspection {
                     details.put("style", group.style());
                     details.put("body", indexElements(owner, id, "body", group.body()));
                 }
+                case WebViewNode.Slot placeholder -> {
+                    details.put("name", placeholder.name());
+                    details.put("required", placeholder.fallback().isEmpty());
+                    placeholder.fallback().ifPresent(body -> details.put("fallback", indexElements(owner, id, "fallback", body)));
+                }
                 case WebViewNode.Copy copy -> {
                     details.put("tag", copy.tag());
                     details.put("style", copy.style());
@@ -343,6 +349,12 @@ final class ModelInspection {
                 case WebViewNode.Include include -> {
                     details.put("component", include.component());
                     details.put("argument", include.argument());
+                    if (!include.fills().isEmpty()) {
+                        var fills = new LinkedHashMap<String, List<String>>();
+                        for (var fill : include.fills())
+                            fills.put(fill.name(), indexElements(owner, id, "fill." + fill.name(), fill.body()));
+                        details.put("fills", fills);
+                    }
                 }
                 case WebViewNode.Text text -> {
                     text.literal().ifPresent(literal -> details.put("literal", literal));
@@ -387,6 +399,9 @@ final class ModelInspection {
                     details.put("path", condition.path());
                     details.put("constant", condition.constant());
                     details.put("body", indexElements(owner, id, "body", condition.body()));
+                    if (condition.booleanCondition()) details.put("boolean", true);
+                    if (!condition.alternative().isEmpty())
+                        details.put("otherwise", indexElements(owner, id, "otherwise", condition.alternative()));
                 }
                 case WebViewNode.Pagination pagination -> {
                     details.put("path", pagination.path());
@@ -395,7 +410,13 @@ final class ModelInspection {
                 }
                 case WebViewNode.Link link -> {
                     details.put("label", link.label());
-                    details.put("route", link.route());
+                    if (link.destination().isEmpty()) details.put("route", link.route());
+                    link.destination().ifPresent(destination -> {
+                        details.put("adapter", destination.adapter());
+                        details.put("endpoint", destination.endpoint());
+                        details.put("pathBindings", destination.paths().stream().map(this::assignment).toList());
+                        details.put("queryBindings", destination.queries().stream().map(this::assignment).toList());
+                    });
                     link.style().ifPresent(style -> details.put("style", style));
                 }
             }

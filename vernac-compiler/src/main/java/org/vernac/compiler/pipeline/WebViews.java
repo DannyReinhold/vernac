@@ -86,7 +86,7 @@ public final class WebViews {
                     var componentScope = new HashMap<String, Expression>();
                     model.forEach((name, type) -> componentScope.put(name, new Expression(name, type)));
                     activeComponents.add(template);
-                    elements(new StringBuilder(), view.elements(), namespace, mapping, componentScope, false);
+                    elements(new StringBuilder(), view.elements(), namespace, mapping, componentScope, false, new SlotScope(null, null, Map.of(), new HashSet<>()));
                     activeComponents.remove(template);
                     continue;
                 }
@@ -116,7 +116,7 @@ public final class WebViews {
                         .append("<p role=\"alert\" th:if=\"${error != null}\" th:text=\"${error.message()}\"></p>\n");
                 var viewScope = new HashMap<String, Expression>();
                 model.forEach((name, type) -> viewScope.put(name, new Expression(name, type)));
-                elements(html, view.elements(), namespace, mapping, viewScope, false);
+                elements(html, view.elements(), namespace, mapping, viewScope, false, null);
                 templates.put(template + ".html", html.append("</main></body></html>\n").toString());
             }
         }
@@ -148,8 +148,11 @@ public final class WebViews {
             error(location, "An MVC error view requires a declared page without a model: " + name);
     }
 
+    private record SlotScope(Map<String, Expression> caller, SlotScope outer,
+                             Map<String, WebViewNode.Fill> fills, Set<String> seen) {}
+
     private void elements(StringBuilder html, List<WebViewNode.Element> elements, String namespace,
-                          MappingResolver mapping, Map<String, Expression> model, boolean repeated) {
+                          MappingResolver mapping, Map<String, Expression> model, boolean repeated, SlotScope slots) {
         for (var element : elements) {
             switch (element) {
                 case WebViewNode.Group group -> {
@@ -158,7 +161,7 @@ public final class WebViews {
                         continue;
                     }
                     html.append('<').append(group.tag()).append(style(Optional.of(group.style()))).append(">\n");
-                    elements(html, group.body(), namespace, mapping, model, repeated);
+                    elements(html, group.body(), namespace, mapping, model, repeated, slots);
                     html.append("</").append(group.tag()).append(">\n");
                 }
                 case WebViewNode.Copy copy -> {
@@ -195,11 +198,11 @@ public final class WebViews {
                     scope.put(repeat.item(), new Expression(variable, value.type().element()));
                     html.append("<ul").append(style(repeat.style())).append("><li th:each=\"").append(variable).append(" : ${").append(collection)
                             .append("}\">\n");
-                    elements(html, repeat.body(), namespace, mapping, scope, true);
+                    elements(html, repeat.body(), namespace, mapping, scope, true, slots);
                     html.append("</li></ul>\n");
                     if (!repeat.empty().isEmpty()) {
                         html.append("<div th:if=\"${").append(collection).append(".isEmpty()}\">\n");
-                        elements(html, repeat.empty(), namespace, mapping, model, repeated);
+                        elements(html, repeat.empty(), namespace, mapping, model, repeated, slots);
                         html.append("</div>\n");
                     }
                 }
@@ -212,13 +215,36 @@ public final class WebViews {
                     } else if (value != null && activeComponents.add(key)) {
                         var parameter = component.model().orElseThrow();
                         var type = mapping.resolveType(parameter.type());
-                        if (type != null && type.javaType().equals(value.type().javaType()))
-                            elements(html, component.elements(), namespace, mapping, Map.of(parameter.name(), value), repeated);
-                        else if (type != null)
+                        if (type != null && type.javaType().equals(value.type().javaType())) {
+                            var fills = new LinkedHashMap<String, WebViewNode.Fill>();
+                            for (var fill : include.fills())
+                                if (fills.putIfAbsent(fill.name(), fill) != null)
+                                    error(fill.location(), "Duplicate slot fill " + fill.name());
+                            var scope = new SlotScope(model, slots, fills, new HashSet<>());
+                            elements(html, component.elements(), namespace, mapping, Map.of(parameter.name(), value), repeated, scope);
+                            for (var fill : fills.values())
+                                if (!scope.seen().contains(fill.name()))
+                                    error(fill.location(), "Unknown component slot " + fill.name());
+                        } else if (type != null)
                             error(include.location(), "Component argument does not match " + parameter.type().name());
                         activeComponents.remove(key);
                     } else if (value != null) {
                         error(include.location(), "Cyclic view component " + include.component());
+                    }
+                }
+                case WebViewNode.Slot placeholder -> {
+                    if (slots == null) {
+                        error(placeholder.location(), "A slot belongs to a view component.");
+                    } else if (!slots.seen().add(placeholder.name())) {
+                        error(placeholder.location(), "Duplicate component slot " + placeholder.name());
+                    } else {
+                        var fill = slots.fills().get(placeholder.name());
+                        if (fill != null)
+                            elements(html, fill.body(), namespace, mapping, slots.caller(), repeated, slots.outer());
+                        else if (placeholder.fallback().isPresent())
+                            elements(html, placeholder.fallback().orElseThrow(), namespace, mapping, model, repeated, slots);
+                        else if (slots.caller() != null)
+                            error(placeholder.location(), "Missing required slot " + placeholder.name());
                     }
                 }
                 case WebViewNode.Conditional conditional -> {
@@ -233,21 +259,27 @@ public final class WebViews {
                                     .filter(type -> type.name().equals(symbol.identity().name()))
                                     .flatMap(type -> type.enumConstants().stream())
                                     .anyMatch(constant -> constant.name().equals(conditional.constant()));
-                    if (!hasConstant) {
-                        error(conditional.location(), "A view condition requires a declared enum constant.");
+                    boolean valid = conditional.booleanCondition()
+                            ? value.type().identity().equals("java.lang.Boolean") : hasConstant;
+                    if (!valid) {
+                        error(conditional.location(), conditional.booleanCondition()
+                                ? "A true/false view condition requires a boolean field."
+                                : "A view condition requires a declared enum constant.");
                         continue;
                     }
-                    html.append("<div th:if=\"${").append(value.java())
-                            .append(".name() == '").append(conditional.constant()).append("'}\">\n");
-                    elements(html, conditional.body(), namespace, mapping, model, repeated);
+                    String predicate = value.java() + (conditional.booleanCondition()
+                            ? " == " + conditional.constant() : ".name() == '" + conditional.constant() + "'");
+                    html.append("<div th:if=\"${").append(predicate).append("}\">\n");
+                    elements(html, conditional.body(), namespace, mapping, model, repeated, slots);
                     html.append("</div>\n");
+                    if (!conditional.alternative().isEmpty()) {
+                        html.append("<div th:unless=\"${").append(predicate).append("}\">\n");
+                        elements(html, conditional.alternative(), namespace, mapping, model, repeated, slots);
+                        html.append("</div>\n");
+                    }
                 }
                 case WebViewNode.Pagination paging -> pagination(html, paging, model, mapping);
-                case WebViewNode.Link link -> {
-                    if (!staticRoute(link.route())) error(link.location(), "A link requires a static application path.");
-                    else html.append("<a").append(style(link.style())).append(" th:href=\"@{").append(link.route()).append("}\">")
-                            .append(escape(link.label())).append("</a>\n");
-                }
+                case WebViewNode.Link link -> link(html, link, namespace, model, mapping);
                 case WebViewNode.Form form -> form(html, form, namespace, model, mapping);
             }
         }
@@ -335,15 +367,56 @@ public final class WebViews {
         return new Expression(java.toString(), type);
     }
 
-    private void form(StringBuilder html, WebViewNode.Form form, String namespace,
-                      Map<String, Expression> model, MappingResolver mapping) {
-        var adapter = project.project().sources().stream()
+    private InboundHttpAdapterNode localMvcAdapter(String namespace, String name) {
+        return project.project().sources().stream()
                 .filter(source -> source.unit().namespace().equals(namespace))
                 .flatMap(source -> source.unit().definitions().stream())
                 .filter(InboundHttpAdapterNode.class::isInstance)
                 .map(InboundHttpAdapterNode.class::cast)
-                .filter(candidate -> candidate.name().equals(form.adapter()) && candidate.mvc())
+                .filter(candidate -> candidate.name().equals(name) && candidate.mvc())
                 .findFirst().orElse(null);
+    }
+
+    private void link(StringBuilder html, WebViewNode.Link link, String namespace,
+                      Map<String, Expression> model, MappingResolver mapping) {
+        String route = link.route();
+        Map<String, String> values = new LinkedHashMap<>();
+        if (link.destination().isPresent()) {
+            var destination = link.destination().orElseThrow();
+            var adapter = localMvcAdapter(namespace, destination.adapter());
+            var endpoint = adapter == null ? null : adapter.endpoints().stream()
+                    .filter(e -> e.name().equals(destination.endpoint()) && e.verb().equals("GET"))
+                    .findFirst().orElse(null);
+            if (endpoint == null) {
+                error(link.location(), "A named view link requires a local MVC GET endpoint.");
+                return;
+            }
+            route = InboundResolver.join(adapter.base(), endpoint.route());
+            actionParameters(values, destination.paths(), "path", endpoint, model, mapping);
+            actionParameters(values, destination.queries(), "query", endpoint, model, mapping);
+            if (!staticRoute(route.replaceAll("\\{[A-Za-z_][A-Za-z0-9_]*}", "x"))
+                    || endpoint.bindings().stream().anyMatch(binding -> !binding.repeated()
+                        && !binding.type().isOptional() && binding.defaultValue().isEmpty()
+                        && (!Set.of("path", "query").contains(binding.kind()) || !values.containsKey(binding.externalName())))) {
+                error(link.location(), "A named view link must supply every required path and query value.");
+                return;
+            }
+        } else if (!staticRoute(route)) {
+            error(link.location(), "A link requires a static application path.");
+            return;
+        }
+        html.append("<a").append(style(link.style())).append(" th:href=\"@{").append(route);
+        appendUrlParameters(html, values);
+        html.append("}\">").append(escape(link.label())).append("</a>\n");
+    }
+
+    private static void appendUrlParameters(StringBuilder html, Map<String, String> values) {
+        if (!values.isEmpty()) html.append('(').append(String.join(",", values.values())).append(')');
+    }
+
+    private void form(StringBuilder html, WebViewNode.Form form, String namespace,
+                      Map<String, Expression> model, MappingResolver mapping) {
+        var adapter = localMvcAdapter(namespace, form.adapter());
         if (adapter == null) {
             error(form.location(), "A form requires a local MVC adapter: " + form.adapter());
             return;
@@ -379,7 +452,7 @@ public final class WebViews {
         }
         html.append("<form").append(style(form.style())).append(" method=\"")
                 .append(read ? "get" : "post").append("\" th:action=\"@{").append(route);
-        if (!pathValues.isEmpty()) html.append('(').append(String.join(",", pathValues.values())).append(')');
+        appendUrlParameters(html, pathValues);
         html.append("}\">\n");
         Set<String> fields = new HashSet<>();
         for (var control : form.controls()) {
@@ -417,7 +490,7 @@ public final class WebViews {
                 continue;
             }
             var value = expression(assignment.path().getFirst(), assignment.location(), model, mapping);
-            var target = mapping.resolveType(binding.type());
+            var target = mapping.resolveType(new TypeNode(binding.type().location(), binding.type().name()));
             if (value == null || target == null) continue;
             if (!value.type().identity().equals(target.identity())) {
                 error(assignment.location(), "Form " + kind + " value must match " + binding.type().name());

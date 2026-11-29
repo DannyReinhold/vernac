@@ -228,18 +228,23 @@ webViewDefinition
     ;
 webViewParameter : modelType=pageType name=variableName ;
 webViewElement
-    : 'include' componentName=typeName '(' path=qualifiedName ')' ';'
+    : 'include' componentName=typeName '(' path=qualifiedName ')' (';' | '{' webSlotFill+ '}')
+    | slot='slot' slotName=variableName (';' | webViewGroup)
     | 'group' tag=variableName 'style' style=variableName webViewGroup
     | 'copy' tag=variableName 'style' style=variableName (literal=STRING_LITERAL | path=qualifiedName) ';'
     | 'count' path=qualifiedName 'style' style=variableName ';'
     | 'heading' literal=STRING_LITERAL ';'
     | 'text' (literal=STRING_LITERAL | path=qualifiedName) ';'
     | 'list' path=qualifiedName 'as' item=variableName ('style' style=variableName)? webViewGroup ('empty' webViewGroup)?
-    | conditional='when' path=qualifiedName 'is' constant=typeName webViewGroup
+    | conditional='when' path=qualifiedName 'is' (constant=typeName | booleanValue=('true' | 'false')) webViewGroup ('otherwise' webViewGroup)?
     | pagination='pagination' path=qualifiedName 'at' route=STRING_LITERAL ('style' style=variableName)? ';'
-    | link='link' literal=STRING_LITERAL 'to' route=STRING_LITERAL ('style' style=variableName)? ';'
+    | link='link' literal=STRING_LITERAL 'to'
+      (route=STRING_LITERAL ('style' style=variableName)? ';'
+      | adapter=typeName '.' endpoint=methodName ('style' style=variableName)?
+        ('{' webPathBinding* webQueryBinding* '}' | ';'))
     | 'form' 'submit' adapter=typeName '.' endpoint=methodName ('style' style=variableName)? '{' webPathBinding* webQueryBinding* webFormElement* '}'
     ;
+webSlotFill : 'fill' name=variableName webViewGroup ;
 webPathBinding : 'path' field=variableName '<-' value=qualifiedName ';' ;
 webQueryBinding : 'query' field=variableName '<-' value=qualifiedName ';' ;
 webViewGroup : '{' webViewElement* '}' ;
@@ -250,7 +255,7 @@ webFormElement
       ('rows' rows=INT_LITERAL)? ('initial' initial=qualifiedName)? ';'
     | kind='checkbox' field=variableName 'label' literal=STRING_LITERAL ('initial' initial=qualifiedName)? ';'
     | kind='hiddenField' field=variableName 'initial' initial=qualifiedName ';'
-    | kind=('selectField' | 'radioGroup' | 'multiSelect' | 'checkboxGroup') field=variableName 'label' literal=STRING_LITERAL
+    | kind=('selectField' | 'radioGroup' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill') field=variableName 'label' literal=STRING_LITERAL
       ('initial' initial=qualifiedName)? '{'
       (webFormOption+ | 'options' choices=qualifiedName 'value' optionValue=qualifiedName 'label' optionLabel=qualifiedName ';')
       '}'
@@ -614,7 +619,7 @@ typeName
 uiName
     : 'group' | 'style' | 'copy' | 'placeholder' | 'maxLength'
     | 'textarea' | 'inputField' | 'rows' | 'initial' | 'checkbox' | 'hiddenField'
-    | 'selectField' | 'radioGroup' | 'option' | 'options' | 'blank' | 'many' | 'multiSelect' | 'checkboxGroup'
+    | 'selectField' | 'radioGroup' | 'option' | 'options' | 'blank' | 'many' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill'
     ;
 
 methodName

@@ -335,6 +335,15 @@ public final class NativeValidationCompiler {
                                 message.selector().equals("isBlank") ? BOOL : INT, false);
                     }
                 }
+                if (owner instanceof UseCaseNode && message.selector().equals("persistedVersion")) {
+                    var target = readTarget(message);
+                    if (target.definition() instanceof AggregateNode aggregate
+                            && aggregate.fields().stream().noneMatch(field -> field.name().equals(message.selector()))) {
+                        reference(message.location(), message.selector(), aggregate.location());
+                        yield new Typed(CodeBlock.of("$T.access(context -> $L.persistenceState().version())",
+                                NativeValidation.class, target.code()), new ResolvedType.Builtin(long.class), false);
+                    }
+                }
                 var read = read(message);
                 yield new Typed(CodeBlock.of("$T.access(context -> $L)", NativeValidation.class, read.code()),
                         project.typeOf(read.field().type()), read.field().type().isOptional());
@@ -766,7 +775,9 @@ public final class NativeValidationCompiler {
         String selector = message.selector();
         if (effect == MethodNode.Mode.READ && selector.endsWith("Page:size:"))
             return repositoryPage(name, message, repository);
-        if (!Set.of("byId:", "save:", "delete:").contains(selector))
+        boolean checkVersion = selector.equals("byId:expectedVersion:");
+        if (!Set.of("byId:", "save:", "delete:").contains(selector)
+                && !(checkVersion && effect == MethodNode.Mode.READ))
             throw error(message, "Unknown native repository selector '" + selector + "'");
         var scope = scopeFor(repository);
         var type = scope.resolve(repository.aggregateName(), repository.location()).type().orElse(null);
@@ -778,12 +789,21 @@ public final class NativeValidationCompiler {
             throw error(message, "Repository deletion must be a statement");
         referencePart(message.parts().getFirst(), repository.location());
         relation("calls", repository.location(), message);
-        if (effect == MethodNode.Mode.MODIFY && !selector.equals("byId:"))
+        boolean load = selector.equals("byId:") || checkVersion;
+        if (effect == MethodNode.Mode.MODIFY && !load)
             relation("writes", aggregate.location(), message);
-        var expected = selector.equals("byId:") ? project.typeOf(aggregate.idDefinition().type()) : aggregateType;
+        var expected = load ? project.typeOf(aggregate.idDefinition().type()) : aggregateType;
         var parameter = compileValue(message.parts().getFirst().argument(), expected);
         var send = CodeBlock.of("$L.$N().$N(($T) values.get(0))", self(), name.name(),
                 message.parts().getFirst().name(), ResolvedJavaTypes.javaType(expected));
+        if (checkVersion) {
+            var part = message.parts().getLast();
+            referencePart(part, repository.location());
+            var version = compileValue(part.argument(), new ResolvedType.Builtin(long.class));
+            return callProgram(List.of(parameter, version), CodeBlock.of(
+                    "{ var aggregate = $L; aggregate.persistenceState().requireVersion((long) values.get(1)); return aggregate; }",
+                    send), aggregateType, false);
+        }
         if (delete) send = CodeBlock.of("{ $L; return true; }", send);
         return callProgram(List.of(parameter), send,
                 delete ? new ResolvedType.VoidReturn() : aggregateType, false);
@@ -862,7 +882,10 @@ public final class NativeValidationCompiler {
                         if (effect == MethodNode.Mode.MODIFY) domainMethods(aggregate, effect).stream()
                                 .filter(method -> method.parameters().isEmpty())
                                 .forEach(method -> offer(new Completion(method.name(), List.of(), false)));
-                        else offer(new Completion("id", List.of(), false));
+                        else {
+                            offer(new Completion("id", List.of(), false));
+                            offer(new Completion("persistedVersion", List.of(), false));
+                        }
                     }
                 } else {
                     var dependency = useCase.injections().stream().filter(field -> field.name().equals(name.name()))
@@ -873,6 +896,8 @@ public final class NativeValidationCompiler {
                                     .forEach(method -> offerMethod(method.name(), method.parameters()));
                             case RepositoryNode repository -> {
                                 repositorySelectors(effect).forEach(selector -> offer(new Completion(selector, List.of("value"), true)));
+                                if (effect == MethodNode.Mode.READ)
+                                    offer(new Completion("byId", List.of("id", "expectedVersion"), true));
                                 if (effect == MethodNode.Mode.READ) repository.methods().stream()
                                         .filter(NativeValidationCompiler::supportsNativePage)
                                         .forEach(method -> offer(new Completion(method.name() + "Page", List.of("number", "size"), true)));

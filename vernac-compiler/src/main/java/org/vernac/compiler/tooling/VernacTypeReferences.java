@@ -133,6 +133,12 @@ public final class VernacTypeReferences {
                 var view = top.webViewDefinition();
                 if (view != null) {
                     addWebTarget(declarations, view.component == null ? "view:" : "component:", view.name, file.path(), text);
+                    if (view.component != null && view.name != null)
+                        walk(view, node -> {
+                            if (node instanceof VernacParser.WebViewElementContext element && element.slot != null)
+                                addWebTarget(declarations, "slot:" + view.name.getText() + ".", element.slotName,
+                                        file.path(), text);
+                        });
                 }
                 var adapter = top.inboundHttpAdapterDefinition();
                 if (adapter == null || !adapter.transport.getText().equals("mvc")) continue;
@@ -156,9 +162,12 @@ public final class VernacTypeReferences {
                 }
             } else if (node instanceof VernacParser.WebViewElementContext element) {
                 addWebReference(result, declarations, namespace, text, "component:", element.componentName);
+                if (element.componentName != null)
+                    for (var fill : element.webSlotFill())
+                        addWebReference(result, declarations, namespace, text, "slot:" + element.componentName.getText() + ".", fill.name);
                 addWebReference(result, declarations, namespace, text, "mvc:", element.adapter);
                 if (element.adapter != null)
-                    for (String verb : List.of("GET", "POST"))
+                    for (String verb : element.link == null ? List.of("GET", "POST") : List.of("GET"))
                         addWebReference(result, declarations, namespace, text, verb + ":" + element.adapter.getText() + ".",
                                 element.endpoint);
             }

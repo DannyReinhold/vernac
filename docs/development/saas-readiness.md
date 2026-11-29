@@ -43,3 +43,7 @@ For every increment, acceptance includes one ordinary workflow, one edit or retr
 workflow, and one authorization or concurrency failure. Extend the primitive when
 a second caller needs the same capability. Keep framework and provider integration
 behind the declared boundary.
+
+## Recovery branch
+
+This branch reconstructs named view links, component slots, boolean view conditions and native edit version checks from the interrupted working copy. Run the JDK 25 Maven reactor, PostgreSQL acceptance and IDE checks before merging. Cursor navigation, submit intent and field feedback still need to be recovered. The remaining SaaS acceptance items above still apply.
