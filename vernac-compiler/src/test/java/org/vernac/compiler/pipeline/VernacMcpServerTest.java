@@ -54,6 +54,11 @@ class VernacMcpServerTest {
         var section = exchange(server, JSON.writeValueAsString(java.util.Map.of("jsonrpc", "2.0", "id", "section",
                 "method", "resources/read", "params", java.util.Map.of("uri", hit))));
         assertTrue(section.getFirst().at("/result/contents/0/text").asText().startsWith("#"));
+        var queryGuide = exchange(server, """
+                {"jsonrpc":"2.0","id":"query-guide","method":"resources/read","params":{"uri":"vernac://docs/ai/add-query.md"}}
+                """);
+        assertTrue(queryGuide.getFirst().at("/result/contents/0/text").asText()
+                .contains("order by tour.title asc, id counting;"));
         assertEquals(-32002, replies.get(6).at("/error/code").asInt());
         assertEquals(-32700, replies.get(7).at("/error/code").asInt());
     }

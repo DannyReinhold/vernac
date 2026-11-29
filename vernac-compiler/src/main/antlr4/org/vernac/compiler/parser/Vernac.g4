@@ -397,7 +397,7 @@ repositoryPredicate
         | 'is' presence=('absent' | 'present'))
     ;
 repositoryOrder
-    : field=qualifiedNameSegment direction=('asc' | 'desc')?
+    : field=qualifiedName direction=('asc' | 'desc')?
     ;
 
 // ==========================================

@@ -39,3 +39,20 @@ Use the existing aggregate and collection declarations. In a configured project,
 For a persistence acceptance case, save two open tasks with different titles and one done task
 in a disposable PostgreSQL database. The query must return the two open tasks in title order.
 [Repository query rules](../contracts/repository-queries.md)
+
+
+## Filter and order by a referenced aggregate
+
+Given persisted global aggregates and a field declared as
+`TourId tour references Tour` on `Booking`, add this query to
+`BookingRepository`:
+
+```vernac
+find offset Bookings byTourTitle(Title? title)
+    where tour.title = :title when present
+    order by tour.title asc, id counting;
+```
+
+`Tour.title` and the parameter have the same nominal type. When the title is
+absent, the sort still applies. Put the source root's `id` last for stable
+pagination. Use source-root fields for cursor ordering.

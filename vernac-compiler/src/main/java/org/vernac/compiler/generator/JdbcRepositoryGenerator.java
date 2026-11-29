@@ -188,9 +188,7 @@ public final class JdbcRepositoryGenerator {
             List<CodeBlock> clauses=new ArrayList<>();
             for(var predicate:query.predicates()) {
                 var f=predicate.field();
-                var related = f.reference() == null ? plan : plans.stream()
-                        .filter(candidate -> (candidate.aggregateNamespace() + "." + candidate.aggregate().name())
-                                .equals(f.reference().targetIdentity())).findFirst().orElseThrow();
+                var related = relatedPlan(plan, f);
                 var columns=queryColumns(related,f);
                 if(predicate.parameter()==null) {
                     var presence = CodeBlock.of("$T.presence($S, $L)",queryType,SqlNames.physical(columns.getFirst()),predicate.operator().equals("present"));
@@ -216,7 +214,19 @@ public final class JdbcRepositoryGenerator {
                 }
             }
             List<CodeBlock> orders=new ArrayList<>();
-            for(var o:query.orders()) orders.add(CodeBlock.of("$T.order($S, $L, $L)",queryType,o.field().scalar(),strings(queryColumns(plan,o.field())),o.descending()));
+            for (var order : query.orders()) {
+                var field = order.field();
+                var target = relatedPlan(plan, field);
+                var columns = queryColumns(target, field);
+                if (field.reference() == null)
+                    orders.add(CodeBlock.of("$T.order($S, $L, $L)", queryType, field.scalar(), strings(columns), order.descending()));
+                else {
+                    String ownerTable = method.counting() ? "\"@matches\"" : rootRelation(plan).table().sqlName();
+                    String tail = relatedTail(plan, target, field.reference(), ownerTable);
+                    orders.add(CodeBlock.of("$T.order($S, $L, $L, column -> $S + column + $S)",
+                            queryType, field.scalar(), strings(columns), order.descending(), "(SELECT ", tail));
+                }
+            }
             if(method.paginated()) {
                 impl.addStatement("String __vernacWhere = $L", queryCondition(method.condition(), method.predicates(), clauses));
                 if(method.offset()) impl.addStatement("String __vernacOrder = $T.join($S, $L)", String.class, ", ", list(orders));
@@ -249,13 +259,22 @@ public final class JdbcRepositoryGenerator {
     private CodeBlock relatedPredicate(StoragePlan owner, StoragePlan target,
                                        org.vernac.compiler.query.ResolvedQuery.Field field, CodeBlock predicate) {
         if (field.reference() == null) return predicate;
-        var ownerRoot = rootRelation(owner);
-        var targetRoot = rootRelation(target);
-        var reference = ownerRoot.properties().stream()
-                .filter(property -> property.name().equals(field.reference().ownerField())).findFirst().orElseThrow();
-        String sql = " FROM " + targetRoot.table().sqlName() + " AS \"@related\" WHERE \"@related\".\"id\" = "
-                + ownerRoot.table().sqlName() + "." + SqlNames.name(reference.value().columns().getFirst()) + ")";
-        return CodeBlock.of("($S + $L + $S)", "(SELECT ", predicate, sql);
+        return CodeBlock.of("($S + $L + $S)", "(SELECT ", predicate,
+                relatedTail(owner, target, field.reference(), rootRelation(owner).table().sqlName()));
+    }
+
+    private StoragePlan relatedPlan(StoragePlan owner, org.vernac.compiler.query.ResolvedQuery.Field field) {
+        if (field.reference() == null) return owner;
+        return plans.stream().filter(candidate -> (candidate.aggregateNamespace() + "." + candidate.aggregate().name())
+                .equals(field.reference().targetIdentity())).findFirst().orElseThrow();
+    }
+
+    private String relatedTail(StoragePlan owner, StoragePlan target,
+                               org.vernac.compiler.query.ResolvedQuery.Reference reference, String ownerTable) {
+        var property = rootRelation(owner).properties().stream()
+                .filter(candidate -> candidate.name().equals(reference.ownerField())).findFirst().orElseThrow();
+        return " FROM " + rootRelation(target).table().sqlName() + " AS \"@related\" WHERE \"@related\".\"id\" = "
+                + ownerTable + "." + SqlNames.name(property.value().columns().getFirst()) + ")";
     }
 
     private StoragePlan.Relation rootRelation(StoragePlan plan) {

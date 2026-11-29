@@ -302,7 +302,13 @@ the aggregate; delete(aggregate) removes it. These operations require an existin
 A find result is a declared aggregate list/set or an optional singleton. An optional
 singleton with >1 match throws NonUniqueQueryResultException; it does not establish
 a unique database constraint. No method-name-derived predicates, projections,
-custom SQL declarations, pagination or implicit collection definitions.
+custom SQL declarations or implicit collection definitions. Offset and cursor
+queries are described in section 23.
+
+A predicate may traverse a declared global ID reference such as `tour.title`.
+Ordinary and offset queries can also order by that path. Keep the source
+aggregate ID as the final sort key for a paged query. Cursor sort keys must
+belong to the source aggregate. Related sorting places absent values last.
 
 Predicates: `field = :parameter`, `!=`, `<`, `<=`, `>`, `>=`, `like`, `contains`,
 `starts with`, `ends with`, `field is absent`, `field is present`. Combine with

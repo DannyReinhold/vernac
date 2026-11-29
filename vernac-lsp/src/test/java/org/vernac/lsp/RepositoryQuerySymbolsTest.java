@@ -71,5 +71,9 @@ class RepositoryQuerySymbolsTest {
         assertEquals("tour.title", edit.getNewText());
         assertEquals(query.indexOf("tour.title"), edit.getRange().getStart().getCharacter());
         assertEquals(query.indexOf("tour.title") + "tour.title".length(), edit.getRange().getEnd().getCharacter());
+        String ordered = query.replace("where tour.title = :title", "where id = :title order by tour.title");
+        var order = new VernacProjectSymbols(root, Map.of(model, source, repo, ordered));
+        assertTrue(order.complete(repo, at(ordered, "order by tour.tit")).stream()
+                .anyMatch(item -> item.getLabel().equals("tour.title")));
     }
 }

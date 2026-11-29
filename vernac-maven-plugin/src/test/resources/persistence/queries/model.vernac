@@ -107,12 +107,18 @@ usecase BrowseCursor(PageToken? after, Title? title, Status? status) returns cur
 }
 
 id BookingId;
-global aggregate Booking[BookingId](TourId tour references Tour, Title label) list Bookings;
+global aggregate Booking[BookingId](TourId tour references Tour, Title label, TourId? alternative references Tour) list Bookings;
 repository BookingRepository for Booking {
     find offset Bookings byTourTitle(Title? title)
         where tour.title = :title when present order by id counting;
     find cursor Bookings withTourReference()
         where tour.reference is absent order by id;
+    find Bookings sortedTours(Title label)
+        where label = :label order by tour.title desc;
+    find offset Bookings sortedTourPage(Title label)
+        where label = :label order by alternative.title asc, id;
+    find offset Bookings countedTourPage(Title label)
+        where label = :label order by alternative.title asc, id counting;
     find offset Bookings forLabel(Title label)
         where label = :label order by id counting;
 }

@@ -120,9 +120,14 @@ The compiler resolves the target field's nominal type and the stored reference.
 The SQL uses a correlated subquery in the source selection. A null reference
 does not match a comparison, and its related field counts as absent for
 `is absent`. Filtering applies to offset pages, cursor pages and ordinary root
-queries. Ordering and returned aggregates still come from the source repository.
-This traversal is available for persisted, explicitly global roots. Tenant joins,
-sorting by related fields and SQL projection of report rows remain separate.
+queries. Ordinary and offset queries may also use a related field in `order by`.
+For example, `order by tour.title asc, id` orders bookings by tour title with a
+stable booking-ID tie-breaker. An absent reference or target value sorts last
+in either direction. Cursor sort keys still belong to the source root.
+The query returns fully hydrated source aggregates.
+
+This traversal is available for persisted, explicitly global roots. Tenant joins
+and SQL projection of report rows remain separate.
 
 ## Compose a report from several repositories
 
