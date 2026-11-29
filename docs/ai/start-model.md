@@ -1,6 +1,6 @@
 # Start a model in an empty application
 
-In an existing Maven application, keep its POM. For an empty directory, use the 0.6.0 POM at the
+In an existing Maven application, keep its POM. For an empty directory, use the 0.7.0 POM at the
 end of this page. Put this model at `src/main/vernac/ai/tasks/tasks.vernac`.
 
 ```vernac
@@ -8,14 +8,14 @@ namespace ai.tasks;
 
 id TaskId;
 value Title(String) validates {
-    require(!self.string().isBlank(), "Title must not be blank");
+    require self string != "" else EmptyTitle.
 };
 value TaskState = OPEN | COMPLETED;
 event TaskCompleted(TaskId);
 
 aggregate Task[TaskId](Title, mut TaskState) behavior {
-    modify void complete() {
-        self.taskState(TaskState.COMPLETED);
+    modify void complete() vernac {
+        self taskState = TaskState COMPLETED.
     }
 } list Tasks;
 
@@ -52,7 +52,8 @@ synchronous listener ObserveCompletion on TaskCompleted behavior {
 
 `CreateTask.execute` returns the new ID. `CompleteTask` loads the same aggregate, changes its state
 and explicitly saves it. Calling it again after completion emits no further event. The listener logs
-the occurrence. For an existing model, reuse its namespace, repository and operation names.
+the occurrence. The state modification and its assertion use native Vernac syntax.
+For an existing model, reuse its namespace, repository and operation names.
 
 Save this domain test as `src/test/vernac/ai/tasks/completion.vernac`.
 
@@ -62,22 +63,25 @@ suite Completion {
     scenario completesAnOpenTask {
         given task = Task(Title("First task"), TaskState.OPEN);
         when task.complete();
-        expect task.taskState equals TaskState.COMPLETED;
+        expect (task taskState == TaskState COMPLETED);
     }
 }
 ```
 
 Run `mvn test` (or `./mvnw test` with the project's wrapper). Maven compiles the model and runs
-`Completion.completesAnOpenTask` in memory. Generated Java appears under
+`ai.tasks.Completion.completesAnOpenTask` in memory. Generated Java appears under
 `target/generated-sources/vernac/`. To verify persistence, apply the reviewed migration to a
-disposable PostgreSQL database and run the application's integration test.
+disposable PostgreSQL database and run the application's integration test. For an
+isolated warm CLI example, see [the native document scenario](native-behavior.md).
+To run this repository-backed model with the CLI, supply its Maven dependency
+classpath in `VERNAC_PROJECT_CLASSPATH`.
 [Build and migration commands](../ai-tools-reference.md)
 
 ## Minimal POM for the model and test
 
 Save this as `pom.xml` alongside `src/`. The plugin and JDBC starter share one version. For a
 development checkout, use its locally installed artifacts, for example
-`mvn -Dvernac.version=0.6.0-SNAPSHOT test` before the 0.6.0 release.
+`mvn -Dvernac.version=0.7.0-SNAPSHOT test` with a source build.
 
 ```xml
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -93,7 +97,7 @@ development checkout, use its locally installed artifacts, for example
     <version>1.0.0</version>
     <properties>
         <java.version>21</java.version>
-        <vernac.version>0.6.0</vernac.version>
+        <vernac.version>0.7.0</vernac.version>
     </properties>
     <dependencies>
         <dependency>

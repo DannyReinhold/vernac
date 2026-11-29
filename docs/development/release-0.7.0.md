@@ -4,6 +4,10 @@ title: Vernac 0.7.0 development plan
 
 # 0.7.0 · Fast application builds and tests
 
+This page records the design and verification work behind 0.7.0. Start with the
+[release notes](../maintainers/releases/0.7.0.md) for shipped features and
+[release operations](../maintainers/releasing.md) for publication.
+
 **Release target.** A developer or agent edits an application, gets typed diagnostics, rebuilds its
 runnable development version and executes the affected Vernac scenarios in a warm workspace. A fresh
 checkout can also produce and run a complete Spring Boot artifact through the Vernac build tool. **0.7.0**

@@ -17,13 +17,13 @@
         identifiers, value objects, entities, aggregates, events,
         repositories, ports, services, and use cases.
         Its compiler generates Java code following consistent
-        architectural conventions, while custom business logic remains Java.
+        architectural conventions. Write business logic and scenarios in Vernac, or keep Java-backed behavior and providers.
     </p>
 
     <p><b>Create your first project</b></p>
     <p>
         Select <b>New Project → Vernac</b> to create a Maven project
-        with a small domain model and a Java test.
+        with a small domain model and executable scenarios.
         Choose your project name, Maven coordinates, Java package,
         and a registered JDK with Java 21 or newer.
     </p>
@@ -101,6 +101,15 @@
 ]]></description>
 
     <change-notes><![CDATA[
+<h3>Vernac 0.7.0</h3>
+<ul>
+  <li>Write native behavior and validation with typed keyword messages. Complete fields and selectors, navigate to definitions and local bindings, and format native bodies in the editor.</li>
+  <li>Run a named scenario or affected scenarios with <b>Tools → Vernac → Run Warm Tests</b>. Set <code>VERNAC_HOME</code> to the matching CLI distribution before launching IntelliJ to share a warm workspace with CLI and MCP clients.</li>
+  <li>Test dynamic MVC redirects, build scenario IDs and long values, bind Spring fixture beans, and assert named business failures.</li>
+  <li>Give AI coding agents direct access to the typed model and focused documentation through the CLI or MCP.</li>
+</ul>
+<p><a href="https://vernac.org/maintainers/releases/0.7.0.html">Release notes</a> ·
+<a href="https://vernac.org/ai/work-with-agents.html">Work with AI coding agents</a></p>
 <h3>Vernac 0.6.0</h3>
 <ul>
   <li>Declare typed MVC pages, components and forms in Vernac. The Spring Boot wizard includes a generated task board.</li>

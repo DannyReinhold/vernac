@@ -35,6 +35,24 @@ Java normally lives in `target/generated-sources/vernac/`. Edit Vernac and
 handwritten Java; do not repair generated Java by hand. Build output is not the
 source of truth for schema history.
 
+## Install the 0.7 CLI and run warm checks
+
+Extract the matching CLI archive and add its `bin` directory to `PATH`. On
+Windows the included launcher is `vernac.cmd`. Run the following from the
+application root, or pass the workspace and profile explicitly.
+
+```sh
+vernac check --warm . domain
+vernac test --warm . domain --scenario example.documents.DocumentRules.rejectsBlankRename
+vernac test --warm . domain
+```
+
+The first request starts a local daemon on demand. Use the scenario ID from
+`vernac model describe`. Its reported profile tells you which backend the
+scenario needs. Prepare compiled Java fixtures and their classpath before
+selecting a Spring-backed profile. Use the configured Maven lifecycle for
+clean builds and integration checks.
+
 ## Inspect the 0.7 model using the CLI or MCP
 
 Start with the [short model inspection guide](ai/inspect-model.md). The saved-source commands
@@ -87,7 +105,9 @@ workspace and the optional third argument selects the test profile (`domain`, `m
   responses and drops an overlay's responses when it closes.
 - Read the bundled task index at `vernac://docs/ai-language-reference.md` or the FAQ at
   `vernac://docs/faq/index.md`. `search_docs` returns versioned section matches. Read those URIs
-  through the client's resource support.
+  through the client's resource support. The
+  [agent guide](ai/work-with-agents.md) gives a starter prompt and a strategy for
+  reading only the section you need.
 
 Read tool data from `structuredContent`. A stale revision returns a tool error containing
 `currentRevision`; inspect and reconcile the current source before retrying an edit. A failed

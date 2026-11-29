@@ -7,11 +7,9 @@ You do not need to read everything in order. Choose the outcome you want below.
 Tutorials teach by doing; references help while writing; contracts settle exact
 semantics; development notes explain how the implementation works.
 
-**Version guide:** these pages describe the **0.5.4 release line**, including native
-debugging, MVC/starter support and live Java editor APIs. Match compiler/runtime and
-plugin versions. Source builds use **0.6.0-SNAPSHOT**; release builds select **0.5.4**.
-If that version is not published yet, use the matching source-build instructions.
-Historical release records are not the current feature reference.
+**Version guide.** These pages describe [Vernac 0.7.0](maintainers/releases/0.7.0.md).
+Use matching compiler, runtime, CLI and plugin versions. Source builds use
+**0.7.0-SNAPSHOT**.
 
 ## Choose an entry point
 
@@ -23,7 +21,7 @@ Historical release records are not the current feature reference.
 | Start a small working web application | [Spring Boot starter](tutorials/spring-boot-starter.md) | [Server-rendered MVC](tutorials/inbound-mvc.md) |
 | Explore a larger application | [Dispatch showcase](tutorials/dispatch.md) | [Tutorial learning path](tutorials/index.md) |
 | Write correct syntax | [Language reference](language-reference.md) | [Specification and contracts](specification/index.md) |
-| Give a coding agent a compact context | [AI language reference](ai-language-reference.md) | [AI build and migration tools](ai-tools-reference.md) |
+| Give a coding agent a compact context | [Work with AI coding agents](ai/work-with-agents.md) | [AI language quick reference](ai-language-reference.md) |
 | Diagnose unexpected behavior | [Practical FAQ](faq/index.md) | The relevant feature contract below |
 | Develop a language plugin | [IntelliJ lessons learned](development/lessons-learned/index.md) | [Contributor implementation notes](development/index.md) |
 | Build or release Vernac itself | [Contributing](development/index.md) | [Release operations](maintainers/releasing.md) |

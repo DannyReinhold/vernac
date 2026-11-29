@@ -32,13 +32,36 @@ implementation.
 The plugin and the Maven compiler have different responsibilities: the plugin helps you edit models; the Maven build
 generates and compiles Java sources. Editor diagnostics do not replace a successful build or application tests.
 
+## What's new in 0.7.0
+
+Native Vernac bodies and validations support typed completion for keyword
+messages and field paths, navigation to declarations and local bindings,
+formatting and diagnostics in unsaved buffers.
+
+To run warm tests from the IDE:
+
+1. Extract the matching 0.7.0 CLI distribution. Set `VERNAC_HOME` to its root
+   directory, one level above `bin`, in the environment that launches IntelliJ.
+2. Set `VERNAC_TEST_PROFILE` when you need `mvc` or `postgres`. Compile Spring
+   test fixtures first and set `VERNAC_PROJECT_CLASSPATH` when they need external
+   dependencies. Restart IntelliJ after changing its environment.
+3. Choose **Tools → Vernac → Run Warm Tests**. Enter a fully qualified scenario
+   ID such as `example.documents.DocumentRules.rejectsBlankRename`, or leave it
+   blank to run affected scenarios. The action saves documents first.
+
+The warm process starts automatically. Run the CLI or MCP against the same
+workspace, profile, JDK and fixture classpath to share it. The bundled server
+provides editing features when `VERNAC_HOME` is unset.
+
+[Release notes](../maintainers/releases/0.7.0.md) ·
+[Work with AI coding agents](../ai/work-with-agents.md)
+
 ## 1. Prepare your environment
 
-This guide describes the **0.5.0 plugin**. Match its compiler/runtime version, and
+Use the **0.7.0 plugin** for the features on this page. Match its compiler/runtime version, and
 check the packaged descriptor for IDE compatibility.
 
-- Use a compatible IntelliJ IDEA installation. The current plugin descriptor targets build `262.10968.63` through the
-  `262.*` series.
+- Use a compatible IntelliJ IDEA installation. The current plugin descriptor requires build `262.10968.63` or newer and declares no upper build limit.
 - Keep IntelliJ's Java and Maven plugins enabled. The plugin also requires IntelliJ's LSP support.
 - Register a JDK with Java 25 in **Project Structure → SDKs**. The wizard currently selects registered JDKs; it
   does not download a new JDK for you.
@@ -46,11 +69,11 @@ check the packaged descriptor for IDE compatibility.
 
 ### Released plugin versus a source build
 
-A 0.5.0 release plugin selects matching 0.5.0 Maven artifacts.
+A 0.7.0 release plugin selects matching 0.7.0 Maven artifacts.
 They are downloaded from Central; building the Vernac repository is unnecessary.
 Before that release is published, use the source-build route below instead.
 
-A development plugin built from this checkout uses **0.5.4-SNAPSHOT**. Install its
+A development plugin built from this checkout uses **0.7.0-SNAPSHOT**. Install its
 matching artifacts from the repository root first:
 
 ```shell
@@ -83,7 +106,7 @@ Open **New Project** and choose **Vernac**. Enter, for example:
 
 | Field        | Example                                |
 |--------------|----------------------------------------|
-| Project kind | `Spring Boot Web Application` (0.5.0) |
+| Project kind | `Spring Boot Web Application` |
 | Name         | `TaskManager`                          |
 | Location     | A directory for your new project       |
 | GroupId      | `com.example`                          |
@@ -203,7 +226,7 @@ Suggestions track unsaved edits. Ambiguous names are not resolved arbitrarily.
 ### Hover information and navigation
 
 Hover over a reference such as `TaskId` to inspect its LSP information and vocabulary
-entry. With the **0.5.0 plugin**, hold **Ctrl** and move the mouse over
+entry. Hold **Ctrl** and move the mouse over
 that type reference: native PSI references supply the type-name range and resolved
 declaration for IntelliJ's navigable-link highlighting. Click to navigate, or use
 **Ctrl+B** / **Go to Declaration**. The exact color and shortcut follow your IDE theme
@@ -359,7 +382,7 @@ already created a project here, adapt that tutorial's package-specific examples 
 
 ## Choose an application or a reusable type library
 
-In the 0.5.0 New Project → Vernac wizard, select **Spring Boot Web Application**
+In the New Project → Vernac wizard, select **Spring Boot Web Application**
 for a runnable UI/PostgreSQL application. With Docker running, open its
 `TasksApplication` and click Run; `local` is the default profile. Explicitly select
 `production` for deployment (the Dockerfile does this already). Choose **Minimal Domain Project** for a local
@@ -380,10 +403,10 @@ Functional modules require explicit activation; type-only dependencies do not ne
 
 ## Debug inline behavior
 
-With the matching **0.5.4-SNAPSHOT** compiler and plugin, you can set breakpoints
+With the matching compiler and plugin, you can set breakpoints
 inside supported Vernac behavior bodies and inspect the live JVM state. Follow the
 [debugging tutorial](debugging.md) for a database-free example, expression evaluation,
-conditional breakpoints and logpoints. Use matching 0.5.0 release artifacts or the matching source-build instructions.
+conditional breakpoints and logpoints. Use matching release artifacts or follow the source-build instructions.
 
 ### Vocabulary terms and embedded Java
 

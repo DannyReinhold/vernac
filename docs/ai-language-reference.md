@@ -1,26 +1,36 @@
 # Working on a Vernac application
 
-Check the Vernac plugin and runtime version in the application's POM. For an edit, open the affected
-`.vernac` file and its test. If the project already has a similar declaration, follow it, make the
-smallest relevant change and run the test. If a spelling or generated API is unfamiliar, open the
-one task below that answers the question. After a compiler error, use its file, line and symbol to
-narrow the next lookup.
+Use this page as the initial context for a coding agent. Verify the project's pinned
+Vernac version in its POM and keep compiler, runtime, CLI and IDE versions aligned.
+On 0.7.0, [set up the agent and copy the project prompt](ai/work-with-agents.md).
+
+1. Start from the requested namespace or symbol. Use `vernac model list`,
+   `describe` and `relationships` for saved source, or MCP `list_symbols`,
+   `describe_symbol` and `find_relationships`. Use the exact ID returned by the tool.
+2. Open the affected declaration and its closest scenario. Consult one matching
+   task below when the existing project does not answer a syntax question. Modify
+   the Vernac sources and retain existing Java fixture and provider contracts.
+3. Run `vernac check --warm` and `vernac test --warm --scenario <qualified-id>`.
+   Pick the correct profile and repeat with affected tests when appropriate.
+
+## Choose one task
 
 | Task | Read |
 | --- | --- |
 | Find a use case, permission, event or scenario on 0.7.0 | [Inspect the model without reading every file](ai/inspect-model.md) |
 | Start in an empty directory | [A minimal POM, task model and executable Vernac test](ai/start-model.md) |
-| Change a state transition | [Add reopening and test identity and state](ai/change-aggregate.md) |
+| Write a native behavior, validation and matching scenario on 0.7.0 | [Use keyword messages and check the rejected change](ai/native-behavior.md) |
+| Change a Java-backed state transition | [Add reopening and test identity and state](ai/change-aggregate.md) |
 | Filter a repository result | [Add a typed query and call the generated interface](ai/add-query.md) |
 | Add an application operation | [Load an aggregate, invoke its behavior and save](ai/add-usecase.md) |
 | Test an existing workflow and assert a business error on 0.7.0 | [Bind a fixture bean and invoke the usecase](ai/test-usecase-fixtures.md) |
 | Check the action on a particular row | [Test a view action through the rendered form](ai/test-view-action.md) |
 | Generate or review a migration | [Build and migration commands](ai-tools-reference.md#generate-the-initial-or-next-migration-candidate) |
 
-The modeling examples target **Vernac 0.6.0** and use Java-backed behavior bodies and Vernac test suites.
-On a later development branch, keep the project's pinned version and consult its matching contracts.
+The Java-backed modeling examples remain available for compatible projects. Pages marked
+0.7.0 use its newer tools or syntax. Choose examples that match the application.
 
 For an exact rule, open the relevant [language contract](contracts/index.md). To find a passage in
 the [detailed reference](ai-language-details.md), list its headings with
 `rg -n '^#{2,3} ' docs/ai-language-details.md` in the Vernac checkout, then read the matching
-line range. For a single-file prompt, `python3 tools/bundle-ai-reference.py` prints the full reference.
+line range. For offline reference, `python3 tools/bundle-ai-reference.py` prints the full reference.

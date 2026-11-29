@@ -1,5 +1,9 @@
 # Give your model domain behavior
 
+To write behavior, validation and tests with 0.7.0 keyword messages, try
+[the native behavior example](../ai/native-behavior.md). This tutorial exercises
+the Java-backed behavior boundary.
+
 From the Vernac repository root, use `examples/namespace-values`, the database-free
 reactor example. Its `PersonName` example
 includes inline code, a private helper, an optional result, an external Java

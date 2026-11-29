@@ -92,10 +92,10 @@ framework convention.
 
 ## Start with a passing test
 
-This documentation describes the **Vernac 0.5.3 language and API**. Use matching
+This documentation describes **Vernac 0.7.0**. Use matching
 compiler, runtime and IntelliJ plugin versions; earlier releases do not support all
 constructs documented here. For a source checkout, the commands below build and install
-the version configured in its root POM (currently `0.6.0-SNAPSHOT`).
+the version configured in its root POM (currently `0.7.0-SNAPSHOT`).
 
 Use JDK 25 and Maven 3.9.x (release automation pins 3.9.16). Generated application code targets Java 21.
 From this repository, install the compiler and runtime, then try the minimal template:
@@ -129,25 +129,39 @@ mvn -pl vernac-maven-plugin,vernac-jdbc-spring-boot-starter,vernac-runtime-http 
 mvn -f examples/persistence-demo/pom.xml clean test -Dtest=PortDemoTest
 ```
 
+## Work with AI coding agents
+
+Vernac gives coding agents direct access to a typed domain model. With the
+0.7.0 CLI or MCP, an agent can find a usecase, follow its relationships to views
+and scenarios, and verify one change in a warm workspace. Native keyword
+messages express business behavior, validation and scenario predicates using
+the same domain vocabulary.
+
+Start with the [AI quick reference](docs/ai-language-reference.md) and one
+scoped task. The [agent setup guide](docs/ai/work-with-agents.md) lists what to
+put in context and includes a prompt for Pi and MCP clients.
+
+[What's new in Vernac 0.7.0](docs/maintainers/releases/0.7.0.md)
+
 ## Explore the language
 
 [Documentation website](https://vernac.org) · [Tutorials](docs/tutorials/index.md) ·
 [Language reference](docs/language-reference.md) · [Specification and contracts](docs/specification/index.md) ·
 [FAQ](docs/faq/index.md)
 
-Vernac supplies architectural structure, not your business decisions. Validation
-failures do not roll back Java objects. Database transactions do not undo external
-calls. Migration candidates require application-owner review. These boundaries are
-part of the documented contracts, not details to discover in production.
+Generated modifications stage writes until validation succeeds. Database transactions
+and external calls have their own lifecycles. Migration candidates require
+application-owner review.
 
 ## Develop Vernac
 
 The repository contains the compiler, Maven plugin, runtime modules for core/JDBC/JSON/HTTP,
 and IntelliJ/LSP tooling. See [contributor documentation](docs/development/index.md)
-and the [0.5.0 release plan](docs/development/release-0.5.0.md).
+and the [0.7.0 development plan](docs/development/release-0.7.0.md).
 The compiler also generates HTTP inbound adapters around usecases;
-see [the tutorial](docs/tutorials/inbound-http.md). MCP and messaging adapters remain
-planned. Ordinary Java/Spring entry points continue to work alongside generated ones.
+see [the tutorial](docs/tutorials/inbound-http.md). The development CLI exposes model
+inspection, diagnostics and scenarios through MCP. Ordinary Java/Spring entry points
+continue to work alongside generated ones.
 
 Apache License 2.0. See [LICENSE](LICENSE).
 
@@ -185,15 +199,14 @@ from Maven or open its diagram directly from IntelliJ.
 
 ## Debug the business rule, in its source
 
-With the **0.5.3 compiler and plugin**, put a breakpoint inside an inline Vernac
-behavior and inspect the live JVM state without first finding its generated Java
+With matching compiler and plugin versions, put a breakpoint inside an inline
+Java behavior in Vernac and inspect the live JVM state without first finding its generated Java
 implementation. Step through the rule, inspect `self` and locals, evaluate Java
 expressions and use conditional breakpoints.
 
 The [debugging walkthrough](docs/tutorials/debugging.md) takes you through a
 small runnable example, including private helpers, handwritten Java transitions
-and logpoints. It explains the current coverage and limits. Use matching 0.5.3 release artifacts, or matching
-0.6.0-SNAPSHOT artifacts when building this source checkout.
+and logpoints. It explains the current coverage and limits. Use matching release or source-checkout artifacts.
 
 ## Contributing and reporting problems
 
