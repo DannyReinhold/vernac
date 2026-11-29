@@ -65,7 +65,7 @@ usecase RegisterAttachment(AttachmentId attachment, UploadVersion staged)
     }
 }
 
-permission AttachmentPermissions { ADD; }
+permission AttachmentPermissions { ADD; RETIRE; }
 value AllocatedUpload(UploadVersion uploadVersion, UUID rawVersion);
 
 port UploadVersionAllocator {
@@ -104,5 +104,97 @@ usecase RecordRejectedAttachmentScan(AttachmentId attachment, UploadVersion scan
         current recordRejectedScan: scanned.
         attachments save: current.
         events emit: (AttachmentRejected attachment: attachment version: (current uploadVersion)).
+    }
+}
+
+value AttachmentScanFinding = CLEAN | REJECTED;
+
+port AttachmentFileEffects {
+    AttachmentScanFinding scan(UploadVersion);
+    void promote(UploadVersion);
+    void discard(UploadVersion);
+    void discardAbandoned(UploadVersion);
+}
+
+deferred listener ScanRegisteredAttachment on AttachmentRegistered
+    uses DocumentAttachments attachments, AttachmentFileEffects files,
+         RecordCleanAttachmentScan recordClean, RecordRejectedAttachmentScan recordRejected behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.QUARANTINED && current.uploadVersion().equals(event.version())) {
+            var verdict = self.files().scan(event.version());
+            if (verdict == AttachmentScanFinding.CLEAN) {
+                self.recordClean().execute(event.attachment(), event.version());
+            } else {
+                self.recordRejected().execute(event.attachment(), event.version());
+            }
+        }
+    }
+}
+
+deferred listener PromoteClearedAttachment on AttachmentCleared
+    uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.CLEAN && current.uploadVersion().equals(event.version())) {
+            self.files().promote(event.version());
+            current.markAvailable();
+            self.attachments().save(current);
+        }
+    }
+}
+
+deferred listener DiscardRejectedAttachment on AttachmentRejected
+    uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.REJECTED && current.uploadVersion().equals(event.version())) {
+            self.files().discard(event.version());
+        }
+    }
+}
+
+recorded event AttachmentRetired(AttachmentId attachment, UploadVersion version);
+
+usecase RetireAttachment(AttachmentId attachment)
+    requires permission AttachmentPermissions.RETIRE on attachment
+    uses DocumentAttachments attachments behavior {
+    execute vernac {
+        let current = attachments byId: attachment.
+        current retire.
+        attachments save: current.
+        events emit: (AttachmentRetired attachment: attachment version: (current uploadVersion)).
+    }
+}
+
+deferred listener DiscardRetiredAttachment on AttachmentRetired
+    uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.RETIRED && current.uploadVersion().equals(event.version())) {
+            self.files().discard(event.version());
+        }
+    }
+}
+
+recorded event AttachmentAbandoned(AttachmentId attachment, UploadVersion version);
+
+usecase AbandonAttachmentReservation(AttachmentId attachment)
+    uses DocumentAttachments attachments behavior {
+    execute vernac {
+        let current = attachments byId: attachment.
+        current abandon.
+        attachments save: current.
+        events emit: (AttachmentAbandoned attachment: attachment version: (current uploadVersion)).
+    }
+}
+
+deferred listener DiscardAbandonedAttachment on AttachmentAbandoned
+    uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.ABANDONED && current.uploadVersion().equals(event.version())) {
+            self.files().discardAbandoned(event.version());
+        }
     }
 }

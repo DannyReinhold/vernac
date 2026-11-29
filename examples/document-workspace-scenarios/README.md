@@ -33,3 +33,16 @@ matches the reservation before it saves the state change and records
 `AttachmentRegistered`. A clean result permits release. A rejected scan or
 abandoned reservation cannot later publish the file. The lifecycle scenarios
 exercise these transitions in Vernac.
+
+The deferred scan listener rechecks the attachment and version before opening
+the quarantined bytes. Recording a clean scan or rejection and publishing the
+next event commit together. The promotion listener marks the attachment
+available only after the provider confirms promotion. Rejected, retired and
+abandoned versions have separate cleanup listeners.
+
+When running the attachment workflow in Spring, supply an
+`AttachmentStorage` and an `AttachmentStorage.Scanner` bean. Scanner
+transport failures cause the delivery to retry. Call
+`AbandonAttachmentReservation` only from application recovery after
+excluding active writers. The example's automated adapter test injects a
+deterministic scanner and exercises real local storage.
