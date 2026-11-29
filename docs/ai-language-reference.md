@@ -17,7 +17,7 @@ On 0.7.0, [set up the agent and copy the project prompt](ai/work-with-agents.md)
 
 | Task | Read |
 | --- | --- |
-| Find a use case, permission, event or scenario on 0.7.0 | [Inspect the model without reading every file](ai/inspect-model.md) |
+| Find a usecase, permission, event, scenario, term or validation rule on 0.7.0 | [Inspect the model without reading every file](ai/inspect-model.md) |
 | Start in an empty directory | [A minimal POM, task model and executable Vernac test](ai/start-model.md) |
 | Write a native behavior, validation and matching scenario on 0.7.0 | [Use keyword messages and check the rejected change](ai/native-behavior.md) |
 | Change a Java-backed state transition | [Add reopening and test identity and state](ai/change-aggregate.md) |

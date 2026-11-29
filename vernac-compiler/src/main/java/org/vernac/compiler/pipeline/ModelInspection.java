@@ -19,16 +19,20 @@ final class ModelInspection {
     private static final String COVERAGE = "Direct compiler references. Java bodies, providers and fixtures can hide relationships.";
     private static final Set<String> KINDS = Set.of("id", "value_object", "enum", "collection", "entity",
             "aggregate", "event", "repository", "port", "outbound_adapter", "inbound_adapter", "use_case",
-            "permission", "role", "domain_service", "listener", "view", "component", "scenario");
+            "permission", "role", "domain_service", "listener", "view", "component", "scenario", "term", "validation");
+    private static final Set<String> VALIDATED_KINDS = Set.of("aggregate", "entity", "value_object", "enum",
+            "event", "use_case", "domain_service", "outbound_adapter");
     private static final Set<String> RELATIONS = Set.of("uses", "accepts", "returns", "requires_permission",
             "grants_permission", "invokes", "renders", "listens_to", "implements", "manages", "calls",
-            "modifies", "writes", "emits", "field_type", "scenario_reference");
+            "modifies", "writes", "emits", "field_type", "scenario_reference", "documents", "validates");
 
     record Position(String path, int line, int column) { }
     record Symbol(String id, String kind, String namespace, String module, String origin, Position source) { }
     record Edge(String from, String to, String kind, String detail, Position source) { }
     record Parameter(String name, String type, boolean optional) { }
     record Operation(String name, List<Parameter> parameters, String returns, String effect) { }
+
+    private record Validation(String owner, Operation operation, ValidationRuleNode rule) { }
 
     private final Path root;
     private final ResolvedProject project;
@@ -38,6 +42,9 @@ final class ModelInspection {
     private final Map<SourceLocation, String> locations = new HashMap<>();
     private final Map<String, TopLevelDefinition> definitions = new HashMap<>();
     private final Map<String, VernacScenarioCompiler.ScenarioReferences> scenarios = new HashMap<>();
+    private final Map<String, TermNode> terms = new HashMap<>();
+    private final Map<String, Validation> validations = new HashMap<>();
+    private final Map<String, List<String>> validationIds = new HashMap<>();
     private final Map<String, Set<Edge>> incident = new HashMap<>();
     private static final Comparator<Edge> EDGE_ORDER = Comparator.comparing(Edge::kind)
             .thenComparing(Edge::from).thenComparing(Edge::to).thenComparing(Edge::detail)
@@ -96,7 +103,25 @@ final class ModelInspection {
                 locations.putIfAbsent(candidate.location(), id);
             }
         }
-        definitions.forEach(this::declarationEdges);
+        for (var source : project.project().sources()) {
+            String namespace = source.unit().namespace();
+            for (var term : source.unit().terms()) {
+                String id = "term:" + namespace + ":" + term.name();
+                String modelId = namespace + "." + term.name();
+                String module = source.external() ? externalModules.get(modelId) : localModule(localModules, namespace);
+                if (symbols.putIfAbsent(id, symbol(id, "term", namespace, module, source.external(), term.location())) != null)
+                    continue;
+                terms.put(id, term);
+                var documented = symbols.get(modelId);
+                if (documented != null && documented.namespace().equals(namespace)) {
+                    edge(id, modelId, "documents", "", term.location());
+                }
+            }
+        }
+        definitions.forEach((id, definition) -> {
+            declarationEdges(id, definition);
+            indexValidations(id, definition);
+        });
         if (!modelHasErrors) for (var relation : nativeRelations)
             edge(locations.get(relation.owner().location()), locations.get(relation.target()), relation.kind(),
                     relation.detail(), relation.source());
@@ -109,6 +134,36 @@ final class ModelInspection {
             for (var reference : scenario.directReferences())
                 edge(key, locations.get(reference.declaration()), "scenario_reference", "", reference.source());
         }
+    }
+
+    private void indexValidations(String owner, TopLevelDefinition definition) {
+        if (symbols.get(owner).origin().equals("dependency")) return;
+        var rules = switch (definition) {
+            case AggregateNode node -> node.validations();
+            case EntityNode node -> node.validations();
+            case ValueObjectNode node -> node.validations();
+            case EventNode node -> node.validations();
+            case UseCaseNode node -> node.validations();
+            default -> List.<ValidationRuleNode>of();
+        };
+        rules.forEach(rule -> addValidation(owner, null, rule));
+        var methods = switch (definition) {
+            case DomainServiceNode node -> node.methods();
+            case OutboundAdapterNode node -> node.methods();
+            default -> List.<ServiceMethodNode>of();
+        };
+        methods.forEach(method -> method.validations()
+                .forEach(rule -> addValidation(owner, operation(method.method()), rule)));
+    }
+
+    private void addValidation(String owner, Operation operation, ValidationRuleNode rule) {
+        var parent = symbols.get(owner);
+        var siblings = validationIds.computeIfAbsent(owner, ignored -> new ArrayList<>());
+        String id = "validation:" + owner + "#" + (siblings.size() + 1);
+        siblings.add(id);
+        symbols.put(id, symbol(id, "validation", parent.namespace(), parent.module(), false, rule.location()));
+        validations.put(id, new Validation(owner, operation, rule));
+        edge(id, owner, "validates", "", rule.location());
     }
 
     private String localModule(Map<Path, String> modules, String namespace) {
@@ -224,12 +279,14 @@ final class ModelInspection {
                 String namespace = text(request, "namespace");
                 String module = text(request, "module");
                 String kind = filter(request, "kind", KINDS);
+                String owner = text(request, "owner");
                 String query = text(request, "query").toLowerCase(Locale.ROOT);
                 page(result, "symbols", symbols.values().stream()
                         .filter(s -> namespace.isEmpty() || s.namespace().equals(namespace) || s.namespace().startsWith(namespace + "."))
                         .filter(s -> module.isEmpty() || module.equals(s.module()))
                         .filter(s -> kind.isEmpty() || kind.equals(s.kind()))
-                        .filter(s -> s.id().toLowerCase(Locale.ROOT).contains(query)).toList(), request);
+                        .filter(s -> owner.isEmpty() || belongsTo(s.id(), owner))
+                        .filter(s -> matches(s.id(), query)).toList(), request);
             }
             case "describeSymbol" -> {
                 var symbol = requireSymbol(request);
@@ -253,6 +310,19 @@ final class ModelInspection {
         return result;
     }
 
+    private boolean belongsTo(String id, String owner) {
+        var validation = validations.get(id);
+        return validation != null && validation.owner().equals(owner);
+    }
+
+    private boolean matches(String id, String query) {
+        if (id.toLowerCase(Locale.ROOT).contains(query)) return true;
+        var validation = validations.get(id);
+        return validation != null && (validation.rule().message().toLowerCase(Locale.ROOT).contains(query)
+                || validation.rule().nativeRule().map(rule -> rule.rejection().toLowerCase(Locale.ROOT).contains(query))
+                        .orElse(false));
+    }
+
     private Symbol requireSymbol(JsonNode request) {
         String id = text(request, "symbol");
         var symbol = symbols.get(id);
@@ -261,6 +331,24 @@ final class ModelInspection {
     }
 
     private void describe(Map<String, Object> result, String id) {
+        var term = terms.get(id);
+        if (term != null) {
+            result.put("name", term.name());
+            result.put("description", term.description());
+            result.put("examples", term.examples());
+            result.put("notes", term.notes());
+            return;
+        }
+        if (validations.containsKey(id)) {
+            result.putAll(validationDetails(id));
+            return;
+        }
+        var symbol = symbols.get(id);
+        if (VALIDATED_KINDS.contains(symbol.kind())) {
+            result.put("validationAvailability", symbol.origin().equals("dependency") ? "unavailable" : "available");
+            result.put("validations", validationIds.getOrDefault(id, List.of()).stream()
+                    .map(this::validationDetails).toList());
+        }
         var scenario = scenarios.get(id);
         if (scenario != null) {
             result.put("scenarioId", scenario.id());
@@ -276,16 +364,14 @@ final class ModelInspection {
                 result.put("resultFields", parameters(operation.resultFields()));
                 result.put("dependencies", parameters(operation.injections()));
                 result.put("authorization", operation.authorization().map(this::authorizationSummary).orElse(Map.of("mode", "omitted")));
-                result.put("validations", rules(operation.validations()));
                 result.put("body", !operation.nativeBody().isEmpty() ? "vernac" : "opaque");
             }
-            case AggregateNode node -> typeDetails(result, id, node.validations());
-            case EntityNode node -> typeDetails(result, id, node.validations());
-            case ValueObjectNode node -> typeDetails(result, id, node.validations());
+            case AggregateNode ignored -> typeDetails(result, id);
+            case EntityNode ignored -> typeDetails(result, id);
+            case ValueObjectNode ignored -> typeDetails(result, id);
             case EventNode event -> {
                 result.put("fields", parameters(event.fields()));
                 result.put("recorded", event.recorded());
-                result.put("validations", rules(event.validations()));
             }
             case PortNode port -> result.put("methods", port.methods().stream().map(method -> operation(method.method())).toList());
             case DomainServiceNode service -> result.put("methods", service.methods().stream()
@@ -306,7 +392,7 @@ final class ModelInspection {
         }
     }
 
-    private void typeDetails(Map<String, Object> result, String id, List<ValidationRuleNode> validations) {
+    private void typeDetails(Map<String, Object> result, String id) {
         new VernacModelQueries(project).describeType(id).ifPresent(type -> {
             result.put("fields", type.fields().stream().map(field ->
                     Map.of("name", field.name(), "type", field.type().spelling(), "optional", field.type().optional(),
@@ -316,13 +402,24 @@ final class ModelInspection {
                             new Parameter(field.name(), field.type().spelling(), field.type().optional())).toList(),
                             method.returns().spelling(), method.effect().name())).toList());
             if (!type.enumConstants().isEmpty()) result.put("members", type.enumConstants());
-            result.put("validations", rules(validations));
         });
     }
 
-    private List<Map<String, Object>> rules(List<ValidationRuleNode> validations) {
-        return validations.stream().map(rule -> Map.<String, Object>of(
-                "message", rule.message(), "source", position(rule.location()))).toList();
+    private Map<String, Object> validationDetails(String id) {
+        var validation = validations.get(id);
+        var rule = validation.rule();
+        var details = new LinkedHashMap<String, Object>();
+        details.put("id", id);
+        details.put("owner", validation.owner());
+        details.put("condition", rule.condition());
+        details.put("message", rule.message());
+        details.put("source", position(rule.location()));
+        details.put("language", rule.nativeRule().isPresent() ? "vernac" : "java");
+        details.put("scope", validation.operation() != null ? "operation_input"
+                : definitions.get(validation.owner()) instanceof UseCaseNode ? "input" : "state");
+        rule.nativeRule().ifPresent(nativeRule -> details.put("rejection", nativeRule.rejection()));
+        if (validation.operation() != null) details.put("operation", validation.operation());
+        return details;
     }
 
     private Map<String, ?> authorizationSummary(AuthorizationNode node) {
