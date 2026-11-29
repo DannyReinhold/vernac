@@ -403,7 +403,7 @@ value AttachmentState = QUARANTINED | AVAILABLE | RETIRED;
 tenant aggregate Invoice[InvoiceId]();
 tenant aggregate InvoiceAttachment[AttachmentId](
     InvoiceId invoice references Invoice,
-    FileVersion version,
+    FileVersion fileVersion,
     Filename filename,
     AttachmentState state
 );

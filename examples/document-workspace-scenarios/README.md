@@ -24,3 +24,12 @@ usecase invocations after the delete transaction has finished. The fixture uses
 test JDBC adapters and an injected listener failure to exercise rollback. The
 Spring Boot wizard's `database-tests` profile exercises the generated JDBC
 repository and Flyway migration.
+
+## Attachment lifecycle
+
+The attachment model has a typed same-tenant reference to its document and a
+separate opaque upload version. Registration checks that the staged version
+matches the reservation before it saves the state change and records
+`AttachmentRegistered`. A clean result permits release. A rejected scan or
+abandoned reservation cannot later publish the file. The lifecycle scenarios
+exercise these transitions in Vernac.

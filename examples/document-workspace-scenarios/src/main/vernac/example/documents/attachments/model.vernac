@@ -1,0 +1,64 @@
+namespace example.documents.attachments;
+
+id WorkspaceDocumentId;
+id AttachmentId;
+id UploadVersion;
+value AttachmentName(String text) validates {
+    require !(self text isBlank) else BlankAttachmentName.
+};
+value AttachmentPhase = RESERVED | QUARANTINED | CLEAN | AVAILABLE | REJECTED | ABANDONED | RETIRED;
+
+tenant aggregate WorkspaceDocument[WorkspaceDocumentId]();
+
+tenant aggregate DocumentAttachment[AttachmentId](
+    WorkspaceDocumentId document references WorkspaceDocument,
+    UploadVersion uploadVersion,
+    AttachmentName name,
+    mut AttachmentPhase phase
+) behavior {
+    modify void register(UploadVersion staged) vernac {
+        require self uploadVersion == staged else WrongUploadVersion.
+        require self phase == AttachmentPhase RESERVED else ReservationClosed.
+        self phase = AttachmentPhase QUARANTINED.
+    }
+
+    modify void recordCleanScan() vernac {
+        require self phase == AttachmentPhase QUARANTINED else NotAwaitingScan.
+        self phase = AttachmentPhase CLEAN.
+    }
+
+    modify void recordRejectedScan() vernac {
+        require self phase == AttachmentPhase QUARANTINED else NotAwaitingScan.
+        self phase = AttachmentPhase REJECTED.
+    }
+
+    modify void markAvailable() vernac {
+        require self phase == AttachmentPhase CLEAN else ScanClearanceRequired.
+        self phase = AttachmentPhase AVAILABLE.
+    }
+
+    modify void abandon() vernac {
+        require self phase == AttachmentPhase RESERVED else ReservationClosed.
+        self phase = AttachmentPhase ABANDONED.
+    }
+
+    modify void retire() vernac {
+        require self phase == AttachmentPhase AVAILABLE else NotAvailable.
+        self phase = AttachmentPhase RETIRED.
+    }
+};
+
+repository WorkspaceDocuments for WorkspaceDocument {}
+repository DocumentAttachments for DocumentAttachment {}
+
+recorded event AttachmentRegistered(AttachmentId attachment, UploadVersion version);
+
+usecase RegisterAttachment(AttachmentId attachment, UploadVersion staged)
+    uses DocumentAttachments attachments behavior {
+    execute vernac {
+        let current = attachments byId: attachment.
+        current register: staged.
+        attachments save: current.
+        events emit: (AttachmentRegistered attachment: attachment version: staged).
+    }
+}

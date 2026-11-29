@@ -1,0 +1,44 @@
+namespace example.documents.attachments;
+
+suite AttachmentLifecycle {
+    scenario cleanVersionCanBeReleasedAndRetired {
+        given owner = WorkspaceDocumentId();
+        given version = UploadVersion("00000000-0000-4000-8000-000000000001");
+        given attachment = DocumentAttachment(owner, version, AttachmentName("Minutes.pdf"), AttachmentPhase.RESERVED);
+        when attachment.markAvailable() rejects ScanClearanceRequired;
+        expect attachment.phase equals AttachmentPhase.RESERVED;
+        given wrong = UploadVersion("00000000-0000-4000-8000-000000000099");
+        when attachment.register(wrong) rejects WrongUploadVersion;
+        expect attachment.phase equals AttachmentPhase.RESERVED;
+        when attachment.register(version);
+        expect attachment.phase equals AttachmentPhase.QUARANTINED;
+        when attachment.recordCleanScan();
+        expect attachment.phase equals AttachmentPhase.CLEAN;
+        when attachment.markAvailable();
+        expect attachment.phase equals AttachmentPhase.AVAILABLE;
+        when attachment.retire();
+        expect attachment.phase equals AttachmentPhase.RETIRED;
+        expect attachment.uploadVersion equals version;
+        expect attachment.document equals owner;
+    }
+
+    scenario rejectedVersionCannotBeReleased {
+        given owner = WorkspaceDocumentId();
+        given version = UploadVersion("00000000-0000-4000-8000-000000000002");
+        given attachment = DocumentAttachment(owner, version, AttachmentName("Minutes.pdf"), AttachmentPhase.RESERVED);
+        when attachment.register(version);
+        when attachment.recordRejectedScan();
+        when attachment.markAvailable() rejects ScanClearanceRequired;
+        when attachment.recordCleanScan() rejects NotAwaitingScan;
+        expect attachment.phase equals AttachmentPhase.REJECTED;
+    }
+
+    scenario abandonedReservationCannotBeRegistered {
+        given owner = WorkspaceDocumentId();
+        given version = UploadVersion("00000000-0000-4000-8000-000000000003");
+        given attachment = DocumentAttachment(owner, version, AttachmentName("Minutes.pdf"), AttachmentPhase.RESERVED);
+        when attachment.abandon();
+        when attachment.register(version) rejects ReservationClosed;
+        expect attachment.phase equals AttachmentPhase.ABANDONED;
+    }
+}
