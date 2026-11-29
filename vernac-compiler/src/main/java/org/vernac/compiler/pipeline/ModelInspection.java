@@ -19,20 +19,19 @@ final class ModelInspection {
     private static final String COVERAGE = "Direct compiler references. Java bodies, providers and fixtures can hide relationships.";
     private static final Set<String> KINDS = Set.of("id", "value_object", "enum", "collection", "entity",
             "aggregate", "event", "repository", "port", "outbound_adapter", "inbound_adapter", "use_case",
-            "permission", "role", "domain_service", "listener", "view", "component", "scenario", "term", "validation");
-    private static final Set<String> VALIDATED_KINDS = Set.of("aggregate", "entity", "value_object", "enum",
-            "event", "use_case", "domain_service", "outbound_adapter");
+            "permission", "role", "domain_service", "listener", "view", "component", "scenario", "term", "validation", "guard", "view_element", "mapping");
     private static final Set<String> RELATIONS = Set.of("uses", "accepts", "returns", "requires_permission",
             "grants_permission", "invokes", "renders", "listens_to", "implements", "manages", "calls",
-            "modifies", "writes", "emits", "field_type", "scenario_reference", "documents", "validates");
+            "modifies", "writes", "emits", "field_type", "scenario_reference", "documents", "validates", "guards", "contains", "uses_mapping");
 
     record Position(String path, int line, int column) { }
     record Symbol(String id, String kind, String namespace, String module, String origin, Position source) { }
     record Edge(String from, String to, String kind, String detail, Position source) { }
     record Parameter(String name, String type, boolean optional) { }
     record Operation(String name, List<Parameter> parameters, String returns, String effect) { }
+    record GuardBranch(String arm, Position source) { }
 
-    private record Validation(String owner, Operation operation, ValidationRuleNode rule) { }
+    private record Member(String owner, Map<String, Object> details, String searchText) { }
 
     private final Path root;
     private final ResolvedProject project;
@@ -43,8 +42,12 @@ final class ModelInspection {
     private final Map<String, TopLevelDefinition> definitions = new HashMap<>();
     private final Map<String, VernacScenarioCompiler.ScenarioReferences> scenarios = new HashMap<>();
     private final Map<String, TermNode> terms = new HashMap<>();
-    private final Map<String, Validation> validations = new HashMap<>();
+    private final Map<String, Member> members = new HashMap<>();
+    private final Set<String> availableValidationModules = new HashSet<>();
     private final Map<String, List<String>> validationIds = new HashMap<>();
+    private final Map<String, List<String>> guardIds = new HashMap<>();
+    private final Map<String, List<String>> elementIds = new HashMap<>();
+    private final Map<String, List<String>> mappingIds = new HashMap<>();
     private final Map<String, Set<Edge>> incident = new HashMap<>();
     private static final Comparator<Edge> EDGE_ORDER = Comparator.comparing(Edge::kind)
             .thenComparing(Edge::from).thenComparing(Edge::to).thenComparing(Edge::detail)
@@ -120,8 +123,10 @@ final class ModelInspection {
         }
         definitions.forEach((id, definition) -> {
             declarationEdges(id, definition);
-            indexValidations(id, definition);
+            indexRules(id, definition);
+            indexViewAndMappings(id, definition);
         });
+        indexPublishedValidations(modules);
         if (!modelHasErrors) for (var relation : nativeRelations)
             edge(locations.get(relation.owner().location()), locations.get(relation.target()), relation.kind(),
                     relation.detail(), relation.source());
@@ -136,34 +141,251 @@ final class ModelInspection {
         }
     }
 
-    private void indexValidations(String owner, TopLevelDefinition definition) {
+    private void indexRules(String owner, TopLevelDefinition definition) {
         if (symbols.get(owner).origin().equals("dependency")) return;
-        var rules = switch (definition) {
-            case AggregateNode node -> node.validations();
-            case EntityNode node -> node.validations();
-            case ValueObjectNode node -> node.validations();
-            case EventNode node -> node.validations();
-            case UseCaseNode node -> node.validations();
-            default -> List.<ValidationRuleNode>of();
-        };
-        rules.forEach(rule -> addValidation(owner, null, rule));
-        var methods = switch (definition) {
-            case DomainServiceNode node -> node.methods();
-            case OutboundAdapterNode node -> node.methods();
-            default -> List.<ServiceMethodNode>of();
-        };
-        methods.forEach(method -> method.validations()
-                .forEach(rule -> addValidation(owner, operation(method.method()), rule)));
+        for (var declared : DeclaredValidation.on(definition)) {
+            var rule = declared.rule();
+            var method = declared.method() == null ? null : operation(declared.method());
+            addRule(owner, "validation", declared.scope(), method, rule.condition(), rule.message(),
+                    rule.nativeRule().map(ValidationRuleNode.NativeRule::rejection).orElse(null), rule.location());
+        }
+        for (var method : switch (definition) {
+            case AggregateNode node -> node.methods();
+            case EntityNode node -> node.methods();
+            default -> List.<MethodNode>of();
+        }) {
+            indexGuards(owner, operation(method), method.nativeBody(), List.of());
+        }
+        if (definition instanceof UseCaseNode executable) {
+            String returns = executable.resultType().map(TypeNode::name)
+                    .orElse(executable.resultFields().isEmpty() ? "void" : "record");
+            var execute = new Operation("execute", parameters(executable.parameters()), returns, "DEFAULT");
+            indexGuards(owner, execute, executable.nativeBody(), List.of());
+        }
     }
 
-    private void addValidation(String owner, Operation operation, ValidationRuleNode rule) {
-        var parent = symbols.get(owner);
-        var siblings = validationIds.computeIfAbsent(owner, ignored -> new ArrayList<>());
-        String id = "validation:" + owner + "#" + (siblings.size() + 1);
+    private void indexGuards(String owner, Operation operation, List<NativeStatement> body, List<GuardBranch> branches) {
+        for (var statement : body) {
+            if (statement instanceof NativeStatement.Require rule) {
+                String id = addRule(owner, "guard", "behavior", operation, rule.condition(), "", rule.rejection(), rule.source());
+                members.get(id).details().put("branches", branches);
+            } else if (statement instanceof NativeStatement.Branch branch) {
+                indexGuards(owner, operation, branch.onTrue(), branchPath(branches, new GuardBranch("then", position(branch.location()))));
+                indexGuards(owner, operation, branch.onFalse(), branchPath(branches, new GuardBranch("else", position(branch.location()))));
+            }
+        }
+    }
+
+    private static List<GuardBranch> branchPath(List<GuardBranch> parent, GuardBranch branch) {
+        var path = new ArrayList<>(parent);
+        path.add(branch);
+        return List.copyOf(path);
+    }
+
+    private void indexPublishedValidations(List<ModuleDescriptor> modules) {
+        for (var module : modules) {
+            if (module.validationRules() == null) continue;
+            availableValidationModules.add(module.module());
+            for (var rule : module.validationRules()) {
+                var owner = symbols.get(rule.owner());
+                if (owner == null || !owner.origin().equals("dependency") || !module.module().equals(owner.module()))
+                    continue;
+                var method = rule.operation();
+                var operation = method == null ? null : new Operation(method.name(), method.parameters().stream()
+                        .map(field -> new Parameter(field.name(), field.type().name(), field.type().optional())).toList(),
+                        method.returns().name(), method.mode());
+                var location = new SourceLocation("dependency/" + module.module() + "/" + rule.source(),
+                        rule.line(), rule.column());
+                addRule(rule.owner(), "validation", rule.scope(), operation, rule.condition(), rule.message(),
+                        rule.rejection(), location);
+            }
+        }
+    }
+
+    private String addRule(String owner, String kind, String scope, Operation operation, String condition,
+                           String message, String rejection, SourceLocation source) {
+        boolean guard = kind.equals("guard");
+        var siblings = (guard ? guardIds : validationIds).computeIfAbsent(owner, ignored -> new ArrayList<>());
+        String id = kind + ":" + owner + "#" + (siblings.size() + 1);
         siblings.add(id);
-        symbols.put(id, symbol(id, "validation", parent.namespace(), parent.module(), false, rule.location()));
-        validations.put(id, new Validation(owner, operation, rule));
-        edge(id, owner, "validates", "", rule.location());
+        var details = new LinkedHashMap<String, Object>();
+        details.put("id", id);
+        details.put("owner", owner);
+        details.put("condition", condition);
+        details.put("message", message);
+        details.put("source", position(source));
+        details.put("language", rejection == null ? "java" : "vernac");
+        details.put("scope", scope);
+        if (rejection != null) details.put("rejection", rejection);
+        if (operation != null) details.put("operation", operation);
+        addMember(id, owner, kind, details, message + " " + Objects.toString(rejection, ""), source);
+        edge(id, owner, guard ? "guards" : "validates", "", source);
+        return id;
+    }
+
+    private void addMember(String id, String owner, String kind, Map<String, Object> details,
+                           String searchText, SourceLocation source) {
+        var parent = symbols.get(owner);
+        symbols.put(id, symbol(id, kind, parent.namespace(), parent.module(), parent.origin().equals("dependency"), source));
+        members.put(id, new Member(owner, details, searchText));
+    }
+
+    private void indexViewAndMappings(String owner, TopLevelDefinition definition) {
+        if (definition instanceof WebViewNode view)
+            elementIds.put(owner, indexElements(owner, owner, "elements", view.elements()));
+        var declarations = switch (definition) {
+            case InboundHttpAdapterNode inbound -> inbound.mappings();
+            case OutboundAdapterNode outbound -> outbound.mappings();
+            default -> List.<MappingNode>of();
+        };
+        if (declarations.isEmpty()) return;
+        var resolved = switch (definition) {
+            case InboundHttpAdapterNode inbound -> Optional.ofNullable(project.inboundAdapters().get(inbound))
+                    .map(org.vernac.compiler.inbound.ResolvedInbound::mappings).orElse(List.of());
+            case OutboundAdapterNode outbound -> project.mappings().getOrDefault(outbound, List.of());
+            default -> List.<org.vernac.compiler.mapping.ResolvedMapping>of();
+        };
+        var resolvedByName = new HashMap<String, org.vernac.compiler.mapping.ResolvedMapping>();
+        resolved.forEach(mapping -> resolvedByName.put(mapping.source().name(), mapping));
+        var ids = new ArrayList<String>();
+        for (var mapping : declarations) {
+            String id = mappingId(owner, mapping.name());
+            if (symbols.containsKey(id)) continue;
+            var details = new LinkedHashMap<String, Object>();
+            details.put("id", id);
+            details.put("owner", owner);
+            details.put("name", mapping.name());
+            details.put("sourceType", mapping.sourceType().name());
+            details.put("targetType", mapping.targetType().name());
+            details.put("implementation", mapping.javaBody().isPresent() ? "java"
+                    : mapping.implementation().isPresent() ? "delegate" : "declarative");
+            mapping.implementation().ifPresent(target -> details.put("delegate", target));
+            details.put("assignments", mapping.assignments().stream().map(this::assignment).toList());
+            var plan = resolvedByName.get(mapping.name());
+            if (plan != null) {
+                details.put("resolvedSourceType", plan.input().identity());
+                details.put("resolvedTargetType", plan.target().identity());
+            }
+            addMember(id, owner, "mapping", details, mapping.sourceType().name() + " " + mapping.targetType().name(),
+                    mapping.location());
+            edge(owner, id, "contains", "mappings", mapping.location());
+            ids.add(id);
+        }
+        mappingIds.put(owner, List.copyOf(ids));
+        for (var mapping : declarations) {
+            String id = mappingId(owner, mapping.name());
+            mapping.assignments().forEach(binding -> binding.mapping().ifPresent(name ->
+                    edge(id, mappingId(owner, name), "uses_mapping", binding.target(), binding.location())));
+        }
+        if (definition instanceof InboundHttpAdapterNode inbound) for (var endpoint : inbound.endpoints()) {
+            endpoint.responseMapping().ifPresent(name ->
+                    edge(owner, mappingId(owner, name), "uses_mapping", endpoint.name() + " response", endpoint.location()));
+            endpoint.arguments().forEach(binding -> binding.mapping().ifPresent(name ->
+                    edge(owner, mappingId(owner, name), "uses_mapping", endpoint.name() + " " + binding.target(), binding.location())));
+        }
+        if (definition instanceof OutboundAdapterNode outbound) outbound.rest().ifPresent(rest -> {
+            for (var operation : rest.operations()) {
+                operation.body().ifPresent(body -> edge(owner, mappingId(owner, body.mapping()), "uses_mapping",
+                        operation.method().name() + " request", body.location()));
+                operation.response().ifPresent(response -> edge(owner, mappingId(owner, response.mapping()), "uses_mapping",
+                        operation.method().name() + " response", operation.method().location()));
+            }
+        });
+    }
+
+    private static String mappingId(String owner, String name) {
+        return "mapping:" + owner + "#" + name;
+    }
+
+    private Map<String, Object> assignment(MappingAssignmentNode assignment) {
+        var detail = new LinkedHashMap<String, Object>();
+        detail.put("target", assignment.target());
+        detail.put("path", assignment.path());
+        detail.put("source", position(assignment.location()));
+        assignment.mapping().ifPresent(name -> detail.put("mapping", name));
+        return detail;
+    }
+
+    private List<String> indexElements(String owner, String parent, String slot, List<WebViewNode.Element> elements) {
+        var ids = new ArrayList<String>();
+        for (var element : elements) {
+            String id = viewElementId(parent, slot, ids.size() + 1);
+            String kind = switch (element) {
+                case WebViewNode.Include ignored -> "include";
+                case WebViewNode.Text text -> text.heading() ? "heading" : "text";
+                case WebViewNode.Repeat ignored -> "repeat";
+                case WebViewNode.Form ignored -> "form";
+                case WebViewNode.Conditional ignored -> "conditional";
+                case WebViewNode.Pagination ignored -> "pagination";
+                case WebViewNode.Link ignored -> "link";
+            };
+            var details = addViewElement(owner, parent, slot, id, kind, element.location());
+            switch (element) {
+                case WebViewNode.Include include -> {
+                    details.put("component", include.component());
+                    details.put("argument", include.argument());
+                }
+                case WebViewNode.Text text -> {
+                    text.literal().ifPresent(literal -> details.put("literal", literal));
+                    text.path().ifPresent(path -> details.put("path", path));
+                }
+                case WebViewNode.Repeat repeat -> {
+                    details.put("path", repeat.path());
+                    details.put("item", repeat.item());
+                    details.put("body", indexElements(owner, id, "body", repeat.body()));
+                    details.put("empty", indexElements(owner, id, "empty", repeat.empty()));
+                }
+                case WebViewNode.Form form -> {
+                    details.put("adapter", form.adapter());
+                    details.put("endpoint", form.endpoint());
+                    details.put("pathBindings", form.paths().stream().map(this::assignment).toList());
+                    var controls = new ArrayList<String>();
+                    for (var control : form.controls()) {
+                        var controlId = viewElementId(id, "controls", controls.size() + 1);
+                        var controlDetails = addViewElement(owner, id, "controls", controlId,
+                                control.field().isPresent() ? "text_field" : "button", control.location());
+                        controlDetails.put("label", control.label());
+                        control.field().ifPresent(field -> controlDetails.put("field", field));
+                        control.variant().ifPresent(variant -> controlDetails.put("variant", variant));
+                        controls.add(controlId);
+                    }
+                    details.put("controls", List.copyOf(controls));
+                }
+                case WebViewNode.Conditional condition -> {
+                    details.put("path", condition.path());
+                    details.put("constant", condition.constant());
+                    details.put("body", indexElements(owner, id, "body", condition.body()));
+                }
+                case WebViewNode.Pagination pagination -> {
+                    details.put("path", pagination.path());
+                    details.put("route", pagination.route());
+                }
+                case WebViewNode.Link link -> {
+                    details.put("label", link.label());
+                    details.put("route", link.route());
+                }
+            }
+            ids.add(id);
+        }
+        return List.copyOf(ids);
+    }
+
+    private static String viewElementId(String parent, String slot, int ordinal) {
+        return parent.startsWith("view_element:") ? parent + "." + slot + "." + ordinal
+                : "view_element:" + parent + "#" + ordinal;
+    }
+
+    private Map<String, Object> addViewElement(String owner, String parent, String slot, String id,
+                                               String kind, SourceLocation location) {
+        var details = new LinkedHashMap<String, Object>();
+        details.put("id", id);
+        details.put("owner", owner);
+        details.put("parent", parent);
+        details.put("slot", slot);
+        details.put("elementKind", kind);
+        addMember(id, owner, "view_element", details, kind, location);
+        edge(parent, id, "contains", slot, location);
+        return details;
     }
 
     private String localModule(Map<Path, String> modules, String namespace) {
@@ -311,16 +533,14 @@ final class ModelInspection {
     }
 
     private boolean belongsTo(String id, String owner) {
-        var validation = validations.get(id);
-        return validation != null && validation.owner().equals(owner);
+        var member = members.get(id);
+        return member != null && member.owner().equals(owner);
     }
 
     private boolean matches(String id, String query) {
         if (id.toLowerCase(Locale.ROOT).contains(query)) return true;
-        var validation = validations.get(id);
-        return validation != null && (validation.rule().message().toLowerCase(Locale.ROOT).contains(query)
-                || validation.rule().nativeRule().map(rule -> rule.rejection().toLowerCase(Locale.ROOT).contains(query))
-                        .orElse(false));
+        var member = members.get(id);
+        return member != null && member.searchText().toLowerCase(Locale.ROOT).contains(query);
     }
 
     private Symbol requireSymbol(JsonNode request) {
@@ -339,16 +559,20 @@ final class ModelInspection {
             result.put("notes", term.notes());
             return;
         }
-        if (validations.containsKey(id)) {
-            result.putAll(validationDetails(id));
+        var member = members.get(id);
+        if (member != null) {
+            result.putAll(member.details());
             return;
         }
         var symbol = symbols.get(id);
-        if (VALIDATED_KINDS.contains(symbol.kind())) {
-            result.put("validationAvailability", symbol.origin().equals("dependency") ? "unavailable" : "available");
+        if (DeclaredValidation.supports(symbol.kind())) {
+            boolean available = symbol.origin().equals("workspace") || availableValidationModules.contains(symbol.module());
+            result.put("validationAvailability", available ? "available" : "unavailable");
             result.put("validations", validationIds.getOrDefault(id, List.of()).stream()
-                    .map(this::validationDetails).toList());
+                    .map(rule -> members.get(rule).details()).toList());
         }
+        if (guardIds.containsKey(id)) result.put("guards", guardIds.get(id));
+        if (mappingIds.containsKey(id)) result.put("mappings", mappingIds.get(id));
         var scenario = scenarios.get(id);
         if (scenario != null) {
             result.put("scenarioId", scenario.id());
@@ -387,6 +611,9 @@ final class ModelInspection {
             case WebViewNode view -> {
                 result.put("title", view.title());
                 result.put("model", view.model().stream().map(this::parameter).toList());
+                view.layout().ifPresent(layout -> result.put("layout", layout));
+                view.theme().ifPresent(theme -> result.put("theme", theme));
+                result.put("elements", elementIds.getOrDefault(id, List.of()));
             }
             case null, default -> { }
         }
@@ -403,23 +630,6 @@ final class ModelInspection {
                             method.returns().spelling(), method.effect().name())).toList());
             if (!type.enumConstants().isEmpty()) result.put("members", type.enumConstants());
         });
-    }
-
-    private Map<String, Object> validationDetails(String id) {
-        var validation = validations.get(id);
-        var rule = validation.rule();
-        var details = new LinkedHashMap<String, Object>();
-        details.put("id", id);
-        details.put("owner", validation.owner());
-        details.put("condition", rule.condition());
-        details.put("message", rule.message());
-        details.put("source", position(rule.location()));
-        details.put("language", rule.nativeRule().isPresent() ? "vernac" : "java");
-        details.put("scope", validation.operation() != null ? "operation_input"
-                : definitions.get(validation.owner()) instanceof UseCaseNode ? "input" : "state");
-        rule.nativeRule().ifPresent(nativeRule -> details.put("rejection", nativeRule.rejection()));
-        if (validation.operation() != null) details.put("operation", validation.operation());
-        return details;
     }
 
     private Map<String, ?> authorizationSummary(AuthorizationNode node) {

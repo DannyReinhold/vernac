@@ -22,15 +22,22 @@ trace evidence. Generic text editing and the existing structured previews remain
 | Step | Implementation | Acceptance |
 | --- | --- | --- |
 | 1 | Index parsed workspace and exported dependency terms alongside executable symbols. Give terms their own namespace and name identity. | Query standalone, quoted and model-associated terms with full documentation and follow `documents` edges for exact associations. |
-| 2 | Index explicit validation rules on domain declarations, usecases and service/adapter methods. | Query native and Java-style conditions, rejections or messages, source locations and owners. Mark dependency implementation rules unavailable. |
+| 2 | Index explicit validation rules on domain declarations, usecases and service/adapter methods. | Query native and Java-style conditions, rejections or messages, source locations and owners. Distinguish legacy modules without a validation inventory. |
 | 3 | Use checked source edits for terms and rules. | A valid overlay edit updates both kinds of query. A rejected edit preserves the previous revision. Saved source remains unchanged until explicitly edited. |
 | 4 | Verify installed CLI and MCP parity and update the task guide. | A shell or MCP agent can scope its query, change a rule or term and verify the same model. |
 
-The index covers declared symbols and explicit validation rules. Nested view
-elements, adapter mappings and behavior statements are read at their owning
-declarations. Opaque Java bodies and private implementation details of dependency
-modules are outside the resolved workspace model. The generic edit path works
-for saved or overlay Vernac source using the supported source roots.
+## Inspect nested elements and published rules
+
+| Step | Implementation | Acceptance |
+| --- | --- | --- |
+| 1 | Index native behavior guards independently of state invariants and input validations. | Describe a guard nested in an if branch, including its condition, rejection, operation and source. |
+| 2 | Index view elements and adapter-local mappings. | Follow a conditional to a form and its controls, inspect bindings, and follow a mapping's named conversions. Support inbound and outbound mappings. |
+| 3 | Add an optional inspection inventory to binary module metadata. | A consumer sees rules on exported declarations and public operations. Older descriptors remain readable and report unavailable rules. Metadata changes leave structural fingerprints unchanged. |
+| 4 | Exercise the same queries and checked edits through the installed CLI and MCP. | Changes to a term, rule, guard, view control and mapping are visible on the overlay revision. The original files are unchanged and invalid candidates are rejected. |
+
+The generic edit path works on saved or overlay Vernac source in the supported
+source roots. Handwritten Java and the private internals of binary modules stay
+in their original source repositories.
 
 For the Vellon model comparison, give each candidate the same pinned ticket, checkout and tool
 budget. Compare file-based work with and without inspection access. Score correct symbol and scenario

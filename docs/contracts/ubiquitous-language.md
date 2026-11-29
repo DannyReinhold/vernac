@@ -107,6 +107,6 @@ compiler does not certify semantic compatibility from unchanged structure.
 ## Deliberate limits
 
 No term inheritance, explicit cross-name links, synonym aliases, automatic terminology
-renaming, semantic prose validation, LLM integration or project-specific model training
-is introduced. Future AI tools may consume the same glossary output. Fine-tuning on
+renaming, semantic prose validation or project-specific model training is introduced.
+In 0.7.0, CLI and MCP model inspection expose the same vocabulary to AI tools. Fine-tuning on
 Vernac syntax and supplying application vocabulary are separate concerns.
