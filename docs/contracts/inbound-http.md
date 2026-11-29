@@ -317,7 +317,7 @@ the verdict in the application. Use `approve` after a
 successful check, or `discardQuarantined` after rejection. Only
 `openApproved` opens approved versions for download. The supplied root
 must be writable by the application only, outside the public web root,
-on a filesystem that supports atomic moves. The application still
+on a filesystem that supports hard links and atomic moves. The application still
 authorizes each operation and records workflow state for recovery.
 If the filesystem move succeeds before the application's approval record
 commits, repeat `approve` with the same tenant and version. It succeeds for
@@ -373,12 +373,20 @@ retired version in a durable record until deletion has been acknowledged.
 | Commit the clean verdict and the event for promotion together. | Promote the same version, then mark it available. If the move succeeds and the listener transaction rolls back, a retry repeats the idempotent move and marks it available again. |
 | Record rejection or retirement and emit the event for deletion together. | Delete the recorded version from private storage. A retry after deletion can acknowledge the already absent version. |
 
-A filesystem operation and a database commit are separate. A crash between
-staging and the first database commit can leave an unregistered file. Cleanup
-of that gap requires reconciliation against application records and active
-uploads. An unregistered file's age alone does not establish that it is safe to
-delete. Configure the event lease and scanner timeout together and expect repeat
-scans after worker crashes.
+A filesystem operation and a database commit are separate. To recover across
+this boundary, commit an upload reservation with a freshly allocated version
+UUID before writing any bytes. Pass the reserved UUID to
+`staging(tenant, version)`. After staging, commit the attachment registration
+and scan event together and consume the reservation. The application must
+serialize staging, registration, abandonment and cleanup for that version.
+
+If the writer stops before registration commits, durably mark the reservation
+abandoned after excluding active writers. Then retry
+`discardAbandonedUpload(tenant, version)` until it succeeds. This removes both
+partial bytes and unpublished registration candidates. An abandoned version
+must never be reused. If registration already committed, follow the normal
+scan or retirement lifecycle. Configure the event lease and scanner timeout
+together and expect repeat scans after worker crashes.
 
 ## Serve an approved binary attachment
 

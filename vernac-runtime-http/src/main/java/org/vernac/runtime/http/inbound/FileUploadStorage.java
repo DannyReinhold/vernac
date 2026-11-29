@@ -6,6 +6,7 @@ import org.jspecify.annotations.NullMarked;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -25,14 +26,24 @@ public final class FileUploadStorage {
     }
 
     public MultipartUpload.Staging<UUID> staging(UUID tenant) {
+        return () -> staging(tenant, UUID.randomUUID()).open();
+    }
+
+    /**
+     * Stages a fresh version reserved by the application before streaming.
+     * The application must serialize lifecycle operations for that reservation.
+     */
+    public MultipartUpload.Staging<UUID> staging(UUID tenant, UUID version) {
         return () -> {
             Path directory = root.resolve(tenant.toString());
             Files.createDirectories(directory);
-            UUID id = UUID.randomUUID();
-            Path pending = Files.createTempFile(directory, ".pending-", ".upload");
+            Path pending = Files.createFile(path(tenant, version, ".pending"));
             return new MultipartUpload.Stage<>() {
+                private boolean published;
+
                 @Override
                 public void write(InputStream source) throws IOException {
+                    if (published) throw new IOException("Upload version is already published.");
                     try (var target = Files.newOutputStream(pending, StandardOpenOption.WRITE)) {
                         source.transferTo(target);
                     }
@@ -40,8 +51,12 @@ public final class FileUploadStorage {
 
                 @Override
                 public UUID complete() throws IOException {
-                    Files.move(pending, path(tenant, id, ".quarantine"), StandardCopyOption.ATOMIC_MOVE);
-                    return id;
+                    if (Files.exists(path(tenant, version, ".approved"), LinkOption.NOFOLLOW_LINKS)) {
+                        throw new FileAlreadyExistsException("Approved upload version already exists.");
+                    }
+                    Files.createLink(path(tenant, version, ".quarantine"), pending);
+                    published = true;
+                    return version;
                 }
 
                 @Override
@@ -97,6 +112,15 @@ public final class FileUploadStorage {
         boolean quarantined = discardQuarantined(tenant, version);
         boolean approved = Files.deleteIfExists(path(tenant, version, ".approved"));
         return quarantined || approved;
+    }
+
+    /**
+     * Cleans up an abandoned reservation after the application has excluded all writers.
+     * The application must never reuse this version after abandonment.
+     */
+    public void discardAbandonedUpload(UUID tenant, UUID version) throws IOException {
+        Files.deleteIfExists(path(tenant, version, ".pending"));
+        Files.deleteIfExists(path(tenant, version, ".quarantine"));
     }
 
     public InputStream openApproved(UUID tenant, UUID version) throws IOException {

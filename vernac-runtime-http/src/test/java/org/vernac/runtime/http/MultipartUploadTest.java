@@ -196,6 +196,52 @@ class MultipartUploadTest {
                 }));
     }
 
+    @Test
+    void reservedVersionsCanBeCleanedAfterInterruptedStagingOrPublication(@TempDir Path root) throws IOException {
+        UUID tenant = UUID.randomUUID();
+        UUID otherTenant = UUID.randomUUID();
+        UUID partial = UUID.randomUUID();
+        UUID published = UUID.randomUUID();
+        var storage = new FileUploadStorage(root);
+        var abandoned = storage.staging(tenant, partial).open();
+        abandoned.write(new ByteArrayInputStream(new byte[] {1}));
+        assertThrows(IOException.class, () -> storage.staging(tenant, partial).open());
+
+        var staged = storage.staging(tenant, published).open();
+        staged.write(new ByteArrayInputStream(new byte[] {2}));
+        assertEquals(published, staged.complete());
+        assertThrows(IOException.class, () -> staged.write(new ByteArrayInputStream(new byte[] {3})));
+
+        // Simulate restarting after the writer stopped without closing either stage.
+        var restarted = new FileUploadStorage(root);
+        restarted.discardAbandonedUpload(otherTenant, published);
+        try (var input = restarted.openForReview(tenant, published)) {
+            assertArrayEquals(new byte[] {2}, input.readAllBytes());
+        }
+        restarted.discardAbandonedUpload(tenant, partial);
+        restarted.discardAbandonedUpload(tenant, published);
+        restarted.discardAbandonedUpload(tenant, published);
+        try (var remaining = Files.list(root.resolve(tenant.toString()))) {
+            assertEquals(0, remaining.count());
+        }
+    }
+
+    @Test
+    void reservedStagingDoesNotOverwriteImmutableVersions(@TempDir Path root) throws IOException {
+        UUID tenant = UUID.randomUUID();
+        UUID version = UUID.randomUUID();
+        var storage = new FileUploadStorage(root);
+        assertEquals(version, MultipartUpload.stage(part(new Content(2), 2), 3, storage.staging(tenant, version)));
+        assertThrows(IOException.class,
+                () -> MultipartUpload.stage(part(new Content(3), 3), 3, storage.staging(tenant, version)));
+        storage.approve(tenant, version);
+        assertThrows(IOException.class,
+                () -> MultipartUpload.stage(part(new Content(3), 3), 3, storage.staging(tenant, version)));
+        try (var input = storage.openApproved(tenant, version)) {
+            assertArrayEquals(new byte[2], input.readAllBytes());
+        }
+    }
+
     private static Part part(InputStream stream, long size) {
         return (Part) Proxy.newProxyInstance(Part.class.getClassLoader(), new Class<?>[] {Part.class},
                 (proxy, method, args) -> switch (method.getName()) {

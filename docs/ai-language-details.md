@@ -1545,7 +1545,10 @@ clauses. Both invoke explicitly injected usecases using the same exact mapping r
 
 For binary uploads and downloads, use a custom HTTP adapter. Model the owner
 with a typed reference, and store the opaque storage version and release state
-in the application. For tenant-scoped downloads from local file storage,
+in the application. For recoverable local staging, commit a fresh version
+reservation first and pass its UUID to `FileUploadStorage.staging(tenant, version)`.
+Clean up an abandoned reservation only after excluding active writers.
+For tenant-scoped downloads from local file storage,
 `MvcResponses.approvedAttachment(storage, authorize)` binds the storage open
 to the verified tenant and exact approved version. The application operation
 must authorize the requesting actor and check the attachment's committed
