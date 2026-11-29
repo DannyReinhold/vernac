@@ -305,6 +305,22 @@ the handle's `close` to discard unpublished content on every exit. The handle
 can return a quarantine reference. Application policies determine authorization,
 scanning and promotion from quarantine.
 
+## Serve an approved binary attachment
+
+A custom MVC controller can return `MvcResponses.binaryAttachment(filename, source)`.
+Resolve the document through an authorized application operation and verify its
+release state first. Pass a storage source for the exact approved version.
+Vernac opens the stream during response rendering, copies it to the response,
+and closes it on success or failure. The filename is a display name and must
+not be used as a storage path. Responses are attachments, use
+`application/octet-stream` and disable caching and content sniffing.
+
+A document can start in private staging or quarantine, acquire an approval
+state after scanning or review, and become downloadable after authorization
+for the requesting tenant and actor. Model the state and storage reference
+in the application. Keep cleanup and retry state durable so interrupted work
+can be resumed. These helpers provide stream boundaries for custom adapters.
+
 ## Endpoint access with Spring Security
 
 Both `inbound http` and `inbound mvc` accept an adapter-wide access policy

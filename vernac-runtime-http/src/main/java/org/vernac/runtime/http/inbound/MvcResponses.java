@@ -11,6 +11,9 @@ import org.springframework.web.servlet.support.RequestContextUtils;
 import org.springframework.web.servlet.view.RedirectView;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +50,34 @@ public final class MvcResponses {
             response.setContentType("text/plain;charset=UTF-8");
             response.setHeader(HttpHeaders.CONTENT_DISPOSITION, disposition.toString());
             response.getOutputStream().write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        });
+    }
+
+    /** Opens approved storage content for the duration of a binary response. */
+    @FunctionalInterface
+    public interface DownloadSource {
+        InputStream open() throws IOException;
+    }
+
+    /**
+     * Creates a private attachment response for content already authorized by the caller.
+     * The source must reopen the approved version by its storage reference.
+     */
+    public static ModelAndView binaryAttachment(String filename, DownloadSource source) {
+        Objects.requireNonNull(source);
+        if (filename.isBlank() || filename.equals(".") || filename.equals("..")
+                || filename.indexOf('/') >= 0 || filename.indexOf('\\') >= 0
+                || filename.codePoints().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("Invalid attachment filename.");
+        var disposition = ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build();
+        return new ModelAndView((org.springframework.web.servlet.View) (model, request, response) -> {
+            try (var input = Objects.requireNonNull(source.open())) {
+                response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+                response.setHeader(HttpHeaders.CONTENT_DISPOSITION, disposition.toString());
+                response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
+                response.setHeader("X-Content-Type-Options", "nosniff");
+                if (!request.getMethod().equals("HEAD")) input.transferTo(response.getOutputStream());
+            }
         });
     }
 
