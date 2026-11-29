@@ -219,7 +219,7 @@ public final class ScenarioDaemon implements AutoCloseable {
         return workspace;
     }
 
-    private static java.util.List<VersionedSources.Edit> edits(JsonNode request) {
+    static java.util.List<VersionedSources.Edit> edits(JsonNode request) {
         var array = request.path("edits");
         if (!array.isArray()) throw new IllegalArgumentException("Expected an edits array");
         var edits = new ArrayList<VersionedSources.Edit>();

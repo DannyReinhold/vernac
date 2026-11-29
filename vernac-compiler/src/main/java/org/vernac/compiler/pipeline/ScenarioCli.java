@@ -58,6 +58,11 @@ public final class ScenarioCli {
             String scenario = null;
             boolean opaqueChange = warm && test && args.length - next == 1 && args[next].equals("--opaque-change");
             if (opaqueChange) next++;
+            McpAgentRole agentRole = McpAgentRole.FULL;
+            if (args[0].equals("mcp") && args.length - next == 2 && args[next].equals("--agent-role")) {
+                agentRole = McpAgentRole.parse(args[next + 1]);
+                next += 2;
+            }
             if (next < args.length) {
                 if (!test || args.length - next != 2 || !args[next].equals("--scenario") || args[next + 1].isBlank()) {
                     return usage(output);
@@ -66,7 +71,7 @@ public final class ScenarioCli {
             }
             if (args[0].equals("mcp")) {
                 try (var daemon = ScenarioDaemonLauncher.daemon(root, profile)) {
-                    new VernacMcpServer(daemon, root, profile).serve(
+                    new VernacMcpServer(daemon, root, profile, agentRole).serve(
                             new InputStreamReader(System.in, StandardCharsets.UTF_8),
                             new OutputStreamWriter(output, StandardCharsets.UTF_8));
                     return 0;
@@ -199,7 +204,7 @@ public final class ScenarioCli {
     private static int usage(PrintStream output) {
         write(output, Map.of("error", "usage", "message",
                 "Usage: vernac <check [--warm]|test [--warm]|daemon|mcp> [workspace [domain|mvc|postgres]]"
-                        + " [--scenario <id> | --opaque-change (warm affected tests only)] or vernac build [--dev] [workspace]"
+                        + " [--scenario <id> | --opaque-change (warm affected tests only) | --agent-role <full|coder|tester|reviewer> (MCP only)] or vernac build [--dev] [workspace]"
                         + " or vernac model <list|describe|relationships> [--workspace <path>] [--profile <profile>] [--symbol <id>] [filters]"));
         return 2;
     }

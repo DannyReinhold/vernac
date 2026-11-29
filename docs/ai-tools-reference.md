@@ -60,7 +60,7 @@ Start with the [short model inspection guide](ai/inspect-model.md). The saved-so
 warm daemon and write JSON. The same reads are available as `list_symbols`, `describe_symbol`
 and `find_relationships` over MCP, including private overlays.
 
-## Connect the 0.7 development CLI over MCP
+## Connect the development CLI over MCP
 
 Configure a local stdio MCP client to launch the installed CLI. The second argument is the
 workspace and the optional third argument selects the test profile (`domain`, `mvc` or
@@ -69,6 +69,28 @@ workspace and the optional third argument selects the test profile (`domain`, `m
 ```json
 {"command":"vernac","args":["mcp","/work/project","domain"]}
 ```
+
+Starting with Vernac 0.8, the harness can choose one role per MCP process. For example:
+
+```json
+{"command":"vernac","args":["mcp","/work/project","domain","--agent-role","tester"]}
+```
+
+| Role | MCP overlay edits | Model-edit previews |
+| --- | --- | --- |
+| `full` (default) | Main and test sources | Available |
+| `coder` | `src/main/vernac` | Available |
+| `tester` | `src/test/vernac` | Hidden |
+| `reviewer` | None | Hidden |
+
+All roles retain model inspection, documentation and scenario tools. The server
+filters `tools/list` and returns `agent_role_denied` if the agent calls a hidden
+tool or sends a disallowed edit. It validates both sides of a move and rejects
+the entire batch before touching the overlay. Select the role in the harness
+launch configuration and keep checking actual working-tree changes in your
+static gates. A role applies only to calls on that MCP connection. Source
+classification uses the workspace roots, so main-source views, styling and
+business logic share the coder's edit scope.
 
 - Use `workspace_revision`, then `check_saved` or `test_affected_saved` with that revision.
   The first test request establishes the comparison baseline. Send the returned revision next.

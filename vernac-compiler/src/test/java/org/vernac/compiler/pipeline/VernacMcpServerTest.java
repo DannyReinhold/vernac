@@ -93,6 +93,54 @@ class VernacMcpServerTest {
         assertFalse(Files.readString(main.resolve("model.vernac")).contains("bonus"));
     }
 
+    @Test
+    void roleFiltersToolsAndRejectsAnEntireMixedBatchBeforeApplyingIt() throws Exception {
+        var main = Files.createDirectories(root.resolve("src/main/vernac/proof"));
+        var tests = Files.createDirectories(root.resolve("src/test/vernac/proof"));
+        Files.writeString(main.resolve("model.vernac"), "namespace proof; value Counter(int);");
+        Files.writeString(tests.resolve("counter.vernac"),
+                "namespace proof; suite Checks { scenario count { given n = Counter(1); expect n.intValue equals 1; } }");
+        try (var daemon = ScenarioDaemonLauncher.daemon(root, "domain")) {
+            var server = new VernacMcpServer(daemon, root, "domain", McpAgentRole.CODER);
+            var replies = exchange(server, """
+                    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+                    {"jsonrpc":"2.0","method":"notifications/initialized"}
+                    {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"open_overlay","arguments":{"revision":0}}}
+                    {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"apply_checked","arguments":{"client":"1","revision":0,"edits":[{"kind":"put","path":"src/main/vernac/proof/model.vernac","text":"namespace proof; value Counter(int); value Points(int);"},{"kind":"delete","path":"src/main/vernac/../../test/vernac/proof/counter.vernac"}]}}}
+                    {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"apply_edits","arguments":{"client":"1","revision":0,"edits":[{"kind":"move","from":"src/main/vernac/proof/model.vernac","to":"src/test/vernac/proof/model.vernac"}]}}}
+                    {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"apply_checked","arguments":{"client":"1","revision":0,"edits":[{"kind":"put","path":"src/main/vernac/proof/model.vernac","text":"namespace proof; value Counter(int); value Points(int);"}]}}}
+                    """);
+            for (int denied : List.of(2, 3)) {
+                assertTrue(replies.get(denied).at("/result/isError").asBoolean());
+                assertEquals("agent_role_denied", replies.get(denied).at("/result/structuredContent/code").asText());
+                assertTrue(replies.get(denied).at("/result/structuredContent/message").asText().contains("coder"));
+            }
+            assertTrue(replies.get(4).at("/result/structuredContent/applied").asBoolean());
+            assertEquals(1, replies.get(4).at("/result/structuredContent/revision").asInt());
+        }
+
+        try (var daemon = ScenarioDaemonLauncher.daemon(root, "domain")) {
+            var server = new VernacMcpServer(daemon, root, "domain", McpAgentRole.TESTER);
+            var replies = exchange(server, """
+                    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+                    {"jsonrpc":"2.0","method":"notifications/initialized"}
+                    {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+                    {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"preview_create_aggregate"}}
+                    {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"open_overlay","arguments":{"revision":0}}}
+                    {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"apply_edits","arguments":{"client":"1","revision":0,"edits":[{"kind":"move","from":"src/main/vernac/proof/model.vernac","to":"src/test/vernac/proof/model.vernac"}]}}}
+                    {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"apply_edits","arguments":{"client":"1","revision":0,"edits":[{"kind":"delete","path":"src/test/vernac/proof/counter.vernac"}]}}}
+                    """);
+            var tools = replies.get(1).at("/result/tools").valueStream().map(tool -> tool.path("name").asText()).toList();
+            assertFalse(tools.contains("preview_create_aggregate"));
+            assertFalse(tools.contains("preview_add_value_field"));
+            assertTrue(tools.containsAll(List.of("apply_edits", "describe_type", "test_scenario")));
+            assertEquals("agent_role_denied", replies.get(2).at("/result/structuredContent/code").asText());
+            assertEquals("agent_role_denied", replies.get(4).at("/result/structuredContent/code").asText());
+            assertEquals(1, replies.get(5).at("/result/structuredContent/revision").asInt());
+            assertTrue(Files.exists(tests.resolve("counter.vernac")));
+        }
+    }
+
     private static List<JsonNode> exchange(VernacMcpServer server, String requests) throws Exception {
         var output = new StringWriter();
         server.serve(new StringReader(requests), output);
