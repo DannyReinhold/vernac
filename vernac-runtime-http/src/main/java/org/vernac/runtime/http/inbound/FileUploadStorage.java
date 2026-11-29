@@ -69,6 +69,15 @@ public final class FileUploadStorage {
         return Files.deleteIfExists(path(tenant, version, ".quarantine"));
     }
 
+    /** Deletes an exact version after the application has durably retired it. */
+    public boolean discardVersion(UUID tenant, UUID version) throws IOException {
+        // A concurrent approval can move content only from quarantine to approved.
+        // Delete in that order, so either the move or the removal wins at the source.
+        boolean quarantined = discardQuarantined(tenant, version);
+        boolean approved = Files.deleteIfExists(path(tenant, version, ".approved"));
+        return quarantined || approved;
+    }
+
     public InputStream openApproved(UUID tenant, UUID version) throws IOException {
         return Files.newInputStream(path(tenant, version, ".approved"));
     }

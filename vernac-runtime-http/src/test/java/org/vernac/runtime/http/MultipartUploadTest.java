@@ -130,6 +130,26 @@ class MultipartUploadTest {
         }
     }
 
+    @Test
+    void cleanupTargetsOneTenantAndVersionAndCanBeRetried(@TempDir Path root) throws IOException {
+        var storage = new FileUploadStorage(root);
+        var tenant = UUID.randomUUID();
+        var otherTenant = UUID.randomUUID();
+        var approved = MultipartUpload.stage(part(new Content(3), 3), 3, storage.staging(tenant));
+        var quarantined = MultipartUpload.stage(part(new Content(2), 2), 3, storage.staging(tenant));
+        storage.approve(tenant, approved);
+
+        assertFalse(storage.discardVersion(otherTenant, approved));
+        assertTrue(storage.discardVersion(tenant, quarantined));
+        assertThrows(NoSuchFileException.class, () -> storage.approve(tenant, quarantined));
+        try (var content = storage.openApproved(tenant, approved)) {
+            assertArrayEquals(new byte[3], content.readAllBytes());
+        }
+        assertTrue(storage.discardVersion(tenant, approved));
+        assertFalse(new FileUploadStorage(root).discardVersion(tenant, approved));
+        assertThrows(NoSuchFileException.class, () -> storage.openApproved(tenant, approved));
+    }
+
     private static Part part(InputStream stream, long size) {
         return (Part) Proxy.newProxyInstance(Part.class.getClassLoader(), new Class<?>[] {Part.class},
                 (proxy, method, args) -> switch (method.getName()) {

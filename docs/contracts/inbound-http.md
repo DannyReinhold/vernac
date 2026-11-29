@@ -321,6 +321,38 @@ unknown. Record the approval decision durably before starting the move.
 The download operation must also check the application's committed
 approval state.
 
+### Model an attachment
+
+Keep the business association and the storage version as distinct fields:
+
+```vernac
+namespace documents;
+id InvoiceId;
+id AttachmentId;
+value FileVersion(UUID);
+value Filename(String);
+value AttachmentState = QUARANTINED | AVAILABLE | RETIRED;
+
+tenant aggregate Invoice[InvoiceId]();
+tenant aggregate InvoiceAttachment[AttachmentId](
+    InvoiceId invoice references Invoice,
+    FileVersion version,
+    Filename filename,
+    AttachmentState state
+);
+repository Invoices for Invoice {}
+repository InvoiceAttachments for InvoiceAttachment {}
+```
+
+`invoice references Invoice` is a same-tenant database reference.
+`FileVersion` wraps the opaque UUID from storage. Add the state transitions
+and authorizations appropriate to the application. For example, retire the
+attachment and record a cleanup job in the same application transaction.
+The job calls `discardVersion(tenant, version)`. Retrying that exact deletion
+after a crash is safe even if the previous attempt removed the bytes. Before
+opening a download, verify that the attachment is available for the caller.
+A transfer already opened before retirement can finish.
+
 ## Serve an approved binary attachment
 
 A custom MVC controller can return `MvcResponses.binaryAttachment(filename, source)`.
