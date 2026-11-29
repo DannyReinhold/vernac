@@ -380,8 +380,16 @@ UUID before writing any bytes. Pass the reserved UUID to
 and scan event together and consume the reservation. The application must
 serialize staging, registration, abandonment and cleanup for that version.
 
-If the writer stops before registration commits, durably mark the reservation
-abandoned after excluding active writers. Then retry
+If the writer stops before registration commits, exclude active writers and
+lock the application reservation. If it still awaits registration and the
+application permits resuming the operation, call
+`recoverCompletedUpload(tenant, version)`. A true result confirms that complete
+bytes are in quarantine and removes any leftover pending link. Then commit
+registration and the scan event together. This can be retried after a rollback.
+A false result means there is no complete quarantined upload to register.
+
+For a reservation the application will not resume, durably mark it abandoned
+after excluding active writers. Then retry
 `discardAbandonedUpload(tenant, version)` until it succeeds. This removes both
 partial bytes and unpublished registration candidates. An abandoned version
 must never be reused. If registration already committed, follow the normal

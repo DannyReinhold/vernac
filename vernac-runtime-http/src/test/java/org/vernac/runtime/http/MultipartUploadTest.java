@@ -242,6 +242,35 @@ class MultipartUploadTest {
         }
     }
 
+    @Test
+    void completedReservationCanBeRegisteredAfterRestartWithoutLeakingPendingBytes(@TempDir Path root)
+            throws IOException {
+        UUID tenant = UUID.randomUUID();
+        UUID complete = UUID.randomUUID();
+        UUID incomplete = UUID.randomUUID();
+        var original = new FileUploadStorage(root);
+        var finished = original.staging(tenant, complete).open();
+        finished.write(new ByteArrayInputStream(new byte[] {1, 2}));
+        finished.complete();
+        original.staging(tenant, incomplete).open().write(new ByteArrayInputStream(new byte[] {3}));
+
+        var restarted = new FileUploadStorage(root);
+        assertFalse(restarted.recoverCompletedUpload(UUID.randomUUID(), complete));
+        assertFalse(restarted.recoverCompletedUpload(tenant, incomplete));
+        assertTrue(restarted.recoverCompletedUpload(tenant, complete));
+        assertTrue(restarted.recoverCompletedUpload(tenant, complete));
+        try (var quarantined = restarted.openForReview(tenant, complete)) {
+            assertArrayEquals(new byte[] {1, 2}, quarantined.readAllBytes());
+        }
+        restarted.discardAbandonedUpload(tenant, incomplete);
+        restarted.approve(tenant, complete);
+        assertFalse(restarted.recoverCompletedUpload(tenant, complete));
+        assertTrue(restarted.discardVersion(tenant, complete));
+        try (var remaining = Files.list(root.resolve(tenant.toString()))) {
+            assertEquals(0, remaining.count());
+        }
+    }
+
     private static Part part(InputStream stream, long size) {
         return (Part) Proxy.newProxyInstance(Part.class.getClassLoader(), new Class<?>[] {Part.class},
                 (proxy, method, args) -> switch (method.getName()) {

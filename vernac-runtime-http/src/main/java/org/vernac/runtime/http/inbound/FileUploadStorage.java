@@ -13,6 +13,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -65,6 +66,27 @@ public final class FileUploadStorage {
                 }
             };
         };
+    }
+
+    /**
+     * Recovers a completed upload whose reservation is still awaiting registration.
+     * Call only after excluding writers and while holding the application's reservation
+     * lock. A partial upload remains private and must be abandoned separately.
+     */
+    public boolean recoverCompletedUpload(UUID tenant, UUID version) throws IOException {
+        Path quarantined = path(tenant, version, ".quarantine");
+        BasicFileAttributes attributes;
+        try {
+            attributes = Files.readAttributes(quarantined, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (NoSuchFileException missing) {
+            return false;
+        }
+        if (!attributes.isRegularFile()) {
+            throw new IOException("Quarantined upload is not a regular file.");
+        }
+        // An interrupted writer may have published the hard link without closing the stage.
+        Files.deleteIfExists(path(tenant, version, ".pending"));
+        return true;
     }
 
     public InputStream openForReview(UUID tenant, UUID version) throws IOException {
