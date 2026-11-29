@@ -296,9 +296,14 @@ error mapper returns HTTP 413 and `UPLOAD_TOO_LARGE` for a size violation.
 
 The servlet container owns multipart parsing, request limits and temporary parts.
 The helper streams an already-parsed part to the application and does not control
-how the container receives it. Stage storage writes until transfer succeeds and
-discard partial content on failure. Application policies determine authorization,
-scanning and promotion from staging.
+how the container receives it.
+
+Use `MultipartUpload.stage(part, maximumBytes, storage)` to coordinate a storage
+staging handle. Its `write` method consumes the stream. Vernac calls `complete`
+only after byte checks, end of stream and successful stream close. Implement
+the handle's `close` to discard unpublished content on every exit. The handle
+can return a quarantine reference. Application policies determine authorization,
+scanning and promotion from quarantine.
 
 ## Endpoint access with Spring Security
 

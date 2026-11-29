@@ -4,6 +4,7 @@ package org.vernac.runtime.http;
 
 import jakarta.servlet.http.Part;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.vernac.runtime.http.inbound.InboundHttpErrors;
 import org.vernac.runtime.http.inbound.MultipartUpload;
 
@@ -12,6 +13,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -59,6 +62,37 @@ class MultipartUploadTest {
         assertSame(failure, assertThrows(IOException.class,
                 () -> MultipartUpload.transfer(part(aborted, 2), 3, stream -> { throw failure; })));
         assertTrue(aborted.closed);
+    }
+
+    @Test
+    void clearsPartialStorageAndCompletesOnlyAfterValidatedTransfer(@TempDir Path directory) throws IOException {
+        Path pending = directory.resolve("pending");
+        Path quarantined = directory.resolve("quarantine");
+        MultipartUpload.Staging<Path> storage = () -> new MultipartUpload.Stage<>() {
+            @Override
+            public void write(InputStream stream) throws IOException {
+                try (var target = Files.newOutputStream(pending)) {
+                    stream.transferTo(target);
+                }
+            }
+
+            @Override
+            public Path complete() throws IOException {
+                return Files.move(pending, quarantined);
+            }
+
+            @Override
+            public void close() throws IOException {
+                Files.deleteIfExists(pending);
+            }
+        };
+        assertThrows(MultipartUpload.LimitExceeded.class,
+                () -> MultipartUpload.stage(part(new Content(4), 2), 3, storage));
+        assertFalse(Files.exists(pending));
+        assertFalse(Files.exists(quarantined));
+        assertEquals(quarantined, MultipartUpload.stage(part(new Content(3), 3), 3, storage));
+        assertFalse(Files.exists(pending));
+        assertArrayEquals(new byte[3], Files.readAllBytes(quarantined));
     }
 
     private static Part part(InputStream stream, long size) {
