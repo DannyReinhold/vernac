@@ -10,6 +10,7 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.support.RequestContextUtils;
 import org.springframework.web.servlet.view.RedirectView;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.vernac.runtime.tenancy.TenantContext;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.logging.*;
 
@@ -79,6 +81,27 @@ public final class MvcResponses {
                 if (!request.getMethod().equals("HEAD")) input.transferTo(response.getOutputStream());
             }
         });
+    }
+
+    /** Exact storage version and display name returned by the application authorization. */
+    public record ApprovedVersion(UUID version, String filename) {
+        public ApprovedVersion {
+            Objects.requireNonNull(version);
+            Objects.requireNonNull(filename);
+        }
+    }
+
+    /**
+     * Evaluates the application authorization within the verified tenant scope.
+     * An empty result supplies no download. Rendering opens only the authorized
+     * approved version under the captured tenant.
+     */
+    public static Optional<ModelAndView> approvedAttachment(
+            FileUploadStorage storage, Supplier<Optional<ApprovedVersion>> authorize) {
+        Objects.requireNonNull(storage);
+        UUID tenant = TenantContext.requireTenant().value();
+        return authorize.get().map(approved -> binaryAttachment(
+                approved.filename(), () -> storage.openApproved(tenant, approved.version())));
     }
 
     public static ModelAndView absent(String template, int status, MvcInputs inputs) {

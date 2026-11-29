@@ -358,9 +358,19 @@ A transfer already opened before retirement can finish.
 
 ## Serve an approved binary attachment
 
-A custom MVC controller can return `MvcResponses.binaryAttachment(filename, source)`.
-Resolve the document through an authorized application operation and verify its
-release state first. Pass a storage source for the exact approved version.
+A tenant-scoped custom MVC controller using local file storage can call
+`MvcResponses.approvedAttachment(storage, authorize)` within a verified
+`TenantContext`. The callback invokes the application operation that checks
+the requesting actor's access to the attachment and its committed release
+state. It returns an `ApprovedVersion` with the exact version and display
+name from the model, or an empty result. The controller maps an empty result
+to its existing absent response. The helper captures the verified tenant
+before invoking the callback and uses it when opening the version for
+rendering. Quarantined bytes cannot be opened by this response.
+
+For other storage backends, a custom controller can use
+`MvcResponses.binaryAttachment(filename, source)` after authorizing the
+download. The source must open the exact approved version for that tenant.
 Vernac opens the stream during response rendering, copies it to the response,
 and closes it on success or failure. The filename is a display name and must
 not be used as a storage path. Responses are attachments, use

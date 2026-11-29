@@ -1543,6 +1543,14 @@ Usecase-backed MVC was introduced in 0.5.0. Keep HTML rendering
 in `inbound mvc` and JSON response DTOs in `inbound http`; do not mix their response
 clauses. Both invoke explicitly injected usecases using the same exact mapping rules.
 
+For binary uploads and downloads, use a custom HTTP adapter. Model the owner
+with a typed reference, and store the opaque storage version and release state
+in the application. For tenant-scoped downloads from local file storage,
+`MvcResponses.approvedAttachment(storage, authorize)` binds the storage open
+to the verified tenant and exact approved version. The application operation
+must authorize the requesting actor and check the attachment's committed
+release state. An empty authorization result supplies no download.
+
 A complete database-free **title preview**, not a persistence application:
 
 ```vernac
