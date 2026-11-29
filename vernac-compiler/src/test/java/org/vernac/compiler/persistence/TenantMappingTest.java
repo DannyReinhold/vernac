@@ -57,7 +57,8 @@ class TenantMappingTest {
         var root=source();var compiler=new VernacCompiler();
         var before=new SchemaBuilder(compiler.analyzeProject(root),SchemaModel.empty()).build();
         Path model=root.resolve("tenantdemo/model.vernac");
-        Files.writeString(model,Files.readString(model).replace("tenant aggregate Invoice","global aggregate Invoice"));
+        Files.writeString(model,Files.readString(model).replace("tenant aggregate Invoice","global aggregate Invoice")
+                .replace("tenant aggregate ReportEntry","global aggregate ReportEntry"));
         var after=new SchemaBuilder(compiler.analyzeProject(root),before).build();
         var error=assertThrows(IllegalArgumentException.class,()->new MigrationPlanner().plan(before,after,MigrationPlanner.Options.safe()));
         assertTrue(error.getMessage().contains("TENANT ISOLATION REMOVAL"));
