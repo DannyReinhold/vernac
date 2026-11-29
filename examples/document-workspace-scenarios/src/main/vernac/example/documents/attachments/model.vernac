@@ -12,7 +12,7 @@ tenant aggregate WorkspaceDocument[WorkspaceDocumentId]();
 
 tenant aggregate DocumentAttachment[AttachmentId](
     WorkspaceDocumentId document references WorkspaceDocument,
-    UploadVersion uploadVersion,
+    unique UploadVersion uploadVersion,
     AttachmentName name,
     mut AttachmentPhase phase
 ) behavior {
@@ -22,12 +22,14 @@ tenant aggregate DocumentAttachment[AttachmentId](
         self phase = AttachmentPhase QUARANTINED.
     }
 
-    modify void recordCleanScan() vernac {
+    modify void recordCleanScan(UploadVersion scanned) vernac {
+        require self uploadVersion == scanned else WrongUploadVersion.
         require self phase == AttachmentPhase QUARANTINED else NotAwaitingScan.
         self phase = AttachmentPhase CLEAN.
     }
 
-    modify void recordRejectedScan() vernac {
+    modify void recordRejectedScan(UploadVersion scanned) vernac {
+        require self uploadVersion == scanned else WrongUploadVersion.
         require self phase == AttachmentPhase QUARANTINED else NotAwaitingScan.
         self phase = AttachmentPhase REJECTED.
     }
@@ -60,5 +62,47 @@ usecase RegisterAttachment(AttachmentId attachment, UploadVersion staged)
         current register: staged.
         attachments save: current.
         events emit: (AttachmentRegistered attachment: attachment version: staged).
+    }
+}
+
+permission AttachmentPermissions { ADD; }
+value AllocatedUpload(UploadVersion uploadVersion, UUID rawVersion);
+
+port UploadVersionAllocator {
+    AllocatedUpload allocateFor(WorkspaceDocumentId);
+}
+
+usecase ReserveAttachment(WorkspaceDocumentId document, AttachmentName name)
+    returns AllocatedUpload
+    requires permission AttachmentPermissions.ADD on document
+    uses WorkspaceDocuments documents, DocumentAttachments attachments, UploadVersionAllocator versions behavior {
+    execute vernac {
+        let owner = documents byId: document.
+        let allocated = versions allocateFor: document.
+        let reserved = DocumentAttachment document: (owner id)
+            uploadVersion: (allocated uploadVersion) name: name phase: (AttachmentPhase RESERVED).
+        attachments save: reserved.
+        return allocated.
+    }
+}
+
+recorded event AttachmentCleared(AttachmentId attachment, UploadVersion version);
+recorded event AttachmentRejected(AttachmentId attachment, UploadVersion version);
+
+usecase RecordCleanAttachmentScan(AttachmentId attachment, UploadVersion scanned) uses DocumentAttachments attachments behavior {
+    execute vernac {
+        let current = attachments byId: attachment.
+        current recordCleanScan: scanned.
+        attachments save: current.
+        events emit: (AttachmentCleared attachment: attachment version: (current uploadVersion)).
+    }
+}
+
+usecase RecordRejectedAttachmentScan(AttachmentId attachment, UploadVersion scanned) uses DocumentAttachments attachments behavior {
+    execute vernac {
+        let current = attachments byId: attachment.
+        current recordRejectedScan: scanned.
+        attachments save: current.
+        events emit: (AttachmentRejected attachment: attachment version: (current uploadVersion)).
     }
 }

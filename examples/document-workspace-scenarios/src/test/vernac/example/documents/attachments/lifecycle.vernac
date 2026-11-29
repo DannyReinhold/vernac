@@ -12,7 +12,9 @@ suite AttachmentLifecycle {
         expect attachment.phase equals AttachmentPhase.RESERVED;
         when attachment.register(version);
         expect attachment.phase equals AttachmentPhase.QUARANTINED;
-        when attachment.recordCleanScan();
+        when attachment.recordCleanScan(wrong) rejects WrongUploadVersion;
+        expect attachment.phase equals AttachmentPhase.QUARANTINED;
+        when attachment.recordCleanScan(version);
         expect attachment.phase equals AttachmentPhase.CLEAN;
         when attachment.markAvailable();
         expect attachment.phase equals AttachmentPhase.AVAILABLE;
@@ -27,9 +29,9 @@ suite AttachmentLifecycle {
         given version = UploadVersion("00000000-0000-4000-8000-000000000002");
         given attachment = DocumentAttachment(owner, version, AttachmentName("Minutes.pdf"), AttachmentPhase.RESERVED);
         when attachment.register(version);
-        when attachment.recordRejectedScan();
+        when attachment.recordRejectedScan(version);
         when attachment.markAvailable() rejects ScanClearanceRequired;
-        when attachment.recordCleanScan() rejects NotAwaitingScan;
+        when attachment.recordCleanScan(version) rejects NotAwaitingScan;
         expect attachment.phase equals AttachmentPhase.REJECTED;
     }
 
