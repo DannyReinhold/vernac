@@ -67,6 +67,9 @@ class RepositoryQuerySymbolsTest {
                 symbols.definition(repo, position).getFirst().getRange().getStart().getCharacter());
         var completion = symbols.complete(repo, position).stream()
                 .filter(item -> item.getLabel().equals("tour.title")).findFirst().orElseThrow();
-        assertEquals("title", completion.getTextEdit().getLeft().getNewText());
+        var edit = completion.getTextEdit().getLeft();
+        assertEquals("tour.title", edit.getNewText());
+        assertEquals(query.indexOf("tour.title"), edit.getRange().getStart().getCharacter());
+        assertEquals(query.indexOf("tour.title") + "tour.title".length(), edit.getRange().getEnd().getCharacter());
     }
 }

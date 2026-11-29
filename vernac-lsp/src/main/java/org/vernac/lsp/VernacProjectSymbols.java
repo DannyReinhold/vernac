@@ -386,15 +386,11 @@ final class VernacProjectSymbols {
         if(query!=null) {
             List<CompletionItem> result=new ArrayList<>();
             Range queryRange=new Range(position(file.text(),start),position(file.text(),end));
-            String qualifier = query.name().getText();
-            qualifier = qualifier.endsWith("." + CURSOR)
-                    ? qualifier.substring(0, qualifier.length() - CURSOR.length()) : "";
-            String qualifiedPrefix = qualifier;
             queryChoices(path,file,query).forEach((name,target)->{
-                if(name.startsWith(qualifiedPrefix + prefix)) {
+                if(name.startsWith(prefix)) {
                     var item=new CompletionItem(name);
                     item.setKind(query.parameter()?CompletionItemKind.Variable:CompletionItemKind.Field);
-                    item.setTextEdit(Either.forLeft(new TextEdit(queryRange,name.substring(qualifiedPrefix.length()))));
+                    item.setTextEdit(Either.forLeft(new TextEdit(queryRange,name)));
                     result.add(item);
                 }
             });
