@@ -5,8 +5,10 @@ package org.vernac.compiler.pipeline;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.vernac.compiler.application.ApplicationDefinition;
+import org.vernac.compiler.modules.ModuleArtifacts;
 import org.vernac.compiler.modules.ModuleContracts;
 import org.vernac.compiler.modules.ModuleDefinition;
+import org.vernac.compiler.modules.ModuleDescriptor;
 import org.vernac.compiler.persistence.SchemaModel;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -73,21 +75,42 @@ class ScenarioDaemonTest {
     }
 
     @Test
-    void distinguishesPublishedTermsFromUnavailableDependencyValidationRules() throws Exception {
+    void readsPublishedTermsAndValidationRulesWhileKeepingLegacyAvailabilityExplicit() throws Exception {
         Path producer = root.resolve("producer");
         Path sales = Files.createDirectories(producer.resolve("sales"));
-        Files.writeString(sales.resolve("amount.vernac"), """
+        var producerSource = Files.writeString(sales.resolve("amount.vernac"), """
                 namespace sales;
                 term Amount { description "An amount published to consumers."; }
                 term "Producer concept" { description "Internal vocabulary."; }
                 value Amount(int units) validates { require self units >= 0 else NegativeAmount. };
+                value Internal(int units) validates { require self units > 0 else InternalRule. };
+                service Price behavior {
+                    public int limit(int amount) validates {
+                        require(self.amount() >= 0, "Nonnegative amount");
+                    } { return amount; }
+                }
                 """);
         var compiler = new VernacCompiler();
         var model = compiler.analyzeProject(producer);
         var manifest = ModuleDefinition.parse(producer.resolve("vernac-module.vmodule"),
-                "module sales.api { export sales.Amount; }");
+                "module sales.api { export sales.Amount; export sales.Price; }");
         var generated = compiler.generate(model, SchemaModel.empty(), Map.of()).generatedFiles();
-        var dependency = ModuleContracts.publish(manifest, model, generated, "example", "sales", "1", List.of());
+        var published = ModuleContracts.publish(manifest, model, generated, "example", "sales", "1", List.of());
+        var descriptor = (tools.jackson.databind.node.ObjectNode) ModuleDescriptor.JSON.valueToTree(published);
+        Path artifact = root.resolve("artifact");
+        ModuleDescriptor.write(artifact.resolve(ModuleDescriptor.RESOURCE), published);
+        var dependency = ModuleArtifacts.read(List.of(artifact)).getFirst();
+        assertEquals(2, dependency.validationRules().size());
+        var changedSource = Files.readString(producerSource).replace("units >= 0", "units >= 1");
+        Files.writeString(producerSource, changedSource);
+        var changed = compiler.analyzeProject(producer);
+        var changedGenerated = compiler.generate(changed, SchemaModel.empty(), Map.of()).generatedFiles();
+        var revised = ModuleContracts.publish(manifest, changed, changedGenerated, "example", "sales", "2", List.of());
+        assertEquals(dependency.exports(), revised.exports());
+        assertNotEquals(dependency.validationRules(), revised.validationRules());
+        assertEquals(dependency.validationRules(), dependency.withPersistentHistory().validationRules());
+        descriptor.remove("validationRules");
+        var legacyDependency = ModuleDescriptor.JSON.treeToValue(descriptor, ModuleDescriptor.class);
 
         var sources = Map.of(Path.of("src/main/vernac/app/reference.vernac"), """
                 namespace app;
@@ -108,8 +131,22 @@ class ScenarioDaemonTest {
         assertEquals("An amount published to consumers.", term.path("description").asText());
         var definition = json.valueToTree(workspace.inspect(0, "describeSymbol",
                 json.readTree("{\"symbol\":\"sales.Amount\"}")));
-        assertEquals("unavailable", definition.path("validationAvailability").asText());
-        assertTrue(definition.path("validations").isEmpty());
+        assertEquals("available", definition.path("validationAvailability").asText());
+        assertEquals("self units >= 0", definition.at("/validations/0/condition").asText());
+        assertEquals("NegativeAmount", definition.at("/validations/0/rejection").asText());
+        var rule = json.valueToTree(workspace.inspect(0, "describeSymbol",
+                json.readTree("{\"symbol\":\"validation:sales.Amount#1\"}")));
+        assertEquals("dependency", rule.at("/symbol/origin").asText());
+        assertEquals("dependency/sales.api/sales/amount.vernac", rule.at("/symbol/source/path").asText());
+        var service = json.valueToTree(workspace.inspect(0, "describeSymbol",
+                json.readTree("{\"symbol\":\"validation:sales.Price#1\"}")));
+        assertEquals("operation_input", service.path("scope").asText());
+        assertEquals("int", service.at("/operation/parameters/0/type").asText());
+        var legacy = new ScenarioWorkspace(root, sources, Map.of(), List.of(legacyDependency), unused, null);
+        var unavailable = json.valueToTree(legacy.inspect(0, "describeSymbol",
+                json.readTree("{\"symbol\":\"sales.Amount\"}")));
+        assertEquals("unavailable", unavailable.path("validationAvailability").asText());
+        assertTrue(unavailable.path("validations").isEmpty());
         var quoted = json.valueToTree(workspace.inspect(0, "findRelationships",
                 json.readTree("{\"symbol\":\"term:app:sales.Amount\",\"kind\":\"documents\"}")));
         assertTrue(quoted.path("relationships").isEmpty());

@@ -18,6 +18,11 @@ DELETE = "example.documents.DeleteDocument"
 POINTS = "inspection.proof.Points"
 TERM = "term:inspection.proof:Points"
 RULE = "validation:inspection.proof.Points#1"
+GUARD = "guard:inspection.proof.ReviewPoints#1"
+VIEW = "view:example.documents.DocumentPage"
+FORM = f"view_element:{VIEW}#2.body.1"
+OUTBOUND_MAPPING = "mapping:inspection.proof.Client#converted"
+INBOUND_MAPPING = "mapping:inspection.proof.Api#output"
 MODEL = """namespace inspection.proof;
 term Points {
     description "Points earned by a participant.";
@@ -31,6 +36,27 @@ value Points(int amount) validates {
 };
 service Award behavior {
     public int limit(int amount) validates { require(self.amount() >= 0, "Nonnegative amount"); } { return amount; }
+}
+port Remote { void ping(); }
+adapter Client implements Remote {
+    behavior { public void ping() {} }
+    mapping converted: Points <- int { amount <- source using scalar; }
+    mapping scalar: int <- int { java { return source; } }
+}
+usecase ReviewPoints(Points points) returns Points behavior {
+    execute vernac {
+        if points amount > 0 {
+            require points amount <= 100 else TooManyToReview.
+        }
+        return points.
+    }
+}
+adapter Api inbound http uses ReviewPoints review {
+    base "/review";
+    schema Request(int amount);
+    schema Response(int amount);
+    check { POST "/"; body Request; execute review { points <- body.amount; } respond 200 Response using output; }
+    mapping output: Response <- Points { amount <- source.amount; }
 }
 """
 SOURCE = "src/main/vernac/inspection/proof/model.vernac"
@@ -80,16 +106,32 @@ def verify(launcher, home, workspace):
     validated = call("describe_symbol", symbol=POINTS)
     operation_rules = call("describe_symbol", symbol="inspection.proof.Award")
     validates = call("find_relationships", symbol=RULE, kind="validates")
+    guard = call("describe_symbol", symbol=GUARD)
+    controls = call("list_symbols", kind="view_element", owner=VIEW, query="button")
+    form = call("describe_symbol", symbol=FORM)
+    view_children = call("find_relationships", symbol=FORM, kind="contains", direction="outgoing")
+    outbound_mapping = call("describe_symbol", symbol=OUTBOUND_MAPPING)
+    inbound_mapping = call("describe_symbol", symbol=INBOUND_MAPPING)
+    mapping_links = call("find_relationships", symbol=OUTBOUND_MAPPING, kind="uses_mapping")
     call("open_overlay", revision=0)
     invalid = call("apply_checked", client="1", revision=0, edits=[dict(
         kind="put", path=SOURCE, text=MODEL.replace("self amount >= 0", "self unknown >= 0"))])
-    modified_model = MODEL.replace("int amount) validates", "int amount, int bonus) validates", 1)
-    modified_model = modified_model.replace("Points earned by a participant.", "Points after review.")
+    modified_model = MODEL.replace("Points earned by a participant.", "Points after review.")
     modified_model = modified_model.replace("self amount >= 0", "self amount >= 1")
-    checked = call("apply_checked", client="1", revision=0, edits=[dict(
-        kind="put", path=SOURCE, text=modified_model)])
+    modified_model = modified_model.replace("points amount <= 100", "points amount <= 90")
+    modified_model = modified_model.replace("scalar", "readScalar")
+    document = workspace / "src/main/vernac/example/documents/documents.vernac"
+    document_source = document.read_text(encoding="utf-8")
+    checked = call("apply_checked", client="1", revision=0, edits=[
+        dict(kind="put", path=SOURCE, text=modified_model),
+        dict(kind="put", path=str(document.relative_to(workspace)),
+             text=document_source.replace('button "Delete";', 'button "Remove document";')),
+    ])
     overlay_term = call("describe_symbol", client="1", revision=1, symbol=TERM)
     overlay_validation = call("describe_symbol", client="1", revision=1, symbol=RULE)
+    overlay_guard = call("describe_symbol", client="1", revision=1, symbol=GUARD)
+    overlay_mapping = call("describe_symbol", client="1", revision=1, symbol=OUTBOUND_MAPPING)
+    overlay_button = call("describe_symbol", client="1", revision=1, symbol=FORM + ".controls.1")
     overlay = call("describe_symbol", client="1", revision=1, symbol=POINTS)
     stale = call("describe_symbol", client="1", revision=0, symbol=POINTS)
     saved = call("describe_symbol", symbol=POINTS)
@@ -154,21 +196,38 @@ def verify(launcher, home, workspace):
     assert data(operation_rules)["validations"][0]["operation"]["name"] == "limit"
     assert data(operation_rules)["validations"][0]["scope"] == "operation_input"
     assert data(validates)["relationships"][0]["to"] == POINTS
+    assert cli("describe", "--symbol", GUARD) == data(guard)
+    assert data(guard)["condition"] == "points amount <= 100"
+    assert data(guard)["branches"][0]["arm"] == "then"
+    assert data(guard)["operation"]["name"] == "execute"
+    assert cli("list", "--kind", "view_element", "--owner", VIEW, "--query", "button") == data(controls)
+    assert data(controls)["symbols"][0]["id"] == FORM + ".controls.1"
+    assert cli("describe", "--symbol", FORM) == data(form)
+    assert data(form)["pathBindings"][0]["path"] == ["document.documentId.value"]
+    assert data(view_children)["relationships"][0]["to"] == FORM + ".controls.1"
+    assert cli("describe", "--symbol", OUTBOUND_MAPPING) == data(outbound_mapping)
+    assert data(outbound_mapping)["assignments"][0]["mapping"] == "scalar"
+    assert data(mapping_links)["relationships"][0]["to"] == "mapping:inspection.proof.Client#scalar"
+    assert cli("describe", "--symbol", INBOUND_MAPPING) == data(inbound_mapping)
+    assert data(inbound_mapping)["assignments"][0]["path"] == ["source", "amount"]
     assert data(invalid)["applied"] is False and data(invalid)["revision"] == 0
     assert data(checked)["applied"] is True and data(checked)["revision"] == 1
     assert data(overlay_term)["description"] == "Points after review."
     assert data(overlay_validation)["condition"] == "self amount >= 1"
+    assert data(overlay_guard)["condition"] == "points amount <= 90"
+    assert data(overlay_mapping)["assignments"][0]["mapping"] == "readScalar"
+    assert data(overlay_button)["label"] == "Remove document"
+    assert document.read_text(encoding="utf-8") == document_source
     assert path.read_text(encoding="utf-8") == MODEL
     assert "Vernac 0.7.0" in replies[resource]["contents"][0]["text"]
-    assert [field["name"] for field in data(overlay)["fields"]] == ["amount", "bonus"]
+    assert [field["name"] for field in data(overlay)["fields"]] == ["amount"]
     assert replies[stale]["structuredContent"]["code"] == "stale_revision", replies[stale]
     assert [field["name"] for field in data(saved)["fields"]] == ["amount"]
-    assert "bonus" not in path.read_text()
     bad_scenarios = workspace / "src/test/vernac/broken.vernac"
     bad_scenarios.write_text("not valid Vernac", encoding="utf-8")
     partial = cli("describe", "--symbol", DELETE)
     assert partial["scenarioCatalog"] == "unavailable" and partial["revision"] != all_links["revision"]
-    print("Model inspection CLI/MCP parity, glossary, validation rules, checked edits, targeted test and revision isolation passed.")
+    print("Model inspection CLI/MCP parity, glossary, rules, guards, view elements, mappings, checked edits, targeted test and revision isolation passed.")
 
 
 def main():

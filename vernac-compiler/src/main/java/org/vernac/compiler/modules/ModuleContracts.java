@@ -149,8 +149,56 @@ public final class ModuleContracts {
         if(!errors.isEmpty())throw new SemanticValidationException(errors);
         return new ModuleDescriptor(1,CONTRACT,module.name(),group,artifact,version,definitions,requirements,List.copyOf(internal),components,components.stream().anyMatch(c->Set.of("REPOSITORY","EVENT_STORAGE","DEFERRED_LISTENER").contains(c.kind())),
             org.vernac.compiler.vocabulary.Vocabulary.entries(project.project()).stream()
-                .filter(t->exports.stream().anyMatch(t::describes)).toList(),ModuleAuthorization.collect(project));
+                .filter(t->exports.stream().anyMatch(t::describes)).toList(),ModuleAuthorization.collect(project),
+            publishedValidations(project, definitions, local, origins));
     }
+    private static void checkValidationMetadata(ModuleDescriptor module) {
+        if (module.validationRules() == null) return;
+        var exported = new HashMap<String, Definition>();
+        module.exports().forEach(definition -> exported.put(definition.identity(), definition));
+        for (var rule : module.validationRules()) {
+            var owner = exported.get(rule.owner());
+            boolean validScope = owner != null && switch (rule.scope()) {
+                case "state" -> Set.of("AGGREGATE", "ENTITY", "VALUE_OBJECT", "ENUM", "EVENT").contains(owner.kind())
+                        && rule.operation() == null;
+                case "input" -> owner.kind().equals("USE_CASE") && rule.operation() == null;
+                case "operation_input" -> Set.of("DOMAIN_SERVICE", "OUTBOUND_ADAPTER").contains(owner.kind())
+                        && rule.operation() != null && owner.methods().contains(rule.operation());
+                case null, default -> false;
+            };
+            if (!validScope || rule.condition() == null || rule.condition().isBlank() || rule.message() == null
+                    || rule.source() == null || !rule.source().endsWith(".vernac")
+                    || rule.source().startsWith("/") || rule.source().contains(":") || rule.source().contains("\\")
+                    || Arrays.asList(rule.source().split("/")).contains("..")
+                    || rule.line() < 1 || rule.column() < 1
+                    || rule.rejection() != null && (!rule.scope().equals("state") || rule.rejection().isBlank())) {
+                throw new IllegalArgumentException("Invalid exported validation in module " + module.module());
+            }
+        }
+    }
+
+    private static List<PublishedValidation> publishedValidations(ResolvedProject project, List<Definition> exports,
+            Map<String, TopLevelDefinition> local, Map<String, VernacSourceFile> origins) {
+        var rules = new ArrayList<PublishedValidation>();
+        for (var definition : exports) {
+            String identity = definition.identity();
+            var owner = local.get(identity);
+            if (owner == null) continue;
+            String source = project.project().sourceRoot().relativize(origins.get(identity).path())
+                    .toString().replace('\\', '/');
+            for (var declared : DeclaredValidation.on(owner)) {
+                var method = declared.method();
+                if (method != null && !method.accessModifier().equals("public")) continue;
+                var operation = method == null ? null : methods(List.of(method), project).getFirst();
+                var rule = declared.rule();
+                rules.add(new PublishedValidation(identity, declared.scope(), operation, rule.condition(), rule.message(),
+                        rule.nativeRule().map(ValidationRuleNode.NativeRule::rejection).orElse(null),
+                        source, rule.location().line(), rule.location().column()));
+            }
+        }
+        return rules;
+    }
+
     public static void validateExports(ModuleDefinition definition,ResolvedProject project) {
         publish(definition,project,null,"editor","editor","editor",List.of());
     }
@@ -214,6 +262,7 @@ public final class ModuleContracts {
             for(var term:module.vocabulary())if(!documented.add(term.key())||term.description()==null||term.description().isBlank()
                     ||module.exports().stream().noneMatch(d->term.describes(d.identity())))
                 throw new IllegalArgumentException("Invalid exported-type vocabulary in module "+module.module());
+            checkValidationMetadata(module);
             for(var component:module.components()) {
                 if(!componentIds.add(component.identity())||!Set.of("USE_CASE","DOMAIN_SERVICE","OUTBOUND_ADAPTER","REPOSITORY","LISTENER","DEFERRED_LISTENER","EVENT_STORAGE","INBOUND_HTTP_ADAPTER","INBOUND_HTTP_ADVICE").contains(component.kind()))throw new IllegalArgumentException("Invalid/duplicate runtime component: "+component.identity());
                 if(component.kind().equals("INBOUND_HTTP_ADVICE")) {

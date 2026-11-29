@@ -204,7 +204,8 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 var name = new KeywordExpression.Name(toLocation(statement.local), statement.local.getText());
                 statements.add(new NativeStatement.Let(name, keyword(statement.initializer)));
             } else if (statement.predicate != null) {
-                statements.add(new NativeStatement.Require(keyword(statement.predicate), statement.rejection.getText()));
+                statements.add(new NativeStatement.Require(toLocation(statement), keyword(statement.predicate),
+                        extractRawSource(statement.predicate), statement.rejection.getText()));
             } else if (statement.result != null) {
                 statements.add(new NativeStatement.Return(keyword(statement.result)));
             } else if (statement.condition != null) {

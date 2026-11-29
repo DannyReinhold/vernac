@@ -73,7 +73,7 @@ final class VernacMcpServer {
                     Map.of("opaqueChange", BOOLEAN)),
             overlay("test_scenario", "runScenario", "Run one named scenario at an overlay revision.",
                     Map.of("scenario", TEXT), "scenario"),
-            tool("list_symbols", "listSymbols", "Search saved Vernac symbols by namespace, module, kind or name. Supply client and revision for a private overlay.",
+            tool("list_symbols", "listSymbols", "Search saved declarations, terms, rules, view elements, and mappings. Filter by namespace, module, kind, owner or name. Supply client and revision for a private overlay.",
                     inspectionFields(Map.of("namespace", TEXT, "module", TEXT, "kind", TEXT, "query", TEXT,
                             "owner", TEXT, "offset", REVISION, "limit", PAGE_LIMIT))),
             tool("describe_symbol", "describeSymbol", "Read a symbol's contract and source position using its exact ID. Supply client and revision for an overlay.",
