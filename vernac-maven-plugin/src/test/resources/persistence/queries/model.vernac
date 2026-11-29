@@ -113,6 +113,12 @@ repository BookingRepository for Booking {
         where tour.title = :title when present order by id counting;
     find cursor Bookings withTourReference()
         where tour.reference is absent order by id;
+    find cursor Bookings cursorTourTitle(Title label)
+        where label = :label order by tour.title asc, id;
+    find cursor Bookings cursorTourTitleDescending(Title label)
+        where label = :label order by tour.title desc, id;
+    find cursor Bookings cursorTourTime(Title label)
+        where label = :label order by tour.createdAt asc, id;
     find Bookings sortedTours(Title label)
         where label = :label order by tour.title desc;
     find offset Bookings sortedTourPage(Title label)

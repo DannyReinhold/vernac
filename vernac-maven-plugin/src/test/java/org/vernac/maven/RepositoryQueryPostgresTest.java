@@ -44,6 +44,16 @@ class RepositoryQueryPostgresTest {
             assertEquals("querydemo.domain.SelectedTours", repository.getMethod("selected").getReturnType().getName());
         }
     }
+    @Test void rejectsOptionalRelatedCursorKeys() throws Exception {
+        Path root = model();
+        Path file = root.resolve("querydemo/model.vernac");
+        Files.writeString(file, Files.readString(file).replace(
+                "where label = :label order by tour.title asc, id;",
+                "where label = :label order by alternative.title asc, id;"));
+        var failure = assertThrows(org.vernac.compiler.analyzer.SemanticValidationException.class,
+                () -> new VernacCompiler().analyzeProject(root));
+        assertTrue(failure.getMessage().contains("Cursor sort fields must be required: alternative.title"));
+    }
     @Test @EnabledIfEnvironmentVariable(named="VERNAC_PG_TEST_URL",matches=".+")
     void generatedRepositoryExecutesQueriesAndLoadsCompleteGraphs() throws Exception {
         Path root=model();

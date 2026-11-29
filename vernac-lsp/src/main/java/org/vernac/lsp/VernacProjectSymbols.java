@@ -1285,8 +1285,7 @@ final class VernacProjectSymbols {
                 String name=p.name==null?VernacNames.defaultMemberName(p.paramType.rawType.getText()):p.name.getText();
                 choices.put(name,queryLocation(d.symbol().sourceFile(),source,p.name==null?p.paramType:p.name));
                 if (p.referenceTarget != null && (reference.name().getParent() instanceof VernacParser.RepositoryPredicateContext
-                        || reference.name().getParent() instanceof VernacParser.RepositoryOrderContext
-                            && (reference.method().pagination == null || !reference.method().pagination.getText().equals("cursor"))))
+                        || reference.name().getParent() instanceof VernacParser.RepositoryOrderContext))
                     addRelatedQueryChoices(source, p.referenceTarget.getText(), name, choices);
             }
         }

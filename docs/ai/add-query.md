@@ -55,4 +55,5 @@ find offset Bookings byTourTitle(Title? title)
 
 `Tour.title` and the parameter have the same nominal type. When the title is
 absent, the sort still applies. Put the source root's `id` last for stable
-pagination. Use source-root fields for cursor ordering.
+pagination. A cursor sort can use a related field when both the reference and
+the field are required.

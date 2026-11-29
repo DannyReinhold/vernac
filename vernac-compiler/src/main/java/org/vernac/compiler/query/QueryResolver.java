@@ -119,8 +119,6 @@ public final class QueryResolver {
                     var f=predicateField(aggregate,o.field(),o.location(),scopes);
                     if(f==null) continue;
                     if(!ORDERED.contains(f.scalar()) && !(method.paginated() && o.field().equals("id"))) error(o.location(),"Ordering is not supported for "+o.field()+" ("+f.scalar()+").");
-                    if (method.cursor() && f.reference() != null)
-                        error(o.location(), "Related sort fields require an ordinary or offset query.");
                     if(method.cursor() && f.optional()) error(o.location(), "Cursor sort fields must be required: " + o.field());
                     if(!sorted.add(o.field())) error(o.location(),"Duplicate sort field: "+o.field());
                     orders.add(new ResolvedQuery.Order(f,o.descending()));

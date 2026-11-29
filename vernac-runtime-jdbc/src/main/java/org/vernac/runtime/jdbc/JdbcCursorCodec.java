@@ -44,11 +44,19 @@ public final class JdbcCursorCodec {
         try {
             var bytes=new ByteArrayOutputStream();
             var out=new DataOutputStream(bytes);
-            text(out,"vernac-jdbc-cursor-v1"); text(out,query); text(out,model); text(out,table); text(out,where);
+            boolean projected = sorting.stream().anyMatch(sort -> !sort.projected().isEmpty());
+            text(out, projected ? "vernac-jdbc-cursor-projected-v1" : "vernac-jdbc-cursor-v1"); text(out,query); text(out,model); text(out,table); text(out,where);
             out.writeInt(sorting.size());
             for(var sort:sorting) {
                 text(out,sort.scalar()); out.writeBoolean(sort.descending()); out.writeInt(sort.columns().size());
                 for(String column:sort.columns()) text(out,column);
+                if (projected) {
+                    out.writeInt(sort.projected().size());
+                    for (var key : sort.projected()) {
+                        text(out, key.expression());
+                        text(out, key.sqlType());
+                    }
+                }
             }
             String[] names=Objects.requireNonNull(parameters.getParameterNames());
             Arrays.sort(names); out.writeInt(names.length);

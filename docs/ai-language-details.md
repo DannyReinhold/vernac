@@ -306,9 +306,10 @@ custom SQL declarations or implicit collection definitions. Offset and cursor
 queries are described in section 23.
 
 A predicate may traverse a declared global ID reference such as `tour.title`.
-Ordinary and offset queries can also order by that path. Keep the source
-aggregate ID as the final sort key for a paged query. Cursor sort keys must
-belong to the source aggregate. Related sorting places absent values last.
+Queries can also order by that path. Keep the source aggregate ID as the final
+sort key for a paged query. Cursor ordering requires both the reference and
+the target sort field to be required. Ordinary and offset sorting place
+absent values last.
 
 Predicates: `field = :parameter`, `!=`, `<`, `<=`, `>`, `>=`, `like`, `contains`,
 `starts with`, `ends with`, `field is absent`, `field is present`. Combine with

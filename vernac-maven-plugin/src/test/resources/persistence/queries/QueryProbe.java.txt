@@ -423,6 +423,23 @@ public final class QueryProbe {
             var last = bookings.countedTourPage(sortLabel).page(org.vernac.runtime.pagination.OffsetRequest.ofPage(2, 2));
             assertEquals(3, last.totalElements());
             assertEquals(sortIds.getLast(), last.items().get(0).id());
+            var first = org.vernac.runtime.pagination.CursorRequest.first(1);
+            var firstSorted = bookings.cursorTourTitle(sortLabel).page(first);
+            assertEquals(sortIds.getFirst(), firstSorted.items().get(0).id());
+            var next = firstSorted.nextCursor().orElseThrow();
+            var secondSorted = bookings.cursorTourTitle(sortLabel).page(
+                    org.vernac.runtime.pagination.CursorRequest.after(next, 1));
+            var thirdSorted = bookings.cursorTourTitle(sortLabel).page(
+                    org.vernac.runtime.pagination.CursorRequest.after(secondSorted.nextCursor().orElseThrow(), 1));
+            assertEquals(java.util.Set.copyOf(sortIds.subList(1, 3)),
+                    java.util.Set.of(secondSorted.items().get(0).id(), thirdSorted.items().get(0).id()));
+            assertTrue(thirdSorted.nextCursor().isEmpty());
+            assertThrows(org.vernac.runtime.pagination.InvalidCursorException.class, () ->
+                    bookings.cursorTourTitleDescending(sortLabel).page(
+                            org.vernac.runtime.pagination.CursorRequest.after(next, 1)));
+            var lastTime = bookings.cursorTourTime(sortLabel).page(first);
+            assertEquals(2, bookings.cursorTourTime(sortLabel).page(
+                    org.vernac.runtime.pagination.CursorRequest.after(lastTime.nextCursor().orElseThrow(), 2)).items().size());
             assertEquals(2, lookups.get());
             assertEquals(0, report.execute(Title.of("Missing")).totalElements());
             assertEquals(2, lookups.get());

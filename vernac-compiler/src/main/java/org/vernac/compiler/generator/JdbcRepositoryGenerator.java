@@ -232,8 +232,7 @@ public final class JdbcRepositoryGenerator {
                 if(method.offset()) impl.addStatement("String __vernacOrder = $T.join($S, $L)", String.class, ", ", list(orders));
                 if(method.cursor()) {
                     ClassName sort=ClassName.get("org.vernac.runtime.jdbc", "JdbcCursorSort");
-                    var keys=query.orders().stream().map(o->CodeBlock.of("new $T($S, $L, $L)", sort,
-                            o.field().scalar(), strings(queryColumns(plan,o.field())), o.descending())).toList();
+                    var keys = query.orders().stream().map(order -> cursorSort(plan, sort, order)).toList();
                     impl.addStatement("var __vernacKeys = $L", list(keys));
                     impl.beginControlFlow("return __vernacRequest ->")
                             .addStatement("var __vernacPage = store.cursor($S, $S, __vernacWhere, __vernacKeys, __vernacQuery.parameters(), __vernacRequest, maximumPageSize, cursorCodec)",
@@ -256,6 +255,24 @@ public final class JdbcRepositoryGenerator {
             adapter.addMethod(impl.build());
         }
     }
+    private CodeBlock cursorSort(StoragePlan owner, ClassName sort, org.vernac.compiler.query.ResolvedQuery.Order order) {
+        var field = order.field();
+        var target = relatedPlan(owner, field);
+        var columns = queryColumns(target, field);
+        if (field.reference() == null)
+            return CodeBlock.of("new $T($S, $L, $L)", sort, field.scalar(), strings(columns), order.descending());
+        var table = rootRelation(target).table();
+        String tail = relatedTail(owner, target, field.reference(), rootRelation(owner).table().sqlName());
+        var projected = columns.stream().map(column -> {
+            var type = table.columns().stream().filter(candidate -> candidate.name().equals(column))
+                    .findFirst().orElseThrow().sqlType();
+            return CodeBlock.of("new $T($S, $S)", sort.nestedClass("ProjectedKey"),
+                    "(SELECT " + SqlNames.name(column) + tail, type);
+        }).toList();
+        return CodeBlock.of("new $T($S, $L, $L, $L)", sort, field.scalar(), strings(columns),
+                order.descending(), list(projected));
+    }
+
     private CodeBlock relatedPredicate(StoragePlan owner, StoragePlan target,
                                        org.vernac.compiler.query.ResolvedQuery.Field field, CodeBlock predicate) {
         if (field.reference() == null) return predicate;

@@ -235,10 +235,28 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
         requireTransaction(); Objects.requireNonNull(request).size().checkMaximum(maximumPageSize);
         if(sorting.isEmpty()) throw new PaginationContractException("Cursor pagination requires explicit sorting");
         Table rootTable=tables.get(root.table());
-        List<String> keys=new ArrayList<>(); List<Boolean> descending=new ArrayList<>(); List<Boolean> strings=new ArrayList<>();
-        for(var sort:sorting) for(String column:sort.orderedColumns()) {
-            if(rootTable.columns().stream().noneMatch(c->c.name().equals(column))) throw new PaginationContractException("Unknown cursor storage key");
-            keys.add(column); descending.add(sort.descending()); strings.add(sort.scalar().equals("String"));
+        List<String> keys = new ArrayList<>(), expressions = new ArrayList<>();
+        List<Boolean> descending = new ArrayList<>(), strings = new ArrayList<>();
+        Map<String, JdbcCursorSort.ProjectedKey> projected = new LinkedHashMap<>();
+        for (var sort : sorting) {
+            var columns = sort.orderedColumns();
+            for (int i = 0; i < columns.size(); i++) {
+                String column = columns.get(i);
+                if (sort.projected().isEmpty()) {
+                    if (rootTable.columns().stream().noneMatch(c -> c.name().equals(column)))
+                        throw new PaginationContractException("Unknown cursor storage key");
+                    keys.add(column);
+                    expressions.add(q(column));
+                } else {
+                    String alias = "@cursorKey:" + keys.size();
+                    var key = sort.projected().get(i);
+                    projected.put(alias, key);
+                    keys.add(alias);
+                    expressions.add(key.expression());
+                }
+                descending.add(sort.descending());
+                strings.add(sort.scalar().equals("String"));
+            }
         }
         if(!keys.getLast().equals("id")) throw new PaginationContractException("Cursor ordering must end in root id");
         var bound=bindParameters(parameters);
@@ -250,7 +268,7 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
             for(int i=0;i<keys.size();i++) {
                 String name="__vernacBoundary"+i;
                 bound.addValue(name,values.get(i));
-                String left=q(keys.get(i))+(strings.get(i)?" COLLATE \"C\"":"");
+                String left=expressions.get(i)+(strings.get(i)?" COLLATE \"C\"":"");
                 String right=strings.get(i)?"CAST(:"+name+" AS text) COLLATE \"C\"":":"+name;
                 String comparison=left+(descending.get(i)?" < ":" > ")+right;
                 alternatives.add("("+(prefixes.isEmpty()?"":String.join(" AND ",prefixes)+" AND ")+comparison+")");
@@ -263,8 +281,15 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
         String columns=String.join(", ",rootTable.columns().stream().map(c->q(c.name())).toList());
         String ordering=String.join(", ",sorting.stream().map(JdbcCursorSort::sql).toList());
         bound.addValue("__vernacLimit",(long)request.pageSize()+1);
-        var rows=jdbc.query("SELECT "+columns+" FROM "+root.table()+" WHERE "+scopedWhere(condition)
-                +" ORDER BY "+ordering+" LIMIT :__vernacLimit",bound,(rs,n)->readRow(rootTable,rs));
+        var projection = new StringBuilder(columns);
+        projected.forEach((alias, key) -> projection.append(", ").append(key.expression()).append(" AS ").append(q(alias)));
+        var rows=jdbc.query("SELECT "+projection+" FROM "+root.table()+" WHERE "+scopedWhere(condition)
+                +" ORDER BY "+ordering+" LIMIT :__vernacLimit",bound,(rs,n)-> {
+                    var row = readRow(rootTable, rs);
+                    for (var key : projected.entrySet())
+                        row.put(key.getKey(), readColumn(rs, key.getKey(), key.getValue().sqlType()));
+                    return row;
+                });
         var roots=rows.stream().limit(request.pageSize()).toList();
         var items=restoreRoots(roots);
         Optional<PageCursor> next=Optional.empty();

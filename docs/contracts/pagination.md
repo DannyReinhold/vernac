@@ -31,6 +31,12 @@ Page types have an element parameter and a named-list parameter, for example
 `OffsetPage<Issue, Issues>`. Application code can normally use `var`. They expose
 `items()` as Issues, rather than degrading it to Java List<Issue>.
 
+A cursor may sort by a required field reached through a required
+[global aggregate reference](repository-queries.md#filter-by-a-related-aggregate).
+Use the source root ID as the final tie-breaker. The continuation retains the
+related key values from the selected window, so PostgreSQL does not need to read
+the related aggregates again to create the token.
+
 ## Requests
 
 | Type | Supported construction | Meaning |

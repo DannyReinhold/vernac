@@ -120,10 +120,13 @@ The compiler resolves the target field's nominal type and the stored reference.
 The SQL uses a correlated subquery in the source selection. A null reference
 does not match a comparison, and its related field counts as absent for
 `is absent`. Filtering applies to offset pages, cursor pages and ordinary root
-queries. Ordinary and offset queries may also use a related field in `order by`.
+queries. A related field can also appear in `order by`.
 For example, `order by tour.title asc, id` orders bookings by tour title with a
 stable booking-ID tie-breaker. An absent reference or target value sorts last
-in either direction. Cursor sort keys still belong to the source root.
+in either direction for ordinary and offset lists. Cursor ordering requires
+a required reference and required related sort field. The cursor captures the
+sort key selected by PostgreSQL together with the source ID. Updates to a
+related sort value between requests can move a row in the traversal.
 The query returns fully hydrated source aggregates.
 
 This traversal is available for persisted, explicitly global roots. Tenant joins
