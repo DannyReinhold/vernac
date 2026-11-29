@@ -34,3 +34,14 @@ For an exact rule, open the relevant [language contract](contracts/index.md). To
 the [detailed reference](ai-language-details.md), list its headings with
 `rg -n '^#{2,3} ' docs/ai-language-details.md` in the Vernac checkout, then read the matching
 line range. For offline reference, `python3 tools/bundle-ai-reference.py` prints the full reference.
+
+
+## Preserve aggregate invariants
+
+Change a bound entity through its owning root command. A rejected candidate leaves
+held references usable and discards generated writes and event intents. Use native
+`by:` with the declared entity ID and handle absence explicitly with `orReject:`.
+Validate historical data before tightening a rule on a persisted aggregate.
+
+[Native command example](ai/native-behavior.md#change-a-contained-entity) ·
+[Data upgrade example](development/invariant-upgrade-example.md)

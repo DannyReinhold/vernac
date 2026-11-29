@@ -34,8 +34,7 @@ not exhaustive concurrency, platform, historical-data or deployment verification
 
 ## Deliberate boundaries
 
-- Validation failures and transaction rollbacks do not restore Java object state.
-  Candidate-state atomic mutation remains a documented design, not an implementation.
+- Generated commands discard rejected candidate state. Database transaction rollback follows its own boundary.
 - Repositories require a usecase transaction. They do not start transactions or lazy-load.
 - Declarative root queries are implemented; handwritten JDBC/custom query extensions,
   nested collection predicates, multi-value equality remains deferred.

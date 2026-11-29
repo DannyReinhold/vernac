@@ -96,4 +96,15 @@ class BehaviorModificationTest {
         assertThat(observed).hasSize(2);
         assertThat(observed.getFirst()).isAfter(old).isEqualTo(observed.getLast());
     }
+    @Test void domainRejectionPrecedesEventPublicationPreflight() {
+        var receiver = new Object();
+        var event = new DomainEvent() {
+            @Override public EventId eventId() { throw new AssertionError("Event reached delivery"); }
+            @Override public Instant occurredAt() { throw new AssertionError("Event reached delivery"); }
+        };
+        assertThatThrownBy(() -> BehaviorModification.run(receiver,
+                () -> { throw new DomainValidationException("invalid graph"); },
+                () -> BehaviorModification.emit(event)))
+                .isInstanceOf(DomainValidationException.class).hasMessage("invalid graph");
+    }
 }
