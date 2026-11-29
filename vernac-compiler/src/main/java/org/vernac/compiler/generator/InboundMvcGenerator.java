@@ -66,6 +66,17 @@ public final class InboundMvcGenerator {
             constructor.addParameter(storage, "__attachmentStorage")
                     .addStatement("this.__attachmentStorage = $T.requireNonNull(__attachmentStorage)", Objects.class);
         }
+        if (plan.endpoints().stream().anyMatch(endpoint -> endpoint.upload() != null)) {
+            var exclusion = ClassName.get("org.vernac.runtime.http.inbound", "AttachmentUpload", "Exclusion");
+            type.addField(FieldSpec.builder(exclusion, "__uploadExclusion", Modifier.PRIVATE)
+                    .initializer("tenant -> () -> {}").build());
+            type.addMethod(MethodSpec.methodBuilder("__configureUploadExclusion")
+                    .addAnnotation(AnnotationSpec.builder(ClassName.get(
+                            "org.springframework.beans.factory.annotation", "Autowired"))
+                            .addMember("required", "false").build())
+                    .addParameter(exclusion, "exclusion")
+                    .addStatement("this.__uploadExclusion = exclusion").build());
+        }
         type.addMethod(constructor.build());
         for (var endpoint : plan.endpoints()) {
             type.addMethod(entry(adapter, endpoint));
@@ -330,7 +341,7 @@ public final class InboundMvcGenerator {
             var reservationArgs = endpoint.upload().arguments().stream()
                     .map(a -> argumentValue(a, variables, renderer, mappings, source.name())).toList();
             var submission = CodeBlock.builder()
-                    .add("$T.submit($T.requiredPart(request, $S), $L, this.__attachmentStorage, ",
+                    .add("$T.submit($T.requiredPart(request, $S), $L, this.__attachmentStorage, this.__uploadExclusion, ",
                             attached, attached, upload.part(), upload.maximumBytes())
                     .add("() -> this.$N.execute($L).$N(), __uploadedVersion -> {\n",
                             endpoint.upload().reservation().field().name(), CodeBlock.join(reservationArgs, ", "),

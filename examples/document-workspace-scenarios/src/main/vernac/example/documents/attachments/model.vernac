@@ -48,10 +48,12 @@ tenant aggregate DocumentAttachment[AttachmentId](
         require self phase == AttachmentPhase AVAILABLE else NotAvailable.
         self phase = AttachmentPhase RETIRED.
     }
-};
+} list DocumentAttachmentList;
 
 repository WorkspaceDocuments for WorkspaceDocument {}
 repository DocumentAttachments for DocumentAttachment {
+    find offset DocumentAttachmentList reservations(AttachmentPhase phase)
+        where phase = :phase order by id;
     find DocumentAttachment? byDocumentVersion(WorkspaceDocumentId document, UploadVersion staged)
         where document = :document and uploadVersion = :staged;
 }

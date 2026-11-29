@@ -103,8 +103,10 @@ contracts. The document workspace now contains the reservation, scan,
 release and retirement usecases and the ClamAV adapter. The Attachment
 workflow CI job runs the component proofs with PostgreSQL, MinIO and ClamAV
 and verifies that its real-service cases were executed. The single
-application-level run from multipart submission through deletion and
-automatic recovery of abandoned reservations remain open.
+application-level run from multipart submission through deletion remains open.
+The single-host example schedules automatic abandonment and cleanup for the
+configured tenants. A tenant file lock covers upload staging and both
+application transactions so the sweep skips active writers.
 
 ## DDD consistency review
 
@@ -125,5 +127,6 @@ automatic recovery of abandoned reservations remain open.
   reservation and availability. A scan, promotion or cleanup carries an
   immutable version and runs under the verified delivery tenant. The provider
   owns physical keys and bytes. Safe recovery must exclude active writers
-  before abandoning a reservation. Selecting and fencing those reservations
-  automatically still needs an implementation.
+  before abandoning a reservation. The single-host example coordinates the
+  sweep and uploads through an operating-system file lock. Multi-host
+  recovery requires a deployment-specific fencing strategy.

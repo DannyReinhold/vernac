@@ -108,6 +108,10 @@ class AttachmentDownloadTest {
     }
 
     private record SingleAttachment(DocumentAttachment attachment) implements DocumentAttachments {
+        @Override
+        public org.vernac.runtime.pagination.OffsetQuery<DocumentAttachment, DocumentAttachmentList> reservations(AttachmentPhase phase) {
+            throw new AssertionError();
+        }
         @Override public DocumentAttachment byId(AttachmentId id) { throw new AssertionError(); }
         @Override public DocumentAttachment save(DocumentAttachment value) { throw new AssertionError(); }
         @Override public void delete(DocumentAttachment value) { throw new AssertionError(); }

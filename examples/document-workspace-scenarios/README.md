@@ -91,3 +91,22 @@ mvn -pl examples/document-workspace-scenarios -am \
 
 See the [ClamAV container documentation](https://docs.clamav.net/manual/Installing/Docker.html)
 and the [clamd protocol](https://docs.clamav.net/manual/Usage/ClamdProtocol.html).
+
+### Automatic cleanup of interrupted uploads
+
+Set `workspace.attachments.lock-directory` to a private persistent directory.
+All application processes serving this example must run on one host and use the
+same directory with functioning operating-system file locks. Use the example's
+`LocalUploadExclusion` bean for all upload entrypoints. Keep the lock files in
+place. The lock covers the reservation transaction, streaming and the
+registration transaction for one tenant.
+
+Configure `workspace.attachments.recovery-tenants` as a comma-separated list
+of tenant UUIDs selected by the operator. An empty list disables recovery.
+The sweep runs every 60 seconds by default and handles up to 32 reservations
+per tenant per pass. It skips a tenant while an upload is active. After an
+interruption it abandons reservations that never committed registration.
+The abandonment event drives retryable cleanup of the exact version.
+Successfully registered versions are excluded. Abandoned uploads require a
+new submission. A multi-host deployment needs a coordination strategy that
+can fence stale writers across hosts.

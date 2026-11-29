@@ -458,7 +458,10 @@ application callbacks. The helper checks the declared size before reserving,
 streams through the provider, then passes the exact staged version to
 registration. Invoke it outside an enclosing Spring transaction so the
 reservation can commit before streaming. A registration failure leaves the
-reservation available for reconciliation.
+reservation available for reconciliation. Generated MVC controllers use an
+`AttachmentUpload.Exclusion` bean when the application supplies one. The
+exclusion covers reservation, staging and registration. A recovery worker
+must participate in the same exclusion policy before abandoning a reservation.
 
 If the writer stops before registration commits, exclude active writers and
 lock the application reservation. If it still awaits registration and the

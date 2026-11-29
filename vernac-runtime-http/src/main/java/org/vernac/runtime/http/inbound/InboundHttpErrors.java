@@ -106,6 +106,8 @@ public final class InboundHttpErrors {
         var authorization = authorizationReply(error);
         if (authorization.isPresent()) return authorization.get();
         error=policyError(error);
+        if(error instanceof AttachmentUpload.Busy)
+            return new Reply(409,"UPLOAD_BUSY","An upload or recovery is in progress. Retry shortly.");
         if(error instanceof MultipartUpload.LimitExceeded)
             return new Reply(413,"UPLOAD_TOO_LARGE","The uploaded file exceeds its size limit.");
         if(error instanceof HttpMessageNotReadableException || error instanceof MissingRequestValueException

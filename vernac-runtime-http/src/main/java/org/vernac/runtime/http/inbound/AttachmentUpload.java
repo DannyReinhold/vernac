@@ -33,6 +33,21 @@ public final class AttachmentUpload {
     }
 
     @FunctionalInterface
+    public interface Exclusion {
+        /** Acquire before reservation and hold until registration returns. */
+        Lease acquire(UUID tenant) throws IOException;
+    }
+
+    @FunctionalInterface
+    public interface Lease extends AutoCloseable {
+        @Override void close() throws IOException;
+    }
+
+    public static final class Busy extends IOException {
+        public Busy() { super("An attachment upload or recovery is in progress."); }
+    }
+
+    @FunctionalInterface
     public interface Reserve {
         /** Authorize the operation and commit the fresh version reservation before returning. */
         UUID commit() throws IOException;
@@ -51,17 +66,24 @@ public final class AttachmentUpload {
      */
     public static <T> T submit(Part part, long maximumBytes, AttachmentStorage storage,
                                Reserve reserve, Register<T> register) throws IOException {
+        return submit(part, maximumBytes, storage, tenant -> () -> {}, reserve, register);
+    }
+
+    public static <T> T submit(Part part, long maximumBytes, AttachmentStorage storage,
+                               Exclusion exclusion, Reserve reserve, Register<T> register) throws IOException {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Attachment upload needs separate reservation and registration transactions.");
         }
         var tenant = TenantContext.requireTenant();
         MultipartUpload.checkSize(part, maximumBytes);
-        UUID version = Objects.requireNonNull(reserve.commit());
-        requireSameTenant(tenant.value());
-        UUID staged = MultipartUpload.stage(part, maximumBytes, storage.staging(tenant.value(), version));
-        if (!version.equals(staged)) throw new IOException("Storage published a different upload version.");
-        requireSameTenant(tenant.value());
-        return register.commit(version);
+        try (var lease = exclusion.acquire(tenant.value())) {
+            UUID version = Objects.requireNonNull(reserve.commit());
+            requireSameTenant(tenant.value());
+            UUID staged = MultipartUpload.stage(part, maximumBytes, storage.staging(tenant.value(), version));
+            if (!version.equals(staged)) throw new IOException("Storage published a different upload version.");
+            requireSameTenant(tenant.value());
+            return register.commit(version);
+        }
     }
 
     private static void requireSameTenant(UUID tenant) throws IOException {
