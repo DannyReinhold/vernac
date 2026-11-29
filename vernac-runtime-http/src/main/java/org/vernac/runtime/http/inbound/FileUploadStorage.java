@@ -1,0 +1,72 @@
+// Copyright 2026 Danny Reinhold
+// SPDX-License-Identifier: Apache-2.0
+package org.vernac.runtime.http.inbound;
+
+import org.jspecify.annotations.NullMarked;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.util.UUID;
+
+/** Private local storage for immutable uploaded versions. The caller authorizes each operation. */
+@NullMarked
+public final class FileUploadStorage {
+    private final Path root;
+
+    public FileUploadStorage(Path root) {
+        this.root = root.toAbsolutePath().normalize();
+    }
+
+    public MultipartUpload.Staging<UUID> staging(UUID tenant) {
+        return () -> {
+            Path directory = root.resolve(tenant.toString());
+            Files.createDirectories(directory);
+            UUID id = UUID.randomUUID();
+            Path pending = Files.createTempFile(directory, ".pending-", ".upload");
+            return new MultipartUpload.Stage<>() {
+                @Override
+                public void write(InputStream source) throws IOException {
+                    try (var target = Files.newOutputStream(pending, StandardOpenOption.WRITE)) {
+                        source.transferTo(target);
+                    }
+                }
+
+                @Override
+                public UUID complete() throws IOException {
+                    Files.move(pending, path(tenant, id, ".quarantine"), StandardCopyOption.ATOMIC_MOVE);
+                    return id;
+                }
+
+                @Override
+                public void close() throws IOException {
+                    Files.deleteIfExists(pending);
+                }
+            };
+        };
+    }
+
+    public InputStream openForReview(UUID tenant, UUID version) throws IOException {
+        return Files.newInputStream(path(tenant, version, ".quarantine"));
+    }
+
+    public void approve(UUID tenant, UUID version) throws IOException {
+        Files.move(path(tenant, version, ".quarantine"), path(tenant, version, ".approved"),
+                StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    public boolean discardQuarantined(UUID tenant, UUID version) throws IOException {
+        return Files.deleteIfExists(path(tenant, version, ".quarantine"));
+    }
+
+    public InputStream openApproved(UUID tenant, UUID version) throws IOException {
+        return Files.newInputStream(path(tenant, version, ".approved"));
+    }
+
+    private Path path(UUID tenant, UUID version, String state) {
+        return root.resolve(tenant.toString()).resolve(version + state);
+    }
+}

@@ -6,6 +6,7 @@ import jakarta.servlet.http.Part;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.vernac.runtime.http.inbound.InboundHttpErrors;
+import org.vernac.runtime.http.inbound.FileUploadStorage;
 import org.vernac.runtime.http.inbound.MultipartUpload;
 
 import java.io.ByteArrayInputStream;
@@ -15,6 +16,8 @@ import java.io.InputStream;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.NoSuchFileException;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -93,6 +96,34 @@ class MultipartUploadTest {
         assertEquals(quarantined, MultipartUpload.stage(part(new Content(3), 3), 3, storage));
         assertFalse(Files.exists(pending));
         assertArrayEquals(new byte[3], Files.readAllBytes(quarantined));
+    }
+
+    @Test
+    void quarantinedVersionsArePrivateUntilApproved(@TempDir Path root) throws IOException {
+        var storage = new FileUploadStorage(root);
+        var tenant = UUID.randomUUID();
+        var otherTenant = UUID.randomUUID();
+        var rejected = MultipartUpload.stage(part(new Content(2), 2), 3, storage.staging(tenant));
+        assertThrows(NoSuchFileException.class, () -> storage.openApproved(tenant, rejected));
+        assertTrue(storage.discardQuarantined(tenant, rejected));
+        assertThrows(NoSuchFileException.class, () -> storage.approve(tenant, rejected));
+
+        var version = MultipartUpload.stage(part(new Content(3), 3), 3, storage.staging(tenant));
+        try (var review = storage.openForReview(tenant, version)) {
+            assertArrayEquals(new byte[3], review.readAllBytes());
+        }
+        assertThrows(NoSuchFileException.class, () -> storage.approve(otherTenant, version));
+        storage.approve(tenant, version);
+        assertFalse(storage.discardQuarantined(tenant, version));
+        assertThrows(NoSuchFileException.class, () -> storage.openApproved(otherTenant, version));
+        try (var approved = storage.openApproved(tenant, version)) {
+            assertArrayEquals(new byte[3], approved.readAllBytes());
+        }
+        assertThrows(MultipartUpload.LimitExceeded.class,
+                () -> MultipartUpload.stage(part(new Content(4), 2), 3, storage.staging(tenant)));
+        try (var remaining = Files.list(root.resolve(tenant.toString()))) {
+            assertEquals(1, remaining.count());
+        }
     }
 
     private static Part part(InputStream stream, long size) {

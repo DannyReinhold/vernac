@@ -305,6 +305,16 @@ the handle's `close` to discard unpublished content on every exit. The handle
 can return a quarantine reference. Application policies determine authorization,
 scanning and promotion from quarantine.
 
+For a local filesystem, `FileUploadStorage` supplies a private staging
+implementation. Pass the authenticated tenant's UUID to `staging`. A
+completed upload gets an opaque version UUID and starts in quarantine.
+Use `openForReview` to inspect that exact version, `approve` after a
+successful check, or `discardQuarantined` after rejection. Only
+`openApproved` opens approved versions for download. The supplied root
+must be writable by the application only, outside the public web root,
+on a filesystem that supports atomic moves. The application still
+authorizes each operation and records workflow state for recovery.
+
 ## Serve an approved binary attachment
 
 A custom MVC controller can return `MvcResponses.binaryAttachment(filename, source)`.
