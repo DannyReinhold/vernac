@@ -51,21 +51,27 @@ tenant aggregate DocumentAttachment[AttachmentId](
 };
 
 repository WorkspaceDocuments for WorkspaceDocument {}
-repository DocumentAttachments for DocumentAttachment {}
+repository DocumentAttachments for DocumentAttachment {
+    find DocumentAttachment? byDocumentVersion(WorkspaceDocumentId document, UploadVersion staged)
+        where document = :document and uploadVersion = :staged;
+}
 
 recorded event AttachmentRegistered(AttachmentId attachment, UploadVersion version);
 
-usecase RegisterAttachment(AttachmentId attachment, UploadVersion staged)
+permission AttachmentPermissions { ADD; DOWNLOAD; RETIRE; }
+
+usecase RegisterAttachment(WorkspaceDocumentId document, UploadVersion staged)
+    requires permission AttachmentPermissions.ADD on document
     uses DocumentAttachments attachments behavior {
-    execute vernac {
-        let current = attachments byId: attachment.
-        current register: staged.
-        attachments save: current.
-        events emit: (AttachmentRegistered attachment: attachment version: staged).
+    execute {
+        var current = self.attachments().byDocumentVersion(document, staged)
+            .orElseThrow(() -> new org.vernac.runtime.AggregateNotFoundException(DocumentAttachment.class, staged));
+        current.register(staged);
+        self.attachments().save(current);
+        self.emit(AttachmentRegistered.create(current.id(), staged));
     }
 }
 
-permission AttachmentPermissions { ADD; RETIRE; }
 value AllocatedUpload(UploadVersion uploadVersion, UUID rawVersion);
 
 port UploadVersionAllocator {
@@ -196,5 +202,87 @@ deferred listener DiscardAbandonedAttachment on AttachmentAbandoned
         if (current.phase() == AttachmentPhase.ABANDONED && current.uploadVersion().equals(event.version())) {
             self.files().discardAbandoned(event.version());
         }
+    }
+}
+
+value AttachmentPage(WorkspaceDocumentId document);
+value DownloadableAttachment(UUID version, String filename);
+
+usecase ShowAttachmentPage(WorkspaceDocumentId document) returns AttachmentPage
+    requires permission AttachmentPermissions.ADD on document
+    uses WorkspaceDocuments documents behavior {
+    execute vernac {
+        let owner = documents byId: document.
+        return AttachmentPage document: (owner id).
+    }
+}
+
+usecase DownloadAttachment(WorkspaceDocumentId document, UploadVersion staged)
+    returns DownloadableAttachment? requires permission AttachmentPermissions.DOWNLOAD on document
+    uses DocumentAttachments attachments behavior {
+    execute {
+        return self.attachments().byDocumentVersion(document, staged)
+            .filter(attachment -> attachment.phase() == AttachmentPhase.AVAILABLE)
+            .map(attachment -> DownloadableAttachment.of(
+                attachment.uploadVersion().value(), attachment.name().text()));
+    }
+}
+
+adapter AttachmentWeb inbound mvc uses ShowAttachmentPage showPage, ReserveAttachment reserve,
+        RegisterAttachment register, DownloadAttachment downloadAttachment {
+    base "/workspace/documents";
+    access authenticated;
+    error view AttachmentProblem;
+
+    page {
+        GET "/{document}/attachments";
+        path UUID document;
+        execute showPage { document <- path.document; }
+        render AttachmentUploadPage model pageData;
+    }
+
+    submit {
+        POST "/{document}/attachments";
+        path UUID document;
+        form String filename;
+        upload "file" maxBytes 10485760 reserve reserve {
+            document <- path.document;
+            name <- form.filename;
+        } version rawVersion;
+        execute register { document <- path.document; staged <- upload.version; }
+        redirect page { document <- path.document; };
+    }
+
+    file {
+        GET "/{document}/attachments/{version}";
+        path UUID document;
+        path UUID version;
+        execute downloadAttachment { document <- path.document; staged <- path.version; }
+        export filename from version binary;
+        on absent render "vernac-generated/example/documents/attachments/AttachmentMissing" status 404;
+    }
+}
+
+view AttachmentUploadPage(AttachmentPage pageData) {
+    page "Upload attachment" {
+        heading "Upload attachment";
+        form submit AttachmentWeb.submit {
+            path document <- pageData.document.value;
+            textField filename label "Display name";
+            fileField "file" label "File";
+            button "Upload";
+        }
+    }
+}
+
+view AttachmentProblem() {
+    page "Attachment request failed" {
+        heading "Attachment request failed";
+    }
+}
+
+view AttachmentMissing() {
+    page "Attachment unavailable" {
+        heading "Attachment unavailable";
     }
 }

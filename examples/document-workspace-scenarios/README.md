@@ -46,3 +46,13 @@ transport failures cause the delivery to retry. Call
 `AbandonAttachmentReservation` only from application recovery after
 excluding active writers. The example's automated adapter test injects a
 deterministic scanner and exercises real local storage.
+
+The generated upload page and POST route are available at
+`/workspace/documents/{document}/attachments`. Their application operations
+require `AttachmentPermissions.ADD` on the document. Once the worker commits
+availability, `/workspace/documents/{document}/attachments/{version}` can
+stream the file with `AttachmentPermissions.DOWNLOAD` on that document.
+Use a configured tenant selection and grant these permissions through the
+host application's authorization policy. The download returns the same
+missing response for an unavailable version and a version associated with
+a different document.
