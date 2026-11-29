@@ -69,6 +69,7 @@ class RepositoryQueryPostgresTest {
                     probe.getMethod("aggregatePublication",DataSource.class).invoke(null,data);
                     probe.getMethod("usecaseTransaction",DataSource.class).invoke(null,data);
                     probe.getMethod("staleEdit",DataSource.class).invoke(null,data);
+                    probe.getMethod("bookingReport",DataSource.class).invoke(null,data);
                     probe.getMethod("pagination",DataSource.class).invoke(null,data);
                     probe.getMethod("cursors",DataSource.class).invoke(null,data);
                     probe.getMethod("concurrent",DataSource.class,boolean.class).invoke(null,data,false);

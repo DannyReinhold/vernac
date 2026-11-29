@@ -105,6 +105,32 @@ In 0.4.0, a root may declare several collections. A query selects its return typ
 the resolver checks that particular collection's element identity and list/set kind,
 rather than treating the first declaration as a default.
 
+## Compose a report from several repositories
+
+A native usecase can project a bounded page into a list of report values.
+A projection block can read a field from a computed value, including a
+related aggregate loaded through a second repository.
+
+```vernac
+value BookingCard(BookingId booking, Title tourTitle) list BookingCards;
+
+usecase BookingReport(Title label) returns counted offset BookingCards
+uses BookingRepository, TourRepository behavior {
+    execute vernac {
+        let page = bookingRepository forLabelPage: 1 size: 20 label: label.
+        return page collect: [booking | BookingCard booking: (booking id)
+            tourTitle: ((tourRepository byId: (booking tour)) title)] into: BookingCards.
+    }
+}
+```
+
+The source query still determines filtering, ordering, pagination and the count.
+The second repository uses its normal transaction, scope and missing-root rules.
+Each source row evaluates the projection once and each related lookup is a
+separate repository call. Use this composition for bounded pages with known
+lookup cost. Database joins, joined-field filtering/sorting and batch hydration
+are separate capabilities.
+
 ## Two kinds of order
 
 A persisted contained list has owner-local positions. Loading that list orders by

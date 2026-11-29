@@ -105,3 +105,20 @@ usecase BrowseCursor(PageToken? after, Title? title, Status? status) returns cur
         return page collect: [tour | FilterCard tourId: (tour id) title: (tour title)] into: FilterCards.
     }
 }
+
+id BookingId;
+aggregate Booking[BookingId](TourId tour, Title label) list Bookings;
+repository BookingRepository for Booking {
+    find offset Bookings forLabel(Title label)
+        where label = :label order by id counting;
+}
+
+value BookingCard(BookingId booking, Title tourTitle) list BookingCards;
+usecase BookingReport(Title label) returns counted offset BookingCards
+uses BookingRepository, TourRepository behavior {
+    execute vernac {
+        let page = bookingRepository forLabelPage: 1 size: 2 label: label.
+        return page collect: [booking | BookingCard booking: (booking id)
+            tourTitle: ((tourRepository byId: (booking tour)) title)] into: BookingCards.
+    }
+}

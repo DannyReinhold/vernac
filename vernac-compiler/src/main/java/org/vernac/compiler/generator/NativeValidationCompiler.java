@@ -336,6 +336,8 @@ public final class NativeValidationCompiler {
                                 message.selector().equals("isBlank") ? BOOL : INT, false);
                     }
                 }
+                if (owner instanceof UseCaseNode && computedReceiver(message.receiver()))
+                    yield computedField(message);
                 if (owner instanceof UseCaseNode && message.selector().equals("persistedVersion")) {
                     var target = readTarget(message);
                     if (target.definition() instanceof AggregateNode aggregate
@@ -1031,7 +1033,11 @@ public final class NativeValidationCompiler {
         if (effect == MethodNode.Mode.MODIFY) return;
         try {
             var probe = new KeywordExpression.UnaryMessage(editor.cursor(), receiver, "");
-            fields(readTarget(probe).definition()).forEach(field -> offer(new Completion(field.name(), List.of(), false)));
+            var declaration = owner instanceof UseCaseNode && computedReceiver(receiver)
+                    ? computedReadDefinition(receiver, resolve(receiver)) : readTarget(probe).definition();
+            fields(declaration).forEach(field -> offer(new Completion(field.name(), List.of(), false)));
+            if (declaration instanceof AggregateNode)
+                offer(new Completion("id", List.of(), false));
         } catch (SemanticValidationException ignored) {
             // Ports, scalar receivers and optional values have no readable field path.
         }
@@ -1161,10 +1167,34 @@ public final class NativeValidationCompiler {
         return type.equals(DECIMAL) ? DECIMAL : INT;
     }
 
+    private static boolean computedReceiver(KeywordExpression expression) {
+        return expression instanceof KeywordExpression.Message || expression instanceof KeywordExpression.Match
+                || expression instanceof KeywordExpression.UnaryMessage unary && computedReceiver(unary.receiver());
+    }
+
+    private Typed computedField(KeywordExpression.UnaryMessage message) {
+        var receiver = resolve(message.receiver());
+        var definition = computedReadDefinition(message.receiver(), receiver);
+        var read = readField(message, new ReadTarget(
+                CodeBlock.of("(($T) values.get(0))", ResolvedJavaTypes.javaType(receiver.type())), definition));
+        return callProgram(List.of(receiver.program()), read.code(), project.typeOf(read.field().type()),
+                read.field().type().isOptional());
+    }
+
+    private TopLevelDefinition computedReadDefinition(KeywordExpression expression, Typed receiver) {
+        if (receiver.optional()) throw error(expression, "Match an optional value before reading its fields");
+        if (receiver.type() instanceof ResolvedType.Declared declared
+                && definition(declared) instanceof AggregateNode aggregate) return aggregate;
+        return readValueType(expression, receiver.type());
+    }
+
     private record ReadTarget(CodeBlock code, TopLevelDefinition definition) { }
 
     private Read read(KeywordExpression.UnaryMessage expression) {
-        var target = readTarget(expression);
+        return readField(expression, readTarget(expression));
+    }
+
+    private Read readField(KeywordExpression.UnaryMessage expression, ReadTarget target) {
         if (expression.selector().equals("id") && target.definition() instanceof AggregateNode aggregate) {
             var id = aggregate.idDefinition();
             reference(expression.location(), expression.selector(), id.location());

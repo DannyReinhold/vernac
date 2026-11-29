@@ -3,6 +3,7 @@
 package querydemo;
 import querydemo.domain.*;
 import querydemo.adapter.outbound.jdbc.JdbcTourRepository;
+import querydemo.adapter.outbound.jdbc.JdbcBookingRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import javax.sql.DataSource;
@@ -369,6 +370,44 @@ public final class QueryProbe {
             assertEquals("Confirmed", current.stops().get(0).title().string());
             assertSame(current.stops().get(0), current.stops().get(1));
             assertEquals(2, repo.beginning("Upgrade-").size());
+        });
+    }
+
+    public static void bookingReport(DataSource data) {
+        var jdbc = new NamedParameterJdbcTemplate(data);
+        var tours = new JdbcTourRepository(jdbc);
+        var bookings = new JdbcBookingRepository(jdbc);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        var label = Title.of("Report " + java.util.UUID.randomUUID());
+        tx.executeWithoutResult(status -> {
+            var tour = tours.save(Tour.create(Title.of("Nordsee"), null, Price.of(BigDecimal.ONE), Status.ACTIVE, Stops.of()));
+            for (int i = 0; i < 3; i++) bookings.save(Booking.create(tour.id(), label));
+            bookings.save(Booking.create(tour.id(), Title.of("Excluded")));
+        });
+        var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var lookups = new java.util.concurrent.atomic.AtomicInteger();
+        TourRepository countedTours = (TourRepository) java.lang.reflect.Proxy.newProxyInstance(
+                TourRepository.class.getClassLoader(), new Class<?>[] {TourRepository.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("byId")) lookups.incrementAndGet();
+                    try {
+                        return method.invoke(tours, args);
+                    } catch (java.lang.reflect.InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                });
+        var report = new querydemo.usecase.BookingReport(events, bookings, countedTours);
+        tx.executeWithoutResult(status -> {
+            var page = report.execute(label);
+            assertEquals(3, page.totalElements());
+            assertTrue(page.hasNext());
+            assertEquals(java.util.List.of("Nordsee", "Nordsee"),
+                    page.items().asList().stream().map(card -> card.tourTitle().string()).toList());
+            assertEquals(2, page.items().asList().stream().map(BookingCard::booking).distinct().count());
+            assertEquals(2, lookups.get());
+            assertEquals(0, report.execute(Title.of("Missing")).totalElements());
+            assertEquals(2, lookups.get());
         });
     }
 
