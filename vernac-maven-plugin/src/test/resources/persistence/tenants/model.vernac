@@ -35,3 +35,11 @@ repository InvoiceRepository for Invoice {
 repository AuditRepository for Audit {find Audits all() order by title;}
 repository CatalogRepository for Catalog {find Catalogs all() order by title;}
 repository ArchiveRepository for Archive {}
+
+id ReportEntryId;
+tenant aggregate ReportEntry[ReportEntryId](InvoiceId invoice references Invoice) list ReportEntries;
+repository ReportEntryRepository for ReportEntry {
+    find offset ReportEntries named(Title title)
+        where invoice.title = :title order by invoice.title, id counting;
+    find cursor ReportEntries ordered() order by invoice.title, id;
+}

@@ -291,7 +291,9 @@ public final class JdbcRepositoryGenerator {
         var property = rootRelation(owner).properties().stream()
                 .filter(candidate -> candidate.name().equals(reference.ownerField())).findFirst().orElseThrow();
         return " FROM " + rootRelation(target).table().sqlName() + " AS \"@related\" WHERE \"@related\".\"id\" = "
-                + ownerTable + "." + SqlNames.name(property.value().columns().getFirst()) + ")";
+                + ownerTable + "." + SqlNames.name(property.value().columns().getFirst())
+                + (owner.aggregate().tenant() ? " AND \"@related\".\"@tenantId\" = " + ownerTable + ".\"@tenantId\"" : "")
+                + ")";
     }
 
     private StoragePlan.Relation rootRelation(StoragePlan plan) {

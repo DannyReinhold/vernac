@@ -305,7 +305,7 @@ a unique database constraint. No method-name-derived predicates, projections,
 custom SQL declarations or implicit collection definitions. Offset and cursor
 queries are described in section 23.
 
-A predicate may traverse a declared global ID reference such as `tour.title`.
+A predicate may traverse a declared same-scope ID reference such as `tour.title`.
 Queries can also order by that path. Keep the source aggregate ID as the final
 sort key for a paged query. Cursor ordering requires both the reference and
 the target sort field to be required. Ordinary and offset sorting place

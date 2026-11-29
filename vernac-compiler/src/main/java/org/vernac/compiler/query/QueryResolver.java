@@ -141,16 +141,16 @@ public final class QueryResolver {
         var parts = name.split("\\.", -1);
         var reference = owner.fields().stream().filter(candidate -> candidate.name().equals(parts[0]))
                 .findFirst().orElse(null);
-        if (parts.length != 2 || !owner.global() || reference == null || reference.referenceTarget() == null) {
-            error(location, "Related query filters require one declared global aggregate reference and a target field: " + name);
+        if (parts.length != 2 || !(owner.global() || owner.tenant()) || reference == null || reference.referenceTarget() == null) {
+            error(location, "Related query filters require one declared aggregate reference and a target field: " + name);
             return null;
         }
         var resolved = scopes.get(aggregateFiles.get(owner)).resolve(reference.referenceTarget(), reference.location())
                 .type().orElse(null);
         if (!(resolved instanceof ResolvedType.Declared target)
                 || !(definitions.get(target.symbol().identity().qualifiedName()) instanceof AggregateNode aggregate)
-                || !aggregate.global()) {
-            error(location, "Related query filters require a persisted global target: " + name);
+                || aggregate.classification() != owner.classification()) {
+            error(location, "Related query filters require a persisted target of the same scope: " + name);
             return null;
         }
         var leaf = field(aggregate, parts[1], location);

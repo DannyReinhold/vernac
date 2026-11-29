@@ -23,6 +23,19 @@ class GlobalIdReferenceTest {
         assertTrue(sql.contains("ADD CONSTRAINT"));assertTrue(sql.contains("FOREIGN KEY"));assertFalse(sql.contains("CASCADE"));
         assertEquals(schema.json(),SchemaModel.parse(schema.json()).json());
     }
+    @Test void sameTenantReferencesUseCompositeForeignKeys() throws Exception {
+        String model = MODEL.replace("global aggregate", "tenant aggregate");
+        var previous = new SchemaBuilder(project(model.replace(" references Account", "")), SchemaModel.empty()).build();
+        var schema = new SchemaBuilder(project(model), previous).build();
+        var member = schema.tables().stream().filter(table -> table.name().equals("Member")).findFirst().orElseThrow();
+        assertTrue(member.constraints().stream().anyMatch(constraint ->
+                constraint.name().equals("@fk:reference:account")
+                        && constraint.clause().equals("FOREIGN KEY (\"@tenantId\", \"account\") REFERENCES "
+                                + "\"demo\".\"Account\" (\"@tenantId\", \"id\")")));
+        var sql = new MigrationPlanner().plan(previous, schema, MigrationPlanner.Options.safe()).sql();
+        assertTrue(sql.contains("ADD CONSTRAINT \"@fk:reference:account\""));
+    }
+
     @Test void wrongNominalTypesMutabilityMissingRepositoriesAndTenantBoundariesFailBeforeGeneration() throws Exception {
         for(String text:List.of(MODEL.replace("AccountId account","OtherId account"),MODEL.replace("AccountId account","mut AccountId account"),
             MODEL.replace("global aggregate Member","tenant aggregate Member"),MODEL.replace("global aggregate Account","tenant aggregate Account"),

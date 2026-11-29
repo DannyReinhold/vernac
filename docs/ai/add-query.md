@@ -43,8 +43,8 @@ in a disposable PostgreSQL database. The query must return the two open tasks in
 
 ## Filter and order by a referenced aggregate
 
-Given persisted global aggregates and a field declared as
-`TourId tour references Tour` on `Booking`, add this query to
+Given two persisted global aggregates or two tenant aggregates, declare
+`TourId tour references Tour` on `Booking` and add this query to
 `BookingRepository`:
 
 ```vernac

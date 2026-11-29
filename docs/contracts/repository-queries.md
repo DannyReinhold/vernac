@@ -107,7 +107,7 @@ rather than treating the first declaration as a default.
 
 ## Filter by a related aggregate
 
-Dotted predicates can traverse one declared [global ID reference](global-id-references.md).
+Dotted predicates can traverse one declared [aggregate ID reference](global-id-references.md).
 For a booking with `TourId tour references Tour`, the database can filter the
 booking page before pagination:
 
@@ -129,8 +129,9 @@ sort key selected by PostgreSQL together with the source ID. Updates to a
 related sort value between requests can move a row in the traversal.
 The query returns fully hydrated source aggregates.
 
-This traversal is available for persisted, explicitly global roots. Tenant joins
-and SQL projection of report rows remain separate.
+This traversal is available for persisted global roots and roots in the same tenant.
+The database correlates tenant and ID for tenant references. SQL projection of
+report rows remains separate.
 
 ## Compose a report from several repositories
 
