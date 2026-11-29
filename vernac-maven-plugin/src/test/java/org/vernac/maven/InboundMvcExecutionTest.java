@@ -142,7 +142,8 @@ class InboundMvcExecutionTest {
                         multiSelect labels label "Labels" initial draft.tags { options draft.choices value code label caption; }
                         checkboxGroup flags label "Flags" { option "1" label "Primary"; }
                         textField password label "Secret";
-                        button "Save";
+                        button "Save" send intent value "save";
+                        button "Save and close" send intent value "close";
                     }
                 }
             }
@@ -172,12 +173,12 @@ class InboundMvcExecutionTest {
                     GET "/edit"; query String? search blank absent; execute editData {} render EditPage model draft;
                 }
                 edit {
-                    POST "/edit"; form String title; form String? note blank absent;
+                    POST "/edit"; form String intent default "save"; form String title; form String? note blank absent;
                     form String category; form boolean accepted default "false"; sensitive form String? password;
                     form many 2 String labels; form many 5 int flags;
                     execute submitter { text <- form.title; note <- form.note; password <- form.password; tags <- form.labels; }
-                    redirect editPage;
-                    errors { when validation then redisplay editPage status 422 "INVALID_EDIT" "Review title."; }
+                    redirect when form.intent equals "close" then board otherwise editPage;
+                    errors { when validation then redisplay editPage status 422 "INVALID_EDIT" "Review title." field title; }
                 }
                 customPolicy {
                     POST "/custom"; form String title;
@@ -414,6 +415,7 @@ class InboundMvcExecutionTest {
             assertEquals("get", initialHtml.selectFirst("form").attr("method"));
             assertEquals("my filter", initialHtml.selectFirst("[name=search]").val());
             assertTrue(initial.contains("Starting title"));
+            assertEquals(List.of("save", "close"), initialHtml.select("button[name=intent]").eachAttr("value"));
             assertTrue(initial.contains("First line"));
             assertTrue(initial.contains("&lt;Alpha&gt;"), initial);
             assertTrue(initial.contains("checked=\"checked\""), initial);
@@ -427,6 +429,9 @@ class InboundMvcExecutionTest {
             assertTrue(response.contains("&lt;b&gt;Draft&lt;/b&gt;"), response);
             assertTrue(response.contains("value=\"beta\" selected=\"selected\""), response);
             var html = org.jsoup.Jsoup.parse(response);
+            var title = html.selectFirst("[name=title]");
+            assertEquals("true", title.attr("aria-invalid"), response);
+            assertEquals("Review title.", html.getElementById(title.attr("aria-describedby")).text());
             assertFalse(html.selectFirst("[name=accepted]").hasAttr("checked"), response);
             assertEquals(List.of("alpha", "beta"), html.select("[name=labels] option[selected]").eachAttr("value"));
             assertTrue(html.selectFirst("[name=flags]").hasAttr("checked"), response);

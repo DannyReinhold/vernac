@@ -218,6 +218,30 @@ public final class QueryProbe {
         });
     }
 
+    public static void staleEdit(DataSource data) {
+        var repository = new JdbcTourRepository(new NamedParameterJdbcTemplate(data));
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var read = new querydemo.usecase.ReadEditVersion(events, repository);
+        var rename = new querydemo.usecase.RenameChecked(events, repository);
+        var stop = Stop.create(Title.of("Original"));
+        var tour = Tour.create(Title.of("Edit version fixture"), null, Price.of(BigDecimal.ONE),
+                Status.ACTIVE, Stops.of(stop));
+        tx.executeWithoutResult(status -> repository.save(tour));
+
+        var openingVersion = tx.execute(status -> read.execute(tour.id()));
+        tx.executeWithoutResult(status -> rename.execute(tour.id(), stop.id(), Title.of("First editor"), openingVersion));
+        assertThrows(org.springframework.dao.OptimisticLockingFailureException.class,
+                () -> tx.executeWithoutResult(status ->
+                        rename.execute(tour.id(), stop.id(), Title.of("Stale editor"), openingVersion)));
+        tx.executeWithoutResult(status -> {
+            var current = repository.byId(tour.id());
+            assertEquals("First editor", current.stops().get(0).title().string());
+            assertEquals(openingVersion.longValue() + 1, current.persistenceState().version());
+        });
+    }
+
     public static void usecaseTransaction(DataSource data) {
         var repo = new JdbcTourRepository(new NamedParameterJdbcTemplate(data));
         var tx = new TransactionTemplate(new DataSourceTransactionManager(data));

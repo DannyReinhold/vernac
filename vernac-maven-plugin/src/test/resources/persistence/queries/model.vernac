@@ -68,3 +68,20 @@ uses TourRepository, RenameNotice behavior {
         self.renameNotice().publish(title);
     }
 }
+
+value EditVersion(long);
+
+usecase ReadEditVersion(TourId) returns EditVersion uses TourRepository behavior {
+    execute vernac {
+        let tour = tourRepository byId: tourId.
+        return EditVersion longValue: (tour persistedVersion).
+    }
+}
+
+usecase RenameChecked(TourId, StopId, Title, EditVersion) uses TourRepository behavior {
+    execute vernac {
+        let tour = tourRepository byId: tourId expectedVersion: (editVersion longValue).
+        tour renameStop: stopId title: title.
+        tourRepository save: tour.
+    }
+}
