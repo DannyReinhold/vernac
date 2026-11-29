@@ -1,0 +1,45 @@
+# Vernac readiness for a larger SaaS
+
+This review starts from common application workflows. A row is complete when its
+positive and negative paths work through the supported authoring, build, editor and
+runtime entrypoints. A generated Spring boundary with an explicit adapter can
+complete a workflow even when the native language has a gap. It still costs
+application code and integration testing.
+
+The Axiomant reference is the A38/A39 migration report. Its public workspace
+model provides a minimal create/archive flow. Its
+[architecture gaps](https://github.com/DannyReinhold/axiomant/blob/main/ARCHITECTURAL_GAPS.md)
+also identify webhooks and binary handling. The public main branch does not
+contain the reported A38/A39 screens.
+
+| Workflow | What works in the 0.8 branch | Gap found and acceptance needed |
+| --- | --- | --- |
+| Create and edit business records | Server-rendered forms with typed scalar fields, labels, longer text, single and multiple select, radio, checkbox groups, hidden context and model defaults. Repeated selections have declared bounds. Errors can reload the current view with allowed inputs. | Dynamic rows and structured inputs beyond repeated scalars, optional nested editing, multiple submit actions, field-level error association and stale edit tokens. Verify real browser submissions with mixed invalid fields, collection bounds, duplicate tampering and optimistic conflicts. |
+| Upload and attach documents | A handwritten adapter may use modeled file references and generated usecases. | Native multipart, streaming size limits, storage lifecycle, scan/quarantine state, authorized downloads and orphan cleanup. Verify cross-tenant access, rejection mid-stream and retries using real storage and HTTP. |
+| Browse, search and navigate | GET filters, counts, named redirects, typed query parameters and cursor support through the Java pagination API. | Native row links with typed path/query binding, reusable layouts with slots, cursor UI, composable optional filters and typed projections across aggregates. Verify search, sort, tenant scoping, filter retention and bounded query cost with realistic fixtures. |
+| Project and ticket creation | A38/A39 can use typed descriptions, single owner/priority selection and create/update flows. A bounded String input can choose board or planning after success. | Axiomant-specific acceptance needs its real A38/A39 screens and scenarios. Multiple assignees or labels can use a bounded repeated wire binding. Verify empty option lists, permissions, redisplay and return from both contexts. |
+| Identity, tenant admin and back office | Explicit authorization requirements, tenant-qualified persistence, a guarded invocation context and module contracts. | An end-to-end SaaS starter with organization selection, invitations, role changes, billing and tenant-scoped operations. Verify revocation, isolation for background jobs and cross-tenant failure paths. |
+| Long-running work and integrations | Typed ports, transactional events, persisted delivery, retries, explicit failure classification. | Idempotent ingress, replay and operator handling as coherent profiles. Verify duplicate/out-of-order webhooks, backoff, exhausted jobs, authorized replay and external side effects when a commit is uncertain. |
+| Reporting and operational support | Aggregate queries, stable pagination, schema history and developer tooling. | Reporting read models and exports across roots, business audit access, privacy deletion/export workflows and operational tenant context. Verify resource bounds, retention and tenant isolation over real data. |
+| Authoring and CI | Compiler diagnostics, Maven scenarios, editor navigation and daemon/CLI/MCP inspection. | Each new feature needs clean/warm execution parity, source-located diagnostics, a migrated project and a generated reference app. Actual browser workflows and real PostgreSQL tests remain distinct acceptance gates. |
+
+## Delivery sequence
+
+1. **Complete the application-form contract.** Extend bounded repeated scalars
+   to structured dynamic rows. Add submit intent and typed field errors. Cover the
+   same binding rules in MVC, native request scenarios, generated views and redisplay.
+2. **Complete page navigation and composition.** Bind links to typed routes, support
+   layouts and slots, add cursor navigation and preserve filter state. Prove projects,
+   tickets and administration can reuse the same primitives without handwritten HTML.
+3. **Add an explicit binary boundary.** Define streamed multipart values and storage
+   ports with metadata, limits, error classification and lifecycle. Exercise real
+   requests, storage and authorization at compatible boundaries.
+4. **Use one production-shaped reference SaaS as acceptance.** Add organizations,
+   invitations and role administration first, then document workflow, webhook ingress
+   and scheduled delivery. Run tenant isolation, retries, concurrent edits, migration,
+   observability and replay against that same application.
+
+For every increment, acceptance includes one ordinary workflow, one edit or retry
+workflow, and one authorization or concurrency failure. Extend the primitive when
+a second caller needs the same capability. Keep framework and provider integration
+behind the declared boundary.

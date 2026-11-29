@@ -14,9 +14,16 @@ public record ResolvedInbound(List<ResolvedSchema> schemas, List<ResolvedMapping
     public record Endpoint(InboundHttpAdapterNode.Endpoint source, Dependency dependency,
             List<Argument> arguments, ResolvedMapping.Type result, ResolvedMapping response,
             Redirect redirect) { }
-    public record Redirect(String path, boolean htmx, List<RedirectArgument> arguments) {
+    public record Redirect(String path, boolean htmx, List<RedirectArgument> arguments, Choice choice) {
+        public Redirect(String path, boolean htmx, List<RedirectArgument> arguments) {
+            this(path, htmx, arguments, null);
+        }
+        public boolean usesArguments() {
+            return !arguments.isEmpty() || choice != null && choice.fallback().usesArguments();
+        }
         public Redirect { arguments = List.copyOf(arguments); }
     }
+    public record Choice(String binding, String value, String defaultValue, Redirect fallback) { }
     public record RedirectArgument(String name, boolean query, ResolvedMapping.Path source,
                                    ResolvedMapping.Conversion conversion) { }
     public record Argument(FieldNode target, ResolvedMapping.Path source, ResolvedMapping.Conversion conversion) { }

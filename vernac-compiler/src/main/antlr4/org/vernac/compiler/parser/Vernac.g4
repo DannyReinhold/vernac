@@ -44,7 +44,7 @@ testStep
     ;
 
 testBinding
-    : name=variableName '=' value=testExpression
+    : name=variableName '=' (value=testExpression | listMarker='[' repeatedArguments=testArguments? ']')
     ;
 
 testAssertion
@@ -238,14 +238,25 @@ webViewElement
     | conditional='when' path=qualifiedName 'is' constant=typeName webViewGroup
     | pagination='pagination' path=qualifiedName 'at' route=STRING_LITERAL ('style' style=variableName)? ';'
     | link='link' literal=STRING_LITERAL 'to' route=STRING_LITERAL ('style' style=variableName)? ';'
-    | 'form' 'submit' adapter=typeName '.' endpoint=methodName ('style' style=variableName)? '{' webPathBinding* webFormElement* '}'
+    | 'form' 'submit' adapter=typeName '.' endpoint=methodName ('style' style=variableName)? '{' webPathBinding* webQueryBinding* webFormElement* '}'
     ;
 webPathBinding : 'path' field=variableName '<-' value=qualifiedName ';' ;
+webQueryBinding : 'query' field=variableName '<-' value=qualifiedName ';' ;
 webViewGroup : '{' webViewElement* '}' ;
 webFormElement
-    : 'textField' field=variableName 'label' literal=STRING_LITERAL ('placeholder' placeholder=STRING_LITERAL)? ('maxLength' maxLength=INT_LITERAL)? ';'
-    | 'button' literal=STRING_LITERAL ('variant' variant=variableName)? ';'
+    : kind=('textField' | 'textarea' | 'inputField') field=variableName
+      ('as' inputType=variableName)? 'label' literal=STRING_LITERAL
+      ('placeholder' placeholder=STRING_LITERAL)? ('maxLength' maxLength=INT_LITERAL)?
+      ('rows' rows=INT_LITERAL)? ('initial' initial=qualifiedName)? ';'
+    | kind='checkbox' field=variableName 'label' literal=STRING_LITERAL ('initial' initial=qualifiedName)? ';'
+    | kind='hiddenField' field=variableName 'initial' initial=qualifiedName ';'
+    | kind=('selectField' | 'radioGroup' | 'multiSelect' | 'checkboxGroup') field=variableName 'label' literal=STRING_LITERAL
+      ('initial' initial=qualifiedName)? '{'
+      (webFormOption+ | 'options' choices=qualifiedName 'value' optionValue=qualifiedName 'label' optionLabel=qualifiedName ';')
+      '}'
+    | kind='button' literal=STRING_LITERAL ('variant' variant=variableName)? ';'
     ;
+webFormOption : 'option' wire=STRING_LITERAL 'label' literal=STRING_LITERAL ';' ;
 
 inboundEndpoint
     : name=methodName '{' verb=('GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') route=STRING_LITERAL ';'
@@ -254,7 +265,10 @@ inboundEndpoint
       ('respond' status=INT_LITERAL (responseType=type 'using' responseMapping=methodName)? ';'
        | 'export' attachment=STRING_LITERAL 'from' contentField=variableName ';'
        | 'render' (view=STRING_LITERAL | generatedView=typeName) ('model' modelName=variableName ('as' viewModelType=type 'using' viewModelMapping=methodName)?)? ('status' renderStatus=INT_LITERAL)? ';'
-       | 'redirect' (redirect=STRING_LITERAL | redirectEndpoint=qualifiedName ('{' redirectArguments+=mappingAssignment+ '}')?) (htmx='htmx')? ('message' notice=STRING_LITERAL)? ';')
+       | 'redirect' (redirect=STRING_LITERAL
+           | ('when' redirectCondition=qualifiedName 'equals' redirectValue=STRING_LITERAL 'then')?
+             redirectEndpoint=qualifiedName ('{' redirectArguments+=mappingAssignment+ '}')?
+             ('otherwise' redirectFallback=qualifiedName ('{' fallbackArguments+=mappingAssignment+ '}')?)?) (htmx='htmx')? ('message' notice=STRING_LITERAL)? ';')
       ('on' 'absent' ('respond' absentStatus=INT_LITERAL
        | 'render' absentView=STRING_LITERAL 'status' absentStatus=INT_LITERAL) ';')? inboundErrorPolicy? '}'
     ;
@@ -278,8 +292,8 @@ inboundErrorSelector
     | 'domain' 'rejection'
     ;
 inboundBinding
-    : sensitive='sensitive'? kind=('path' | 'query' | 'header' | 'form') valueType=type name=variableName?
-      ('named' externalName=STRING_LITERAL)? ('default' defaultValue=STRING_LITERAL)? ';'
+    : sensitive='sensitive'? kind=('path' | 'query' | 'header' | 'form') ('many' maximum=INT_LITERAL)? valueType=type name=variableName?
+      ('named' externalName=STRING_LITERAL)? ('default' defaultValue=STRING_LITERAL)? (blankAbsent='blank' 'absent')? ';'
     ;
 
 configurationBlock
@@ -460,7 +474,7 @@ qualifiedName
     ;
 
 qualifiedNameSegment
-    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
@@ -594,7 +608,13 @@ argumentList
 // Spezifische Namens-Kategorien
 // ==========================================
 typeName
-    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | IDENTIFIER | 'unique' | 'references'
+    : uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | IDENTIFIER | 'unique' | 'references'
+    ;
+
+uiName
+    : 'group' | 'style' | 'copy' | 'placeholder' | 'maxLength'
+    | 'textarea' | 'inputField' | 'rows' | 'initial' | 'checkbox' | 'hiddenField'
+    | 'selectField' | 'radioGroup' | 'option' | 'options' | 'blank' | 'many' | 'multiSelect' | 'checkboxGroup'
     ;
 
 methodName
@@ -603,7 +623,7 @@ methodName
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
     | 'term' | 'description' | 'example' | 'note' | 'application' | 'activate' | 'bind' | 'to' | 'module' | 'export' | 'rejection' | 'integration' | 'invalid' | 'request' | 'validation' | 'found' | 'optimistic' | 'conflict' | 'domain' | 'counted' | 'cursor' | 'offset' | 'counting' | 'inbound' | 'http' | 'respond' | 'find' | 'when' | 'then' | 'otherwise' | 'default' | 'reject' | 'fail' | 'local' | 'remote' | 'unknown' | 'status' | 'client' | 'base' | 'body' | 'response' | 'errors' | 'path' | 'query' | 'header'
-    | 'configuration' | 'using' | 'naming' | 'named' | 'patch' | 'group' | 'style' | 'copy' | 'placeholder' | 'maxLength'
+    | 'configuration' | 'using' | 'naming' | 'named' | 'patch' | uiName
     | 'read' | 'modify' | 'load' | 'save'
     | 'where' | 'and' | 'order' | 'asc' | 'desc' | 'is' | 'absent' | 'present' | 'like' | 'contains' | 'starts' | 'ends' | 'with'
     | IDENTIFIER
@@ -617,7 +637,7 @@ variableName
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant' | 'read' | 'modify'
     | 'term' | 'description' | 'example' | 'note' | 'application' | 'activate' | 'bind' | 'to' | 'module' | 'export' | 'rejection' | 'integration' | 'invalid' | 'request' | 'validation' | 'found' | 'optimistic' | 'conflict' | 'domain' | 'counted' | 'cursor' | 'offset' | 'counting' | 'inbound' | 'http' | 'respond' | 'find' | 'when' | 'then' | 'otherwise' | 'default' | 'reject' | 'fail' | 'local' | 'remote' | 'unknown' | 'status' | 'client' | 'base' | 'body' | 'response' | 'errors' | 'path' | 'query' | 'header'
-    | 'configuration' | 'using' | 'naming' | 'named' | 'patch' | 'group' | 'style' | 'copy' | 'placeholder' | 'maxLength'
+    | 'configuration' | 'using' | 'naming' | 'named' | 'patch' | uiName
     | 'where' | 'and' | 'order' | 'asc' | 'desc' | 'is' | 'absent' | 'present' | 'like' | 'contains' | 'starts' | 'ends' | 'with'
     | IDENTIFIER
     | 'value'

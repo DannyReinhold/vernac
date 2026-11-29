@@ -360,16 +360,25 @@ final class ModelInspection {
                     details.put("endpoint", form.endpoint());
                     form.style().ifPresent(style -> details.put("style", style));
                     details.put("pathBindings", form.paths().stream().map(this::assignment).toList());
+                    details.put("queryBindings", form.queries().stream().map(this::assignment).toList());
                     var controls = new ArrayList<String>();
                     for (var control : form.controls()) {
                         var controlId = viewElementId(id, "controls", controls.size() + 1);
                         var controlDetails = addViewElement(owner, id, "controls", controlId,
-                                control.field().isPresent() ? "text_field" : "button", control.location());
+                                switch (control.kind()) {
+                                    case "textField" -> "text_field";
+                                    default -> control.kind();
+                                }, control.location());
                         controlDetails.put("label", control.label());
                         control.field().ifPresent(field -> controlDetails.put("field", field));
                         control.variant().ifPresent(variant -> controlDetails.put("variant", variant));
                         control.placeholder().ifPresent(value -> controlDetails.put("placeholder", value));
                         control.maxLength().ifPresent(value -> controlDetails.put("maxLength", value));
+                        control.initial().ifPresent(value -> controlDetails.put("initial", value));
+                        control.inputType().ifPresent(value -> controlDetails.put("inputType", value));
+                        control.rows().ifPresent(value -> controlDetails.put("rows", value));
+                        if (!control.options().isEmpty()) controlDetails.put("options", control.options());
+                        control.dynamicOptions().ifPresent(value -> controlDetails.put("dynamicOptions", value));
                         controls.add(controlId);
                     }
                     details.put("controls", List.copyOf(controls));

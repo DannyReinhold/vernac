@@ -56,9 +56,17 @@ class InboundMvcExecutionTest {
                 java imports { fixture.Probe; }
                 execute {return Probe.read(index.intValue());}
             }
-            usecase Submit(Text text, Text? password, Text? note) behavior {
+            value Tag(String) list Tags;
+            usecase Submit(Text text, Text? password, Text? note, Tags? tags) behavior {
                 java imports { fixture.Probe; }
-                execute {Probe.submit(text.string());}
+                execute {if (tags != null) Probe.labels = tags.asList().stream().map(Tag::string).toList();
+                    Probe.submit(text.string());}
+            }
+            value Choice(String code, String caption) list Choices;
+            value EditModel(Choices, Tags, String title, String? description, boolean accepted);
+            usecase EditData() returns EditModel behavior {
+                execute { return EditModel.of(Choices.of(Choice.of("alpha", "<Alpha>"), Choice.of("beta", "Beta")),
+                    Tags.of(Tag.of("alpha")), "Starting title", "First line", true); }
             }
             usecase Maybe() returns Text? behavior {execute {return java.util.Optional.empty();}}
             usecase CreateItem() returns ItemId behavior {
@@ -77,6 +85,14 @@ class InboundMvcExecutionTest {
                 }
                 create { POST "/"; execute createItem {}
                     redirect item { id <- result; } message "Created.";
+                }
+                createFrom { POST "/from"; query String? origin named "from";
+                    execute createItem {}
+                    redirect when query.origin equals "board" then board otherwise item { id <- result; }
+                        htmx message "Created.";
+                }
+                board { GET "/board"; query UUID id default "00000000-0000-4000-8000-000000000001";
+                    execute readItem {itemId <- query.id;} render "detail" model item;
                 }
                 confirm { POST "/{id}/confirm"; path UUID id;
                     execute confirmItem { itemId <- path.id; }
@@ -112,7 +128,25 @@ class InboundMvcExecutionTest {
                 access authenticated;
                 submit { POST "/submit"; execute action {} respond 204; }
             }
-            adapter Page inbound mvc uses Read reader, Submit submitter, Maybe maybe {
+            view EditPage(EditModel draft) {
+                page "Edit" {
+                    form submit Page.editPage {
+                        inputField search as search label "Search";
+                        button "Find";
+                    }
+                    form submit Page.edit {
+                        textField title label "Title" initial draft.title;
+                        textarea note label "Description" rows 4 initial draft.description;
+                        selectField category label "Category" { options draft.choices value code label caption; }
+                        checkbox accepted label "Accepted" initial draft.accepted;
+                        multiSelect labels label "Labels" initial draft.tags { options draft.choices value code label caption; }
+                        checkboxGroup flags label "Flags" { option "1" label "Primary"; }
+                        textField password label "Secret";
+                        button "Save";
+                    }
+                }
+            }
+            adapter Page inbound mvc uses Read reader, Submit submitter, Maybe maybe, EditData editData {
                 base "/";
                 error view "problem";
                 board {
@@ -134,6 +168,17 @@ class InboundMvcExecutionTest {
                         when integration remote TIMEOUT then render "problem" status 503 "DEPENDENCY_DOWN" "Try later.";
                     }
                 }
+                editPage {
+                    GET "/edit"; query String? search blank absent; execute editData {} render EditPage model draft;
+                }
+                edit {
+                    POST "/edit"; form String title; form String? note blank absent;
+                    form String category; form boolean accepted default "false"; sensitive form String? password;
+                    form many 2 String labels; form many 5 int flags;
+                    execute submitter { text <- form.title; note <- form.note; password <- form.password; tags <- form.labels; }
+                    redirect editPage;
+                    errors { when validation then redisplay editPage status 422 "INVALID_EDIT" "Review title."; }
+                }
                 customPolicy {
                     POST "/custom"; form String title;
                     execute submitter {text <- form.title;}
@@ -153,11 +198,12 @@ class InboundMvcExecutionTest {
             package fixture;
             public final class Probe {
                 public static int loads, submits, policies;
+                public static java.util.List<String> labels = java.util.List.of();
                 public static void main(String[] args) {
                     var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
                         .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
                     var controller = new mvc.adapter.inbound.http.Page(new mvc.usecase.Read(events),
-                        new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events));
+                        new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events), new mvc.usecase.EditData(events));
                     var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/submit");
                     request.addParameter("title", "parcel");
                     request.setAttribute(org.springframework.web.servlet.DispatcherServlet.OUTPUT_FLASH_MAP_ATTRIBUTE,
@@ -204,7 +250,9 @@ class InboundMvcExecutionTest {
         Path source = temporary.resolve("src/main/vernac/mvc/model.vernac");
         Files.createDirectories(source.getParent());
         Files.writeString(source, MODEL);
-        var result = new VernacCompiler().compileProject(temporary.resolve("src/main/vernac"));
+        var compiler = new VernacCompiler();
+        var project = compiler.analyzeProject(temporary.resolve("src/main/vernac"));
+        var result = compiler.compileProject(temporary.resolve("src/main/vernac"));
         Path classes = temporary.resolve("classes"), java = temporary.resolve("java");
         Files.createDirectories(classes);
         List<String> sources = new ArrayList<>();
@@ -252,7 +300,8 @@ class InboundMvcExecutionTest {
         Object controller =
                 loader.loadClass("mvc.adapter.inbound.http.Page")
                         .getConstructors()[0]
-                        .newInstance(read, submit, maybe);
+                        .newInstance(read, submit, maybe,
+                                loader.loadClass("mvc.usecase.EditData").getConstructors()[0].newInstance(events));
         Object advice =
                 loader.loadClass("mvc.adapter.inbound.http.PageErrors")
                         .getConstructors()[0]
@@ -273,6 +322,8 @@ class InboundMvcExecutionTest {
                 loader.loadClass("mvc.usecase.ConfirmItem").getConstructors()[0].newInstance(events));
         var details = loader.loadClass("mvc.adapter.inbound.http.Details").getConstructors()[0].newInstance(
                 loader.loadClass("mvc.usecase.ReadItem").getConstructors()[0].newInstance(events));
+        var engine = new org.thymeleaf.spring6.SpringTemplateEngine();
+        engine.setTemplateResolver(new org.thymeleaf.templateresolver.StringTemplateResolver());
         MockMvc web =
                 MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details)
                         .setControllerAdvice(advice, privateApiAdvice)
@@ -293,8 +344,16 @@ class InboundMvcExecutionTest {
                                                             response)
                                                     throws Exception {
                                                 response.setContentType("text/html");
-                                                response.getWriter()
-                                                        .write("<html>MVC fixture</html>");
+                                                var template = project.webTemplates().get(name + ".html");
+                                                if (template == null) {
+                                                    response.getWriter().write("<html>MVC fixture</html>");
+                                                    return;
+                                                }
+                                                var app = org.thymeleaf.web.servlet.JakartaServletWebApplication
+                                                        .buildApplication(request.getServletContext());
+                                                var context = new org.thymeleaf.context.WebContext(
+                                                        app.buildExchange(request, response), locale, new HashMap<>(model));
+                                                engine.process(template, context, response.getWriter());
                                             }
                                         })
                         .build();
@@ -344,6 +403,64 @@ class InboundMvcExecutionTest {
                 org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "a/b?x#y")));
         assertThrows(IllegalArgumentException.class,
                 () -> org.vernac.runtime.http.inbound.MvcResponses.redirectPath("/items/{id}", Map.of("id", "..")));
+    }
+
+    @Test
+    void generatedEditFormKeepsPermittedSubmissionAndDiscardsSecretsOnRedisplay() throws Exception {
+        try (var fixture = fixture()) {
+            var initial = fixture.web().perform(get("/edit").queryParam("search", "my filter")).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            var initialHtml = org.jsoup.Jsoup.parse(initial);
+            assertEquals("get", initialHtml.selectFirst("form").attr("method"));
+            assertEquals("my filter", initialHtml.selectFirst("[name=search]").val());
+            assertTrue(initial.contains("Starting title"));
+            assertTrue(initial.contains("First line"));
+            assertTrue(initial.contains("&lt;Alpha&gt;"), initial);
+            assertTrue(initial.contains("checked=\"checked\""), initial);
+            assertEquals(List.of("alpha"), org.jsoup.Jsoup.parse(initial)
+                    .select("[name=labels] option[selected]").eachAttr("value"));
+
+            var response = fixture.web().perform(post("/edit").contentType("application/x-www-form-urlencoded").param("title", "invalid")
+                            .param("note", "<b>Draft</b>").param("category", "beta").param("password", "private-value")
+                            .param("labels", "alpha", "beta").param("flags", "1"))
+                    .andExpect(status().isUnprocessableContent()).andReturn().getResponse().getContentAsString();
+            assertTrue(response.contains("&lt;b&gt;Draft&lt;/b&gt;"), response);
+            assertTrue(response.contains("value=\"beta\" selected=\"selected\""), response);
+            var html = org.jsoup.Jsoup.parse(response);
+            assertFalse(html.selectFirst("[name=accepted]").hasAttr("checked"), response);
+            assertEquals(List.of("alpha", "beta"), html.select("[name=labels] option[selected]").eachAttr("value"));
+            assertTrue(html.selectFirst("[name=flags]").hasAttr("checked"), response);
+            assertFalse(response.contains("private-value"), response);
+
+            fixture.web().perform(post("/edit").contentType("application/x-www-form-urlencoded").param("title", "valid")
+                            .param("note", " ").param("category", "beta").param("labels", "beta", "alpha"))
+                    .andExpect(status().isSeeOther()).andExpect(redirectedUrl("/edit"));
+            assertEquals(List.of("beta", "alpha"), fixture.probe().getField("labels").get(null));
+
+            fixture.web().perform(post("/edit").contentType("application/x-www-form-urlencoded").param("title", "valid")
+                            .param("category", "beta").param("labels", "alpha", "beta", "third"))
+                    .andExpect(status().isBadRequest());
+            assertEquals(List.of("beta", "alpha"), fixture.probe().getField("labels").get(null));
+            fixture.web().perform(post("/edit").contentType("application/x-www-form-urlencoded").param("title", "valid")
+                            .param("category", "beta").param("flags", "invalid"))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void conditionalRedirectBindsEitherNamedTargetAndPreservesHtmx() throws Exception {
+        try (var fixture = fixture()) {
+            var web = fixture.web();
+            String path = "/items/from";
+            String item = "/items/00000000-0000-4000-8000-000000000001";
+            web.perform(post(path).contentType("application/x-www-form-urlencoded").queryParam("from", "board")).andExpect(status().isSeeOther())
+                    .andExpect(redirectedUrl("/items/board")).andExpect(flash().attribute("notice", "Created."));
+            web.perform(post(path).contentType("application/x-www-form-urlencoded")).andExpect(status().isSeeOther()).andExpect(redirectedUrl(item));
+            web.perform(post(path).contentType("application/x-www-form-urlencoded").queryParam("from", "https://example.net"))
+                    .andExpect(status().isSeeOther()).andExpect(redirectedUrl(item));
+            web.perform(post(path).contentType("application/x-www-form-urlencoded").queryParam("from", "board").header("HX-Request", "true"))
+                    .andExpect(status().isOk()).andExpect(header().string("HX-Redirect", "/items/board"));
+        }
     }
 
     @Test
@@ -404,7 +521,9 @@ class InboundMvcExecutionTest {
     @Timeout(60)
     void mvcArgumentMappingsHaveExecutableBreakpointsAndTheirActualWireLocals() throws Exception {
         try (var fixture = fixture()) {
-            var result = new VernacCompiler().compileProject(temporary.resolve("src/main/vernac"));
+            var compiler = new VernacCompiler();
+        var project = compiler.analyzeProject(temporary.resolve("src/main/vernac"));
+        var result = compiler.compileProject(temporary.resolve("src/main/vernac"));
             var target =
                     result.debugMap().entries().stream()
                             .filter(

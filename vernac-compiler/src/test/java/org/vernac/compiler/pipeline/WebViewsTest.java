@@ -117,6 +117,76 @@ class WebViewsTest {
     }
 
     @Test
+    void compilesTypedControlsForCreateEditAndFilterForms() throws IOException {
+        var source = """
+                namespace house;
+                id RoomId;
+                value Choice(String code, String caption) list Choices;
+                value FormData(Choices, String title, String? description, boolean accepted);
+                usecase Read() returns FormData behavior {
+                    execute { return FormData.of(Choices.of(Choice.of("kitchen", "Kitchen")), "Draft", true); }
+                }
+                usecase StoreRoom() behavior { execute {} }
+                adapter House inbound mvc uses Read, StoreRoom {
+                    base "/rooms";
+                    error view "problem";
+                    board { GET "/"; query String? search blank absent;
+                        execute read {} render Board model data; }
+                    save { POST "/"; query String originQuery; form String title; form String? description blank absent;
+                        form String? location blank absent; form String category;
+                        form boolean accepted default "false"; form String origin; form LocalDate date;
+                        execute storeRoom {} redirect when form.origin equals "board" then board otherwise detail;
+                    }
+                    detail { GET "/detail"; render "detail"; }
+                }
+                view Board(FormData data) {
+                    page "Rooms" {
+                        form submit House.board {
+                            inputField search as search label "Filter";
+                            button "Search";
+                        }
+                        form submit House.save {
+                            query originQuery <- data.title;
+                            textField title label "Title" initial data.title;
+                            textarea description label "Description" rows 6 initial data.description;
+                            selectField location label "Location" { options data.choices value code label caption; }
+                            radioGroup category label "Category" { option "a" label "A"; option "b" label "B"; }
+                            checkbox accepted label "Accepted" initial data.accepted;
+                            hiddenField origin initial data.title;
+                            inputField date as date label "Date";
+                            button "Save";
+                        }
+                    }
+                }
+                """;
+        var file = directory.resolve("house/rooms.vernac");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, source);
+        String html = new VernacCompiler().analyzeProject(directory).webTemplates().get("vernac-generated/house/Board.html");
+        assertTrue(html.contains("method=\"get\""));
+        assertTrue(html.contains("originQuery=${data.title()}"));
+        assertTrue(html.contains("<textarea name=\"description\" rows=\"6\""));
+        assertTrue(html.contains("<select name=\"location\""));
+        assertTrue(html.contains("th:each=\"vernacViewItem"));
+        assertTrue(html.contains("<fieldset><legend>Category</legend>"));
+        assertTrue(html.contains("type=\"checkbox\" name=\"accepted\" value=\"true\""));
+        assertTrue(html.contains("type=\"date\" name=\"date\""));
+        assertTrue(html.contains("type=\"hidden\" name=\"origin\""));
+        var compiler = new VernacCompiler();
+        for (var invalid : new String[] {
+                source.replace("form String origin", "sensitive form String origin"),
+                source.replace("when form.origin", "when form.missing"),
+                source.replace("otherwise detail", "otherwise save"),
+                source.replace("rows 6", "rows 0"),
+                source.replace("label caption;", "label missing;"),
+                source.replace("default \"false\"", "default \"true\""),
+                source.replace("as date label", "as email label"),
+                source.replace("form String? description blank absent", "form String description blank absent")}) {
+            assertThrows(SemanticValidationException.class, () -> compiler.compileSource(invalid));
+        }
+    }
+
+    @Test
     void rejectsAggregateModelsAndUnknownFieldAndActionBindings() {
         var compiler = new VernacCompiler();
         for (String invalid : new String[] {

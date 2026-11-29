@@ -143,6 +143,44 @@ and declare `form boolean subscribed default "false";`. An absent checkbox then
 means false. Empty supplied values are parsed as supplied, not replaced with the
 default. Repeated scalar values are rejected rather than silently choosing one.
 
+## Build a create, edit or filter form
+
+A `form submit` targeting an MVC GET uses query bindings. A POST uses form bindings.
+Path values work on either method. For a POST, `query origin <- ticket.origin;`
+adds a typed query argument to the action. Give each required submitted binding a control.
+A visible control supplies its label. Use `initial model.field` for edit data. On
+redisplay a permitted submitted value takes precedence.
+
+| Control | Declaration |
+| --- | --- |
+| Text or password | `textField title label "Title";` uses a text input. A sensitive POST binding uses a password input without an initial value. |
+| Longer text | `textarea description label "Description" rows 8 initial ticket.description;` |
+| Typed HTML inputs | `inputField date as date label "Due date";` also supports `email`, `tel`, `url`, `search`, `number`, `time` and `dateTime`. Match the endpoint's wire type. |
+| Boolean | `checkbox archived label "Archived" initial ticket.archived;` requires a boolean binding with `default "false"`. |
+| One of several values | `selectField` or `radioGroup` with declared choices or a typed option collection. |
+| Several values | `multiSelect` and `checkboxGroup` use the same option syntax with a bounded repeated binding, for example `form many 30 UUID labelIds;`. |
+| Context for the POST | `hiddenField origin initial ticket.origin;` uses a model path. Treat the submitted value as user input. |
+
+```vernac
+selectField owner label "Assignee" initial ticket.ownerId {
+    options ticket.assignees value id label name;
+}
+radioGroup priority label "Priority" {
+    option "NORMAL" label "Normal";
+    option "URGENT" label "Urgent";
+}
+```
+
+Use a matching wire scalar for option values and `String` for labels. Use an
+optional binding with `blank absent` for a clearable UUID or other non-String
+select. POST actions are generated through Thymeleaf and use the application's
+Spring Security CSRF integration. Apply business validation and authorization
+to every submitted value, including IDs shown as options.
+
+For a return to the board or planning page, use a conditional named redirect.
+Compare `query.origin` from the action URL or `form.origin` from a hidden control. Each branch may supply different path and query arguments. See
+[successful responses](../contracts/inbound-mvc.md#successful-responses).
+
 ## Follow a failed submission
 
 ![Invalid form redisplay and successful redirect](../assets/diagrams/inbound-mvc.svg)

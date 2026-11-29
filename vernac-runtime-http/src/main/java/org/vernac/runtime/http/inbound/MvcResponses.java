@@ -33,6 +33,8 @@ public final class MvcResponses {
         var response = new ModelAndView(template);
         response.setStatus(HttpStatusCode.valueOf(status));
         response.addObject("inputs", inputs.publicValues());
+        response.addObject("vernacFormSelections", inputs.publicSelections());
+        response.addObject("vernacFormFields", inputs.publicFields());
         if (modelName != null) response.addObject(modelName, Objects.requireNonNull(result));
         return response;
     }
@@ -78,6 +80,8 @@ public final class MvcResponses {
             var response = Objects.requireNonNull(loader.get());
             response.setStatus(HttpStatusCode.valueOf(reply.status()));
             response.addObject("inputs", inputs.publicValues());
+            response.addObject("vernacFormSelections", inputs.publicSelections());
+            response.addObject("vernacFormFields", inputs.publicFields());
             response.addObject("error", new InboundHttpErrors.Body(reply.code(), reply.message()));
             if (reply.status() >= 500)
                 Logger.getLogger(MvcResponses.class.getName())

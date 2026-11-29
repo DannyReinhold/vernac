@@ -1,7 +1,7 @@
 # Inbound MVC adapter contract
 
-Status: 0.5.0 development. This contract extends the existing inbound HTTP boundary
-with server-rendered views; it does not introduce a UI/template language.
+This contract covers the inbound HTTP boundary for server-rendered views.
+Vernac can generate a Thymeleaf view or render an application-owned template.
 
 ## Declaration and ownership
 
@@ -19,7 +19,7 @@ The host application must supply its template engine and template resources.
 
 ## Requests and usecase arguments
 
-An endpoint declares GET or POST, path/query/header/form scalar bindings, an
+An endpoint declares GET or POST, path/query/header/form bindings, an
 `execute dependency { argument <- group.field; }` block, then a view or redirect.
 The same exact scalar/VO conversions and named mappings as JSON inbound apply.
 There is no implicit normalization, conversion by name, repository access, or SQL.
@@ -39,9 +39,22 @@ There is no implicit normalization, conversion by name, repository access, or SQ
   request-parameter, header, session or cookie map is copied into a view.
 
 Form names and mapping paths are explicit. An absent optional field and an empty
-String are distinct. Optional domain values remain governed by ordinary Vernac
-contracts. File uploads, repeated collection fields, multipart bodies and arbitrary
-Java request objects are outside this first contract.
+String are distinct. Write `form UUID? owner blank absent;` or
+`query String? search blank absent;` to opt into treating blank input as absent.
+The modifier requires an optional query or form binding without a default.
+Redisplay keeps the original permitted text. Optional domain values remain governed by ordinary Vernac
+contracts. File uploads, multipart bodies and arbitrary Java request objects
+require an application-owned adapter.
+
+A repeated binding has an explicit element count bound, for example
+`form many 30 UUID labelIds;` or `query many 10 String states;`. It yields an
+ordered list of parsed scalars. Omission yields an empty list. Excess elements
+or an invalid scalar reject the request with status 400. Repeating a scalar field
+continues to be a request error. Use explicit application rules for minimum
+cardinality, duplicate identity and whether each selected record may be used.
+The generated views pair repeated bindings with `multiSelect` and
+`checkboxGroup` controls. Native MVC scenarios use list syntax for repeated values, for example
+`when request Tickets.save(labels = ["bug", "urgent"]);`.
 
 ## Successful responses
 
@@ -85,6 +98,21 @@ Each dynamic value is URI-encoded. Form and header values are excluded as redire
 Supply every required path and query parameter. Absent optional query values are omitted, and a
 required header prevents a named redirect. For optional results, the existing `on absent render`
 branch still applies.
+
+For two named destinations, select a branch by equality against a declared,
+non-sensitive String path, query or form binding. Omitted values take the fallback
+unless the binding default matches. Both targets have their own checked arguments.
+The usecase runs once and the comparison selects the response after success.
+
+```vernac
+redirect when form.origin equals "board"
+    then BoardPages.board
+    otherwise BoardPages.planning { id <- result; }
+    htmx message "Ticket created.";
+```
+
+The compared input selects an allowed destination. URI components still come
+from the checked arguments. Use authorization on the target endpoints.
 
 Append `htmx` before the optional flash message to opt in to HTMX navigation. An HTMX request
 receives status 200 and an `HX-Redirect` header with the same application-relative destination,

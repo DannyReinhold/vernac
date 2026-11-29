@@ -634,29 +634,39 @@ public final class VernacScenarioCompiler {
         private Map<String, CodeBlock> requestBindings(Route route, List<TestBindingContext> inputs,
                                                         Map<String, Expression> fixtures, boolean action) {
             Map<String, CodeBlock> values = new LinkedHashMap<>();
+            Set<String> supplied = new HashSet<>();
             for (var input : inputs) {
                 String name = input.name.getText();
                 var binding = route.bindings().stream().filter(candidate -> candidate.name().equals(name))
                         .findFirst().orElseThrow(() -> error(location(source, input.name), "Unknown MVC input '" + name + "'"));
                 if (action && !binding.kind().equals("path"))
                     throw error(location(source, input.name), "Expected a route path variable");
-                var expression = expression(input.value, fixtures);
+                if (!supplied.add(binding.externalName()))
+                    throw error(location(source, input.name), "Duplicate MVC input '" + name + "'");
                 var type = main.types().get(binding.type());
                 if (type == null) type = BuiltinTypes.find(binding.type().name()).map(ResolvedType.Builtin::new)
                         .orElseThrow(() -> error(location(source, input), "Unsupported MVC input type '" + binding.type().name() + "'"));
-                CodeBlock value;
-                if (type instanceof ResolvedType.Builtin builtIn && builtIn.javaType().equals(java.util.UUID.class)
-                        && !expression.optional() && expression.type() instanceof ResolvedType.Declared declared
-                        && declared.symbol().kind() == TypeSymbol.Kind.ID) {
-                    value = CodeBlock.of("$L.asString()", expression.code());
-                } else {
-                    requireType(input.value, expression, type, false);
-                    value = CodeBlock.of("$T.valueOf($L)", String.class, expression.code());
+                if (binding.repeated() != (input.listMarker != null))
+                    throw error(location(source, input), "Repeated MVC inputs use a list; scalar inputs use one value.");
+                if (!binding.repeated()) {
+                    values.put(binding.externalName(), requestValue(input.value, fixtures, type));
+                } else if (input.repeatedArguments != null) {
+                    var entries = new ArrayList<CodeBlock>();
+                    for (var item : input.repeatedArguments.testExpression()) entries.add(requestValue(item, fixtures, type));
+                    values.put(binding.externalName(), CodeBlock.join(entries, ", "));
                 }
-                if (values.putIfAbsent(binding.externalName(), value) != null)
-                    throw error(location(source, input.name), "Duplicate MVC input '" + name + "'");
             }
             return values;
+        }
+
+        private CodeBlock requestValue(TestExpressionContext sourceValue, Map<String, Expression> fixtures, ResolvedType type) {
+            var expression = expression(sourceValue, fixtures);
+            if (type instanceof ResolvedType.Builtin builtIn && builtIn.javaType().equals(java.util.UUID.class)
+                    && !expression.optional() && expression.type() instanceof ResolvedType.Declared declared
+                    && declared.symbol().kind() == TypeSymbol.Kind.ID)
+                return CodeBlock.of("$L.asString()", expression.code());
+            requireType(sourceValue, expression, type, false);
+            return CodeBlock.of("$T.valueOf($L)", String.class, expression.code());
         }
 
         private CodeBlock uri(Route route, Map<String, CodeBlock> values, ParserRuleContext at) {

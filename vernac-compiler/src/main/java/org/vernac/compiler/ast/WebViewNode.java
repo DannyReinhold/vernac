@@ -23,10 +23,14 @@ public record WebViewNode(SourceLocation location, String name, Optional<FieldNo
     public record Repeat(SourceLocation location, String path, String item, List<Element> body,
                          List<Element> empty, Optional<String> style) implements Element {}
     public record Form(SourceLocation location, String adapter, String endpoint,
-                       List<MappingAssignmentNode> paths, List<Control> controls, Optional<String> style) implements Element {}
+                       List<MappingAssignmentNode> paths, List<MappingAssignmentNode> queries, List<Control> controls, Optional<String> style) implements Element {}
     public record Conditional(SourceLocation location, String path, String constant, List<Element> body) implements Element {}
     public record Pagination(SourceLocation location, String path, String route, Optional<String> style) implements Element {}
     public record Link(SourceLocation location, String label, String route, Optional<String> style) implements Element {}
-    public record Control(SourceLocation location, Optional<String> field, String label,
-                          Optional<String> variant, Optional<String> placeholder, Optional<String> maxLength) {}
+    public record Option(String value, String label) {}
+    public record Options(String collection, String value, String label) {}
+    public record Control(SourceLocation location, String kind, Optional<String> field, String label,
+                          Optional<String> variant, Optional<String> placeholder, Optional<String> maxLength,
+                          Optional<String> inputType, Optional<String> rows, Optional<String> initial,
+                          List<Option> options, Optional<Options> dynamicOptions) {}
 }

@@ -233,7 +233,10 @@ public final class InboundMvcGenerator {
             var java = TypeName.get(scalar);
             variables.put(b.kind() + "." + b.name(), "__wire" + index);
             String key = b.kind() + "." + b.externalName();
-            if (b.type().isOptional())
+            if (b.repeated())
+                method.addStatement("var __wire$L = inputs.repeated($S).stream().map(value -> ($T) $T.parse($S, value)).toList()",
+                        index, key, java.box(), ClassName.get("org.vernac.runtime.http.inbound", "WireValues"), b.type().name());
+            else if (b.type().isOptional())
                 method.addStatement(
                         "$T<$T> __wire$L = inputs.optional($S).map(value -> ($T) $T.parse($S,"
                             + " value))",
@@ -300,7 +303,7 @@ public final class InboundMvcGenerator {
                         .resultType()
                         .map(TypeNode::isOptional)
                         .orElse(false);
-        if (endpoint.result() == null || endpoint.redirect() != null && endpoint.redirect().arguments().isEmpty() && !optional)
+        if (endpoint.result() == null || endpoint.redirect() != null && !endpoint.redirect().usesArguments() && !optional)
             method.addStatement("$L", call);
         else {
             method.addStatement("var __result = $L", call);
@@ -322,6 +325,14 @@ public final class InboundMvcGenerator {
                     optional ? "__result.orElseThrow()" : "__result", view.contentField().orElseThrow());
         else if (endpoint.redirect() != null) {
             var path = redirectPath(endpoint.redirect(), source.name(), variables, renderer, mappings, model);
+            var choice = endpoint.redirect().choice();
+            if (choice != null) {
+                var fallback = redirectPath(choice.fallback(), source.name(), variables, renderer, mappings, model);
+                path = CodeBlock.of("$S.equals(inputs.optional($S).orElse($L)) ? $L : $L",
+                        choice.value(), choice.binding(),
+                        choice.defaultValue() == null ? CodeBlock.of("null") : CodeBlock.of("$S", choice.defaultValue()),
+                        path, fallback);
+            }
             method.addStatement("return $T.$N($L, $L, $L, request)", RESPONSES,
                     endpoint.redirect().htmx() ? "htmxRedirect" : "redirect", path,
                     source.verb().equals("POST"),
@@ -475,16 +486,14 @@ public final class InboundMvcGenerator {
                 "$T.of($L)",
                 List.class,
                 CodeBlock.join(
-                        bindings.stream()
-                                .map(
-                                        b ->
-                                                CodeBlock.of(
-                                                        "new $T($S, $S, $S, $L)",
-                                                        INPUTS.nestedClass("Binding"),
-                                                        b.kind(),
-                                                        b.name(),
-                                                        b.externalName(),
-                                                        b.sensitive()))
+                        bindings.stream().map(binding -> {
+                            if (!binding.blankAbsent() && !binding.repeated())
+                                return CodeBlock.of("new $T($S, $S, $S, $L)", INPUTS.nestedClass("Binding"),
+                                        binding.kind(), binding.name(), binding.externalName(), binding.sensitive());
+                            return CodeBlock.of("new $T($S, $S, $S, $L, $L, $L)", INPUTS.nestedClass("Binding"),
+                                    binding.kind(), binding.name(), binding.externalName(), binding.sensitive(),
+                                    binding.blankAbsent(), binding.maximum());
+                        })
                                 .toList(),
                         ", "));
     }

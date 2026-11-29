@@ -112,10 +112,16 @@ public final class InboundResolver {
             Map<String,List<Field>> groups=new LinkedHashMap<>();for(String group:List.of("path","query","header","form"))groups.put(group,new ArrayList<>());
             Set<String> bindings=new HashSet<>();Set<String> pathNames=new HashSet<>();
             for(var b:endpoint.bindings()) {
-                if (!adapter.mvc() && (b.kind().equals("form") || b.defaultValue().isPresent() || b.sensitive())) {
+                if (!adapter.mvc() && (b.kind().equals("form") || b.defaultValue().isPresent() || b.sensitive() || b.blankAbsent() || b.repeated())) {
                     error(b.location(), "Form bindings, defaults and sensitive inputs require inbound mvc.");
                     continue;
                 }
+                if (b.blankAbsent() && (!Set.of("form", "query").contains(b.kind())
+                        || !b.type().isOptional() || b.defaultValue().isPresent()))
+                    error(b.location(), "blank absent requires an optional query or form binding without a default.");
+                if (b.repeated() && (!Set.of("form", "query").contains(b.kind())
+                        || b.type().isOptional() || b.defaultValue().isPresent() || b.blankAbsent()))
+                    error(b.location(), "Repeated bindings require a query or form scalar without optionality, default or blank absent.");
                 var lookup=BuiltinTypes.find(b.type().name());
                 if(lookup.isEmpty() || b.type().name().equals("EventId") || !b.type().typeArguments().isEmpty()) {
                     error(b.location(),"HTTP bindings require an approved wire scalar, not a domain type or collection.");continue;
@@ -127,7 +133,9 @@ public final class InboundResolver {
                 String key=b.kind()+":"+(b.kind().equals("header")?b.externalName().toLowerCase(Locale.ROOT):b.externalName());
                 if(!bindings.add(key) || groups.get(b.kind()).stream().anyMatch(f->f.name().equals(b.name())))error(b.location(),"Duplicate HTTP binding: "+b.name());
                 if(b.kind().equals("path"))pathNames.add(b.externalName());
-                groups.get(b.kind()).add(new Field(b.name(),resolver.resolveType(new TypeNode(b.type().location(),b.type().name())),b.type().isOptional(),false));
+                var scalar = new TypeNode(b.type().location(), b.type().name());
+                var wire = b.repeated() ? new TypeNode(b.location(), "list", List.of(scalar), false) : scalar;
+                groups.get(b.kind()).add(new Field(b.name(), resolver.resolveType(wire), b.type().isOptional(), false));
             }
             Set<String> placeholders=new HashSet<>();var matcher=Pattern.compile("\\{([^}]+)}").matcher(endpoint.route());while(matcher.find())placeholders.add(matcher.group(1));
             if(!placeholders.equals(pathNames))error(endpoint.location(),"Every path placeholder requires exactly one matching path binding; no unused path bindings.");
@@ -213,7 +221,30 @@ public final class InboundResolver {
         if (redirect.endpoint().isEmpty())
             return new ResolvedInbound.Redirect(redirect.path(), redirect.htmx(), List.of());
 
-        String qualified = redirect.endpoint().orElseThrow();
+        var primary = namedRedirect(adapter, endpoint, resolver, requestFields, result, scope,
+                redirect.endpoint().orElseThrow(), redirect.arguments(), redirect.htmx());
+        if (redirect.choice().isEmpty() || primary == null) return primary;
+        var choice = redirect.choice().orElseThrow();
+        var binding = endpoint.bindings().stream()
+                .filter(b -> Set.of("path", "query", "form").contains(b.kind())
+                        && (b.kind() + "." + b.name()).equals(choice.binding())
+                        && b.type().name().equals("String") && !b.sensitive() && !b.repeated())
+                .findFirst().orElse(null);
+        if (binding == null) {
+            error(endpoint.location(), "A redirect condition requires a declared non-sensitive String path, query or form binding.");
+            return null;
+        }
+        var fallback = namedRedirect(adapter, endpoint, resolver, requestFields, result, scope,
+                choice.fallback(), choice.arguments(), redirect.htmx());
+        if (fallback == null) return null;
+        return new ResolvedInbound.Redirect(primary.path(), primary.htmx(), primary.arguments(),
+                new ResolvedInbound.Choice(binding.kind() + "." + binding.externalName(), choice.value(),
+                        binding.defaultValue().orElse(null), fallback));
+    }
+
+    private ResolvedInbound.Redirect namedRedirect(InboundHttpAdapterNode adapter,
+            InboundHttpAdapterNode.Endpoint endpoint, MappingResolver resolver, List<Field> requestFields,
+            Type result, FileTypeScope scope, String qualified, List<MappingAssignmentNode> arguments, boolean htmx) {
         int split = qualified.lastIndexOf('.');
         var targetAdapter = split < 0 ? adapter : redirectAdapter(qualified.substring(0, split), endpoint.location(), scope);
         String endpointName = qualified.substring(split + 1);
@@ -232,7 +263,7 @@ public final class InboundResolver {
         resolver.register(root, inputs);
         var resolved = new ArrayList<ResolvedInbound.RedirectArgument>();
         var bound = new HashSet<InboundHttpAdapterNode.Binding>();
-        for (var argument : redirect.arguments()) {
+        for (var argument : arguments) {
             var candidates = allowed.stream().filter(binding -> binding.name().equals(argument.target())
                     || binding.externalName().equals(argument.target())).toList();
             if (candidates.size() != 1 || !bound.add(candidates.getFirst())) {
@@ -240,6 +271,10 @@ public final class InboundResolver {
                 continue;
             }
             var binding = candidates.getFirst();
+            if (binding.repeated()) {
+                error(argument.location(), "Named redirects require scalar target arguments.");
+                continue;
+            }
             var parts = new ArrayList<String>();
             parts.add("source");
             parts.addAll(argument.path());
@@ -263,10 +298,10 @@ public final class InboundResolver {
                     query, source, conversion));
         }
         for (var binding : target.bindings()) {
-            if (!bound.contains(binding) && !binding.type().isOptional() && binding.defaultValue().isEmpty())
+            if (!bound.contains(binding) && !binding.repeated() && !binding.type().isOptional() && binding.defaultValue().isEmpty())
                 error(endpoint.location(), "Missing redirect parameter: " + binding.name());
         }
-        return new ResolvedInbound.Redirect(join(targetAdapter.base(), target.route()), redirect.htmx(), resolved);
+        return new ResolvedInbound.Redirect(join(targetAdapter.base(), target.route()), htmx, resolved);
     }
 
     private InboundHttpAdapterNode redirectAdapter(String name, SourceLocation at, FileTypeScope scope) {

@@ -45,10 +45,12 @@ public record InboundHttpAdapterNode(
                 Optional.empty());
     }
 
-    public record Redirect(String path, Optional<String> endpoint, List<MappingAssignmentNode> arguments, boolean htmx) {
+    public record Redirect(String path, Optional<String> endpoint, List<MappingAssignmentNode> arguments, boolean htmx, Optional<RedirectChoice> choice) {
         public Redirect { arguments = List.copyOf(arguments); }
     }
 
+    public record RedirectChoice(String binding, String value, String fallback,
+                                 List<MappingAssignmentNode> arguments) {}
     public record View(
             String template,
             Optional<String> modelName,
@@ -153,14 +155,15 @@ public record InboundHttpAdapterNode(
             String name,
             String externalName,
             Optional<String> defaultValue,
-            boolean sensitive) {
+            boolean sensitive, boolean blankAbsent, int maximum) {
+        public boolean repeated() { return maximum > 0; }
         public Binding(
                 SourceLocation location,
                 String kind,
                 TypeNode type,
                 String name,
                 String externalName) {
-            this(location, kind, type, name, externalName, Optional.empty(), false);
+            this(location, kind, type, name, externalName, Optional.empty(), false, false, 0);
         }
     }
 }

@@ -1100,8 +1100,8 @@ final class VernacProjectSymbols {
             if (node instanceof VernacParser.InboundEndpointContext endpoint) {
                 if (webContains(endpoint.generatedView, point, completion))
                     references.add(new WebReference(endpoint.generatedView, endpoint));
-                if (webContains(endpoint.redirectEndpoint, point, completion))
-                    references.add(new WebReference(endpoint.redirectEndpoint, endpoint));
+                for (var target : Arrays.asList(endpoint.redirectEndpoint, endpoint.redirectFallback))
+                    if (webContains(target, point, completion)) references.add(new WebReference(target, endpoint));
             } else if (node instanceof VernacParser.WebViewElementContext element) {
                 for (var name : Arrays.asList(element.componentName, element.adapter, element.endpoint)) {
                     if (webContains(name, point, completion)) references.add(new WebReference(name, element));
@@ -1119,7 +1119,7 @@ final class VernacProjectSymbols {
     private Map<String, Location> webChoices(Path path, Parsed file, WebReference reference) {
         Map<String, Location> choices = new LinkedHashMap<>();
         if (reference.owner() instanceof VernacParser.InboundEndpointContext endpoint
-                && reference.name() == endpoint.redirectEndpoint) {
+                && (reference.name() == endpoint.redirectEndpoint || reference.name() == endpoint.redirectFallback)) {
             var adapter = inboundAncestor(endpoint);
             if (adapter != null) for (var route : adapter.inboundEndpoint()) {
                 if (route.name != null && route.verb != null && route.verb.getText().equals("GET"))
@@ -1145,7 +1145,7 @@ final class VernacProjectSymbols {
                     choices.put(adapter.name.getText(), queryLocation(entry.getKey(), candidate, adapter.name));
                 } else if (adapter.name.getText().equals(element.adapter.getText())) {
                     for (var route : adapter.inboundEndpoint()) {
-                        if (route.name != null && route.verb != null && route.verb.getText().equals("POST"))
+                        if (route.name != null && route.verb != null && Set.of("GET", "POST").contains(route.verb.getText()))
                             choices.put(route.name.getText(), queryLocation(entry.getKey(), candidate, route.name));
                     }
                 }

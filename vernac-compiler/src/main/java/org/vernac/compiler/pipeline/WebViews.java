@@ -308,6 +308,11 @@ public final class WebViews {
     private record Expression(String java, Type type) {}
 
     private Expression expression(String path, SourceLocation location, Map<String, Expression> model, MappingResolver mapping) {
+        return expression(path, location, model, mapping, false);
+    }
+
+    private Expression expression(String path, SourceLocation location, Map<String, Expression> model,
+                                  MappingResolver mapping, boolean optionalLeaf) {
         String[] parts = path.split("\\.");
         Expression binding = model.get(parts[0]);
         if (binding == null || reserved(parts[0])) {
@@ -319,11 +324,12 @@ public final class WebViews {
         for (int i = 1; i < parts.length; i++) {
             String name = parts[i];
             var field = mapping.fields(type).stream().filter(f -> f.name().equals(name)).findFirst().orElse(null);
-            if (field == null || field.optional() || field.patch()) {
+            if (field == null || field.patch() || field.optional() && (!optionalLeaf || i != parts.length - 1)) {
                 error(location, "View binding requires a declared, non-optional field: " + path);
                 return null;
             }
             java.append('.').append(name).append("()");
+            if (field.optional()) java.append(".orElse(null)");
             type = field.type();
         }
         return new Expression(java.toString(), type);
@@ -343,40 +349,36 @@ public final class WebViews {
             return;
         }
         var endpoint = adapter.endpoints().stream().filter(e -> e.name().equals(form.endpoint())).findFirst().orElse(null);
-        if (endpoint == null || !endpoint.verb().equals("POST")) {
-            error(form.location(), "A form requires an MVC POST endpoint: " + form.endpoint());
+        if (endpoint == null || !Set.of("GET", "POST").contains(endpoint.verb())) {
+            error(form.location(), "A form requires an MVC GET or POST endpoint: " + form.endpoint());
             return;
         }
+        boolean read = endpoint.verb().equals("GET");
+        String controlGroup = read ? "query" : "form";
         String route = InboundResolver.join(adapter.base(), endpoint.route());
         if (!staticRoute(route.replaceAll("\\{[A-Za-z_][A-Za-z0-9_]*}", "x"))
-                || endpoint.bindings().stream().anyMatch(b -> !Set.of("path", "form").contains(b.kind())
-                        && !b.type().isOptional() && b.defaultValue().isEmpty())) {
+                || endpoint.bindings().stream().anyMatch(b -> b.kind().equals("header")
+                        && !b.type().isOptional() && b.defaultValue().isEmpty())
+                || read && !form.queries().isEmpty()) {
             error(form.location(), "A form action requires a local route and self-contained request bindings.");
             return;
         }
         Map<String, String> pathValues = new LinkedHashMap<>();
-        for (var assignment : form.paths()) {
-            var binding = endpoint.bindings().stream()
-                    .filter(b -> b.kind().equals("path") && b.name().equals(assignment.target()))
-                    .findFirst().orElse(null);
-            if (binding == null || pathValues.containsKey(binding.externalName())) {
-                error(assignment.location(), "Unknown or duplicate form path binding " + assignment.target());
-                continue;
-            }
-            var value = expression(assignment.path().getFirst(), assignment.location(), model, mapping);
-            var target = mapping.resolveType(binding.type());
-            if (value == null || target == null) continue;
-            if (!value.type().identity().equals(target.identity())) {
-                error(assignment.location(), "Form path value must match " + binding.type().name());
-                continue;
-            }
-            pathValues.put(binding.externalName(), binding.externalName() + "=${" + value.java() + "}");
-        }
-        if (endpoint.bindings().stream().anyMatch(b -> b.kind().equals("path") && !pathValues.containsKey(b.externalName()))) {
-            error(form.location(), "The form must bind every route parameter.");
+        actionParameters(pathValues, form.paths(), "path", endpoint, model, mapping);
+        actionParameters(pathValues, form.queries(), "query", endpoint, model, mapping);
+        if (endpoint.bindings().stream().anyMatch(b -> (b.kind().equals("path")
+                || !read && b.kind().equals("query") && !b.repeated() && !b.type().isOptional() && b.defaultValue().isEmpty())
+                && !pathValues.containsKey(b.externalName()))) {
+            error(form.location(), "The form must bind required path and action query parameters.");
             return;
         }
-        html.append("<form").append(style(form.style())).append(" method=\"post\" th:action=\"@{").append(route);
+        if (!read && endpoint.bindings().stream().anyMatch(b -> b.kind().equals("form")
+                && pathValues.containsKey(b.externalName()))) {
+            error(form.location(), "Action parameters and submitted form fields must use distinct wire names.");
+            return;
+        }
+        html.append("<form").append(style(form.style())).append(" method=\"")
+                .append(read ? "get" : "post").append("\" th:action=\"@{").append(route);
         if (!pathValues.isEmpty()) html.append('(').append(String.join(",", pathValues.values())).append(')');
         html.append("}\">\n");
         Set<String> fields = new HashSet<>();
@@ -388,40 +390,264 @@ public final class WebViews {
                 continue;
             }
             String field = control.field().get();
-            var binding = endpoint.bindings().stream().filter(b -> b.kind().equals("form") && b.name().equals(field)).findFirst().orElse(null);
+            var binding = endpoint.bindings().stream().filter(b -> b.kind().equals(controlGroup) && b.name().equals(field)).findFirst().orElse(null);
             if (binding == null || !fields.add(field) || !binding.externalName().matches("[A-Za-z_][A-Za-z0-9_-]*")) {
                 error(control.location(), "Unknown, unsupported or duplicate form field: " + field);
                 continue;
             }
-            String name = binding.externalName();
-            html.append("<label>").append(escape(control.label())).append("<input type=\"")
-                    .append(binding.sensitive() ? "password" : "text").append("\" name=\"").append(name).append('"');
-            control.placeholder().ifPresent(value -> html.append(" placeholder=\"").append(escape(value)).append('"'));
-            control.maxLength().ifPresent(value -> {
-                try {
-                    if (Integer.parseInt(value) < 1) throw new NumberFormatException();
-                    html.append(" maxlength=\"").append(value).append('"');
-                } catch (NumberFormatException invalid) {
-                    error(control.location(), "A text field maximum length must be a positive integer.");
-                }
-            });
-            if (!binding.sensitive()) {
-                html.append(" th:value=\"${inputs == null ? null : inputs['form.")
-                        .append(binding.name()).append("']}\"");
-            }
-            if (!binding.type().isOptional() && binding.defaultValue().isEmpty()) html.append(" required");
-            html.append("></label>\n");
+            formControl(html, control, binding, model, mapping);
         }
         for (var binding : endpoint.bindings()) {
-            if (binding.kind().equals("form") && !binding.type().isOptional()
+            if (binding.kind().equals(controlGroup) && !binding.repeated() && !binding.type().isOptional()
                     && binding.defaultValue().isEmpty() && !fields.contains(binding.name()))
                 error(form.location(), "Form does not supply required field " + binding.name());
         }
         html.append("</form>\n");
     }
 
+    private void actionParameters(Map<String, String> values, List<MappingAssignmentNode> parameters, String kind,
+                                  InboundHttpAdapterNode.Endpoint endpoint, Map<String, Expression> model,
+                                  MappingResolver mapping) {
+        for (var assignment : parameters) {
+            var binding = endpoint.bindings().stream()
+                    .filter(b -> b.kind().equals(kind) && b.name().equals(assignment.target())).findFirst().orElse(null);
+            if (binding == null || binding.sensitive() || binding.repeated() || values.containsKey(binding.externalName())
+                    || !binding.externalName().matches("[A-Za-z_][A-Za-z0-9_-]*")) {
+                error(assignment.location(), "Unknown, sensitive or duplicate form " + kind + " binding " + assignment.target());
+                continue;
+            }
+            var value = expression(assignment.path().getFirst(), assignment.location(), model, mapping);
+            var target = mapping.resolveType(binding.type());
+            if (value == null || target == null) continue;
+            if (!value.type().identity().equals(target.identity())) {
+                error(assignment.location(), "Form " + kind + " value must match " + binding.type().name());
+                continue;
+            }
+            values.put(binding.externalName(), binding.externalName() + "=${" + value.java() + "}");
+        }
+    }
+
+    private void formControl(StringBuilder html, WebViewNode.Control control, InboundHttpAdapterNode.Binding binding,
+                             Map<String, Expression> model, MappingResolver mapping) {
+        String kind = control.kind();
+        String wireType = binding.type().name();
+        String name = binding.externalName();
+        String label = escape(control.label());
+        boolean multiple = kind.equals("multiSelect") || kind.equals("checkboxGroup");
+        boolean required = !binding.repeated() && !binding.type().isOptional() && binding.defaultValue().isEmpty();
+        if (binding.repeated() != multiple) {
+            error(control.location(), "Repeated fields require multiSelect or checkboxGroup and vice versa.");
+            return;
+        }
+        if (binding.sensitive() && (binding.kind().equals("query")
+                || !kind.equals("textField") || control.initial().isPresent())) {
+            error(control.location(), "Sensitive bindings require an unpopulated textField.");
+            return;
+        }
+        if (kind.equals("checkbox") && (!(wireType.equals("boolean") || wireType.equals("Boolean"))
+                || binding.defaultValue().filter("false"::equals).isEmpty())) {
+            error(control.location(), "Checkboxes require a boolean form binding with default \"false\".");
+            return;
+        }
+        if (kind.equals("textarea") && !wireType.equals("String")) {
+            error(control.location(), "A textarea requires a String form binding.");
+            return;
+        }
+        if (control.rows().isPresent() && !kind.equals("textarea")
+                || control.inputType().isPresent() && !kind.equals("inputField")) {
+            error(control.location(), "rows belongs to textarea and as belongs to inputField.");
+            return;
+        }
+        var type = mapping.resolveType(new TypeNode(binding.type().location(), wireType));
+        if (type == null) return;
+        String fallback = binding.defaultValue().map(WebViews::literalExpression).orElse("null");
+        if (control.initial().isPresent()) {
+            var initial = expression(control.initial().orElseThrow(), control.location(), model, mapping, !multiple);
+            if (initial == null) return;
+            if (multiple && initial.type().kind() != Kind.SEQUENCE) {
+                error(control.location(), "Initial values for a repeated control require a collection.");
+                return;
+            }
+            Type valueType = multiple ? initial.type().element() : initial.type();
+            String accessor = "";
+            if (!valueType.identity().equals(type.identity())) {
+                var fields = mapping.fields(valueType);
+                if (fields.size() != 1 || fields.getFirst().optional()
+                        || !fields.getFirst().type().identity().equals(type.identity())) {
+                    error(control.location(), "Initial form values must match " + wireType);
+                    return;
+                }
+                accessor = "." + fields.getFirst().name() + "()";
+            }
+            if (multiple) {
+                String list = initial.java() + (initial.type().symbol() == null ? "" : ".asList()");
+                fallback = list + ".![#this" + accessor + ".toString()]";
+            } else if (accessor.isEmpty()) {
+                fallback = "#strings.toString(" + initial.java() + ")";
+            } else {
+                fallback = "#strings.toString(" + initial.java() + "?" + accessor + ")";
+            }
+        }
+        String key = binding.kind() + "." + binding.name();
+        if (kind.equals("checkbox"))
+            fallback = "(vernacFormFields != null and vernacFormFields.contains('" + key + "') ? 'false' : " + fallback + ")";
+        String inputs = multiple ? "vernacFormSelections" : "inputs";
+        String current = inputs + " != null and " + inputs + ".containsKey('" + key + "') ? "
+                + inputs + "['" + key + "'] : " + fallback;
+        if (multiple || kind.equals("selectField") || kind.equals("radioGroup")) {
+            if (kind.equals("selectField") && binding.type().isOptional()
+                    && !wireType.equals("String") && !binding.blankAbsent()) {
+                error(control.location(), "An optional non-String select requires blank absent.");
+                return;
+            }
+            choices(html, control, model, mapping, name, label, type, wireType, required,
+                    binding.type().isOptional(), binding.blankAbsent(), multiple, current);
+            return;
+        }
+        if (kind.equals("textarea")) {
+            html.append("<label>").append(label).append("<textarea name=\"").append(name).append('"');
+            numericAttribute(html, "rows", control.rows(), control.location());
+            textAttributes(html, control);
+            if (required) html.append(" required");
+            html.append(" th:text=\"${").append(current).append("}\"></textarea></label>\n");
+            return;
+        }
+        String inputType = switch (kind) {
+            case "checkbox" -> "checkbox";
+            case "hiddenField" -> "hidden";
+            case "inputField" -> checkedInputType(control, wireType);
+            default -> binding.sensitive() ? "password" : "text";
+        };
+        if (inputType == null) return;
+        if (!kind.equals("hiddenField")) html.append("<label>").append(label);
+        html.append("<input type=\"").append(inputType).append("\" name=\"").append(name).append('"');
+        if (kind.equals("checkbox")) html.append(" value=\"true\" th:checked=\"${(").append(current).append(") == 'true'}\"");
+        else if (!binding.sensitive()) html.append(" th:value=\"${").append(current).append("}\"");
+        if (!kind.equals("hiddenField") && !kind.equals("checkbox")) {
+            if (required) html.append(" required");
+            if (inputType.equals("number") || inputType.equals("time") || inputType.equals("datetime-local"))
+                html.append(" step=\"any\"");
+            textAttributes(html, control);
+        }
+        html.append(kind.equals("hiddenField") ? ">\n" : "></label>\n");
+    }
+
+    private void textAttributes(StringBuilder html, WebViewNode.Control control) {
+        control.placeholder().ifPresent(value -> html.append(" placeholder=\"").append(escape(value)).append('"'));
+        numericAttribute(html, "maxlength", control.maxLength(), control.location());
+    }
+
+    private void numericAttribute(StringBuilder html, String attribute, Optional<String> value, SourceLocation location) {
+        value.ifPresent(text -> {
+            try {
+                int number = Integer.parseInt(text);
+                if (number < 1) throw new NumberFormatException();
+                html.append(' ').append(attribute).append("=\"").append(number).append('"');
+            } catch (NumberFormatException invalid) {
+                error(location, attribute + " must be a positive integer.");
+            }
+        });
+    }
+
+    private String checkedInputType(WebViewNode.Control control, String wireType) {
+        String kind = control.inputType().orElse("");
+        var type = org.vernac.compiler.symbols.BuiltinTypes.find(wireType).orElse(null);
+        boolean valid = switch (kind) {
+            case "email", "tel", "url", "search" -> wireType.equals("String");
+            case "number" -> type != null && (Number.class.isAssignableFrom(type)
+                    || Set.of(byte.class, short.class, int.class, long.class, float.class, double.class).contains(type));
+            case "date" -> wireType.equals("LocalDate");
+            case "time" -> wireType.equals("LocalTime");
+            case "dateTime" -> wireType.equals("LocalDateTime");
+            default -> false;
+        };
+        if (!valid) {
+            error(control.location(), "Unsupported inputField type " + kind + " for " + wireType);
+            return null;
+        }
+        return kind.equals("dateTime") ? "datetime-local" : kind;
+    }
+
+    private void choices(StringBuilder html, WebViewNode.Control control, Map<String, Expression> model,
+                         MappingResolver mapping, String name, String label, Type type, String wireType, boolean required, boolean optional, boolean blankAbsent, boolean multiple, String current) {
+        boolean group = control.kind().equals("radioGroup") || control.kind().equals("checkboxGroup");
+        if (group) {
+            html.append("<fieldset><legend>").append(label).append("</legend>");
+            if (blankAbsent) choice(html, name, true, false, false, "", "value=\"\"", "None", "",
+                    current, "null or (" + current + ") == ''");
+        } else {
+            html.append("<label>").append(label).append("<select name=\"").append(name).append('"');
+            if (required) html.append(" required");
+            if (multiple) html.append(" multiple");
+            html.append('>');
+            if (!multiple && (required || optional)) {
+                html.append("<option value=\"\"");
+                if (required) html.append(" disabled");
+                html.append(" th:selected=\"${(").append(current).append(") == null or (")
+                        .append(current).append(") == ''}\">Choose…</option>");
+            }
+        }
+        Set<String> seen = new HashSet<>();
+        for (var option : control.options()) {
+            if (option.value().isEmpty() || !seen.add(option.value())) {
+                error(control.location(), "Choice values must be nonempty and unique.");
+                continue;
+            }
+            try {
+                org.vernac.runtime.WireScalars.parse(wireType, option.value());
+            } catch (IllegalArgumentException invalid) {
+                error(control.location(), "Option value does not match the form binding type.");
+                continue;
+            }
+            choice(html, name, group, required, multiple, "", "value=\"" + escape(option.value()) + "\"",
+                    escape(option.label()), "", current, literalExpression(option.value()));
+        }
+        control.dynamicOptions().ifPresent(options -> {
+            var list = expression(options.collection(), control.location(), model, mapping);
+            if (list == null) return;
+            if (list.type().kind() != Kind.SEQUENCE) {
+                error(control.location(), "Options require a typed collection.");
+                return;
+            }
+            String item = "vernacViewItem" + ++variableSequence;
+            var scope = Map.of("optionItem", new Expression(item, list.type().element()));
+            var value = expression("optionItem." + options.value(), control.location(), scope, mapping);
+            var text = expression("optionItem." + options.label(), control.location(), scope, mapping);
+            if (value == null || text == null) return;
+            if (!value.type().identity().equals(type.identity()) || !text.type().identity().equals("java.lang.String")) {
+                error(control.location(), "Option values must match the binding type and labels must be String.");
+                return;
+            }
+            if (group) html.append("<div th:each=\"").append(item).append(" : ${").append(list.java()).append("}\">");
+            choice(html, name, group, required, multiple, group ? "" : " th:each=\"" + item + " : ${" + list.java() + "}\"",
+                    "th:value=\"${" + value.java() + "}\"", "",
+                    "th:text=\"${" + text.java() + "}\"", current, "#strings.toString(" + value.java() + ")");
+            if (group) html.append("</div>");
+        });
+        html.append(group ? "</fieldset>\n" : "</select></label>\n");
+    }
+
+    private static void choice(StringBuilder html, String name, boolean group, boolean required, boolean multiple, String repeat,
+                               String value, String text, String textAttribute, String current, String comparison) {
+        if (group) html.append("<label><input type=\"").append(multiple ? "checkbox" : "radio")
+                .append("\" name=\"").append(name).append('"');
+        else html.append("<option").append(repeat);
+        html.append(' ').append(value);
+        if (group && required) html.append(" required");
+        html.append(group ? " th:checked=\"${" : " th:selected=\"${");
+        if (multiple) html.append("#lists.contains((").append(current).append(") ?: {}, ").append(comparison).append(')');
+        else html.append('(').append(current).append(") == ").append(comparison);
+        html.append("}\"");
+        if (group) html.append("><span ").append(textAttribute).append('>').append(text).append("</span></label>");
+        else html.append(' ').append(textAttribute).append('>').append(text).append("</option>");
+    }
+
+    private static String literalExpression(String value) {
+        return "'" + escape(value.replace("'", "''")) + "'";
+    }
+
     private static boolean reserved(String name) {
-        return name.startsWith("__") || name.startsWith("vernacViewItem") || Set.of("notice", "error", "inputs", "class").contains(name);
+        return name.startsWith("__") || name.startsWith("vernacViewItem") || Set.of("notice", "error", "inputs", "class", "vernacFormSelections", "vernacFormFields").contains(name);
     }
 
     private static String escape(String text) {

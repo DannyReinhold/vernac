@@ -116,7 +116,7 @@ final class MvcContracts {
                                                             || name.startsWith("__")
                                                             || Set.of(
                                                                             "inputs", "error",
-                                                                            "notice", "class")
+                                                                            "notice", "class", "vernacFormSelections", "vernacFormFields")
                                                                     .contains(name))
                                                         error(
                                                                 endpoint.location(),
@@ -207,11 +207,11 @@ final class MvcContracts {
                     continue;
                 }
                 for (var needed : target.get().source().bindings()) {
-                    if (needed.type().isOptional() || needed.defaultValue().isPresent()) continue;
+                    if (needed.repeated() || needed.type().isOptional() || needed.defaultValue().isPresent()) continue;
                     if (endpoint.source().bindings().stream()
                             .noneMatch(
                                     b ->
-                                            !b.type().isOptional()
+                                            !b.repeated() && !b.type().isOptional()
                                                     && b.type().name().equals(needed.type().name())
                                                     && b.kind().equals(needed.kind())
                                                     && (b.kind().equals("header")

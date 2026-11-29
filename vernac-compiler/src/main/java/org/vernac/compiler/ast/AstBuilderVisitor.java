@@ -6,6 +6,8 @@ package org.vernac.compiler.ast;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.RuleContext;
 import org.antlr.v4.runtime.Token;
+import org.vernac.compiler.analyzer.CompilerDiagnostic;
+import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.parser.VernacBaseVisitor;
 import org.vernac.compiler.parser.VernacParser;
 
@@ -110,12 +112,9 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
             return new WebViewNode.Form(location, ctx.adapter.getText(), ctx.endpoint.getText(),
                     ctx.webPathBinding().stream().map(binding -> new MappingAssignmentNode(toLocation(binding),
                             binding.field.getText(), List.of(binding.value.getText()), Optional.empty())).toList(),
-                    ctx.webFormElement().stream().map(field -> new WebViewNode.Control(
-                            toLocation(field), Optional.ofNullable(field.field).map(ParserRuleContext::getText),
-                            errorString(field.literal.getText(), toLocation(field)),
-                            Optional.ofNullable(field.variant).map(ParserRuleContext::getText),
-                            Optional.ofNullable(field.placeholder).map(token -> errorString(token.getText(), toLocation(field))),
-                            Optional.ofNullable(field.maxLength).map(org.antlr.v4.runtime.Token::getText))).toList(), style);
+                    ctx.webQueryBinding().stream().map(binding -> new MappingAssignmentNode(toLocation(binding),
+                            binding.field.getText(), List.of(binding.value.getText()), Optional.empty())).toList(),
+                    ctx.webFormElement().stream().map(this::formControl).toList(), style);
         }
         if (ctx.item != null) {
             var groups = ctx.children.stream().filter(VernacParser.WebViewGroupContext.class::isInstance)
@@ -128,6 +127,23 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 Optional.ofNullable(ctx.literal).map(token -> errorString(token.getText(), location)),
                 Optional.ofNullable(ctx.path).map(ParserRuleContext::getText));
         return ctx.tag == null ? text : new WebViewNode.Copy(location, ctx.tag.getText(), style.orElseThrow(), text);
+    }
+
+    private WebViewNode.Control formControl(VernacParser.WebFormElementContext field) {
+        var location = toLocation(field);
+        var options = field.webFormOption().stream().map(option -> new WebViewNode.Option(
+                errorString(option.wire.getText(), location), errorString(option.literal.getText(), location))).toList();
+        var dynamic = Optional.ofNullable(field.choices).map(choices -> new WebViewNode.Options(
+                choices.getText(), field.optionValue.getText(), field.optionLabel.getText()));
+        return new WebViewNode.Control(location, field.kind.getText(),
+                Optional.ofNullable(field.field).map(ParserRuleContext::getText),
+                field.literal == null ? "" : errorString(field.literal.getText(), location),
+                Optional.ofNullable(field.variant).map(ParserRuleContext::getText),
+                Optional.ofNullable(field.placeholder).map(token -> errorString(token.getText(), location)),
+                Optional.ofNullable(field.maxLength).map(org.antlr.v4.runtime.Token::getText),
+                Optional.ofNullable(field.inputType).map(ParserRuleContext::getText),
+                Optional.ofNullable(field.rows).map(org.antlr.v4.runtime.Token::getText),
+                Optional.ofNullable(field.initial).map(ParserRuleContext::getText), options, dynamic);
     }
 
     @Override
@@ -339,7 +355,8 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                     String name = b.name == null ? org.vernac.language.VernacNames.defaultMemberName(type.name()) : b.name.getText();
                     return new InboundHttpAdapterNode.Binding(toLocation(b), b.kind.getText(), type, name,
                             b.externalName == null ? name : unquote(b.externalName.getText()),
-                            Optional.ofNullable(b.defaultValue).map(t -> errorString(t.getText(),toLocation(b))), b.sensitive != null);
+                            Optional.ofNullable(b.defaultValue).map(t -> errorString(t.getText(),toLocation(b))), b.sensitive != null, b.blankAbsent != null,
+                            b.maximum == null ? 0 : mvcMaximum(b));
                 }).toList(), Optional.ofNullable(e.bodyType).map(this::toTypeNode), e.dependency == null ? "" : e.dependency.getText(),
                 e.executeArguments.stream().map(this::inboundAssignment).toList(),
                 e.status != null ? httpStatus(e.status.getText()) : e.renderStatus != null ? httpStatus(e.renderStatus.getText()) : 200, Optional.ofNullable(e.viewModelType == null ? e.responseType : e.viewModelType).map(this::toTypeNode),
@@ -356,6 +373,17 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 Optional.ofNullable(ctx.accessMode).map(t -> t.getText()));
     }
 
+    private int mvcMaximum(VernacParser.InboundBindingContext binding) {
+        try {
+            int maximum = Integer.parseInt(binding.maximum.getText());
+            if (maximum >= 1 && maximum <= 1000) return maximum;
+        } catch (NumberFormatException invalid) {
+            // Report the same diagnostic for overflowing literals.
+        }
+        throw new SemanticValidationException(List.of(CompilerDiagnostic.error(toLocation(binding),
+                "A repeated MVC binding requires a maximum between 1 and 1000.")));
+    }
+
     private Optional<InboundHttpAdapterNode.View> inboundView(
             VernacParser.InboundHttpAdapterDefinitionContext adapter, VernacParser.InboundEndpointContext endpoint) {
         if (endpoint.view == null && endpoint.generatedView == null && endpoint.redirect == null
@@ -370,9 +398,10 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         }
         var redirect = endpoint.redirectEndpoint == null
                 ? Optional.ofNullable(endpoint.redirect).map(t -> new InboundHttpAdapterNode.Redirect(
-                        errorString(t.getText(), location), Optional.empty(), List.of(), endpoint.htmx != null))
+                        errorString(t.getText(), location), Optional.empty(), List.of(), endpoint.htmx != null, Optional.empty()))
                 : Optional.of(new InboundHttpAdapterNode.Redirect("", Optional.of(endpoint.redirectEndpoint.getText()),
-                        endpoint.redirectArguments.stream().map(this::inboundAssignment).toList(), endpoint.htmx != null));
+                        endpoint.redirectArguments.stream().map(this::inboundAssignment).toList(), endpoint.htmx != null,
+                        redirectChoice(endpoint, location)));
         return Optional.of(new InboundHttpAdapterNode.View(template,
                 Optional.ofNullable(endpoint.modelName).map(ParserRuleContext::getText), redirect,
                 Optional.ofNullable(endpoint.notice).map(t -> errorString(t.getText(), location)),
@@ -380,6 +409,17 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 Optional.ofNullable(endpoint.attachment).map(t -> errorString(t.getText(), location)),
                 Optional.ofNullable(endpoint.contentField).map(ParserRuleContext::getText),
                 endpoint.generatedView != null));
+    }
+
+    private Optional<InboundHttpAdapterNode.RedirectChoice> redirectChoice(
+            VernacParser.InboundEndpointContext endpoint, SourceLocation location) {
+        if (endpoint.redirectCondition == null && endpoint.redirectFallback == null) return Optional.empty();
+        if (endpoint.redirectCondition == null || endpoint.redirectFallback == null)
+            throw new SemanticValidationException(List.of(CompilerDiagnostic.error(location,
+                    "Conditional redirects require both when and otherwise.")));
+        return Optional.of(new InboundHttpAdapterNode.RedirectChoice(endpoint.redirectCondition.getText(),
+                errorString(endpoint.redirectValue.getText(), location), endpoint.redirectFallback.getText(),
+                endpoint.fallbackArguments.stream().map(this::inboundAssignment).toList()));
     }
 
     private MappingAssignmentNode inboundAssignment(VernacParser.MappingAssignmentContext assignment) {

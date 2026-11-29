@@ -375,3 +375,9 @@ manual acceptance in IntelliJ with the packaged plugin. Generate both project
 types, inspect the DSL with the editor tooling, and run the generated Spring
 application through its Compose and Maven workflow. After manual acceptance,
 use the normal release promotion and publishing process.
+
+## SaaS form and navigation follow-up
+
+The 0.8 branch adds typed scalar and bounded repeated form controls, model defaults,
+GET filters and conditional named redirects. The [SaaS readiness review](saas-readiness.md) tracks
+the broader workflows and lists the acceptance gaps for a larger application.

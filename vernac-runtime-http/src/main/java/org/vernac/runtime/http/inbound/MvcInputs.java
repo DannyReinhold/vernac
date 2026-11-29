@@ -9,29 +9,45 @@ import org.springframework.web.servlet.HandlerMapping;
 
 import java.util.*;
 
-/** Declared scalar values only. Never exposes the servlet request, headers or sensitive fields. */
+/** Declared input values only. Never exposes the servlet request, headers or sensitive fields. */
 @NullMarked
 public final class MvcInputs {
-    public record Binding(String kind, String name, String externalName, boolean sensitive) {}
+    public record Binding(String kind, String name, String externalName, boolean sensitive,
+                          boolean blankAbsent, int maximum) {
+        public Binding(String kind, String name, String externalName, boolean sensitive) {
+            this(kind, name, externalName, sensitive, false, 0);
+        }
+    }
 
     private final Map<String, String> values;
     private final Map<String, String> publicValues;
+    private final Map<String, List<String>> repeated;
+    private final Map<String, List<String>> publicSelections;
     private final Set<String> duplicates;
+    private final Set<String> excessive;
+    private final Set<String> publicFields;
 
     private MvcInputs(
-            Map<String, String> values, Map<String, String> publicValues, Set<String> duplicates) {
+            Map<String, String> values, Map<String, String> publicValues,
+            Map<String, List<String>> repeated, Map<String, List<String>> publicSelections,
+            Set<String> duplicates, Set<String> excessive, Set<String> publicFields) {
         this.values = Map.copyOf(values);
         this.publicValues = Map.copyOf(publicValues);
+        this.repeated = Map.copyOf(repeated);
+        this.publicSelections = Map.copyOf(publicSelections);
         this.duplicates = Set.copyOf(duplicates);
+        this.excessive = Set.copyOf(excessive);
+        this.publicFields = Set.copyOf(publicFields);
     }
 
     public static MvcInputs empty() {
-        return new MvcInputs(Map.of(), Map.of(), Set.of());
+        return new MvcInputs(Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(), Set.of());
     }
 
     public static MvcInputs capture(HttpServletRequest request, List<Binding> bindings) {
         Map<String, String> values = new LinkedHashMap<>(), publicValues = new LinkedHashMap<>();
-        Set<String> duplicates = new HashSet<>();
+        Map<String, List<String>> repeated = new LinkedHashMap<>(), publicSelections = new LinkedHashMap<>();
+        Set<String> duplicates = new HashSet<>(), excessive = new HashSet<>(), publicFields = new HashSet<>();
         Object paths = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         for (var binding : bindings) {
             List<String> candidates;
@@ -45,34 +61,55 @@ public final class MvcInputs {
                 var parameters = request.getParameterValues(binding.externalName());
                 candidates = parameters == null ? List.of() : Arrays.asList(parameters);
             }
+            String key = normalize(binding.kind() + "." + binding.externalName());
+            if (binding.maximum() > 0) {
+                if (candidates.size() > binding.maximum()) excessive.add(key);
+                else {
+                    var selection = List.copyOf(candidates);
+                    repeated.put(key, selection);
+                    if (!binding.sensitive()) publicSelections.put(binding.kind() + "." + binding.name(), selection);
+                }
+                continue;
+            }
             if (candidates.size() > 1) {
                 duplicates.add(normalize(binding.kind() + "." + binding.externalName()));
                 continue;
             }
+            if (!binding.sensitive() && !binding.kind().equals("header"))
+                publicFields.add(binding.kind() + "." + binding.name());
             if (candidates.isEmpty()) continue;
             String value = candidates.getFirst();
-            values.put(normalize(binding.kind() + "." + binding.externalName()), value);
+            if (!binding.blankAbsent() || !value.isBlank())
+                values.put(normalize(binding.kind() + "." + binding.externalName()), value);
             if (!binding.sensitive() && !binding.kind().equals("header"))
                 publicValues.put(binding.kind() + "." + binding.name(), value);
         }
-        return new MvcInputs(values, publicValues, duplicates);
+        return new MvcInputs(values, publicValues, repeated, publicSelections, duplicates, excessive, publicFields);
     }
 
     /** A page loader validates only its declared inputs, never the failed form's other fields. */
     public MvcInputs forLoader(List<Binding> bindings) {
         Map<String, String> selected = new LinkedHashMap<>();
-        Set<String> duplicateKeys = new HashSet<>();
+        Map<String, List<String>> selectedRepeated = new LinkedHashMap<>();
+        Set<String> duplicateKeys = new HashSet<>(), excessiveKeys = new HashSet<>();
         for (var binding : bindings) {
             String key = normalize(binding.kind() + "." + binding.externalName());
             String value = values.get(normalize(key));
             if (value != null) selected.put(key, value);
             if (duplicates.contains(key)) duplicateKeys.add(key);
+            if (excessive.contains(key)) excessiveKeys.add(key);
+            var selection = repeated.get(key);
+            if (selection != null) {
+                if (binding.maximum() > 0 && selection.size() <= binding.maximum()) selectedRepeated.put(key, selection);
+                else excessiveKeys.add(key);
+            }
         }
-        return new MvcInputs(selected, Map.of(), duplicateKeys);
+        return new MvcInputs(selected, Map.of(), selectedRepeated, Map.of(), duplicateKeys, excessiveKeys, Set.of());
     }
 
     public void check() {
         if (!duplicates.isEmpty()) throw new WireValueException("duplicate scalar input");
+        if (!excessive.isEmpty()) throw new WireValueException("too many repeated inputs");
     }
 
     public String required(String key, @Nullable String defaultValue) {
@@ -84,6 +121,18 @@ public final class MvcInputs {
 
     public Optional<String> optional(String key) {
         return Optional.ofNullable(values.get(normalize(key)));
+    }
+
+    public List<String> repeated(String key) {
+        return repeated.getOrDefault(normalize(key), List.of());
+    }
+
+    public Map<String, List<String>> publicSelections() {
+        return publicSelections;
+    }
+
+    public Set<String> publicFields() {
+        return publicFields;
     }
 
     private static String normalize(String key) {
