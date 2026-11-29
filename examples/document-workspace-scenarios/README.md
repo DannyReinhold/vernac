@@ -56,3 +56,38 @@ Use a configured tenant selection and grant these permissions through the
 host application's authorization policy. The download returns the same
 missing response for an unavailable version and a version associated with
 a different document.
+
+## ClamAV
+
+Start the example's scanner from this directory.
+
+```sh
+docker compose -f compose.clamav.yaml up -d --wait
+```
+
+Attach the application or file-processing worker to the Compose
+`attachment-scan` network. Configure `workspace.clamav.host`,
+`workspace.clamav.port` and `workspace.clamav.timeout-millis` as needed. Their
+defaults are `clamav`, `3310` and `30000`. The Compose service uses the
+official ClamAV image with freshclam and a persistent signature volume.
+The daemon's TCP listener is available on the Compose network. It has no
+published host port. Restrict network access to trusted services.
+
+The worker streams only the file bytes. The same adapter works with local or
+S3-backed attachments. The sample route and clamd accept files up to 10 MiB.
+ClamAV's limits on unpacked content also apply. Timeouts, limit errors and
+missing or malformed replies cause the event delivery to retry. A file
+remains in quarantine until a complete clean verdict has been recorded.
+
+Run the scanner tests with Maven from the repository root. To include the
+real-daemon smoke test for clean bytes and the harmless EICAR sample, run
+Maven in an environment on the scanner network and set
+`VERNAC_CLAMAV_TEST_HOST=clamav`.
+
+```sh
+mvn -pl examples/document-workspace-scenarios -am \
+  -Dtest=ClamAvAttachmentScannerTest -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+See the [ClamAV container documentation](https://docs.clamav.net/manual/Installing/Docker.html)
+and the [clamd protocol](https://docs.clamav.net/manual/Usage/ClamdProtocol.html).
