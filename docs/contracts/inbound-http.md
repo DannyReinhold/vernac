@@ -391,8 +391,11 @@ A transfer already opened before retirement can finish.
 
 Use [tenant event delivery](events.md) for durable work tied to an attachment.
 The application uses an attachment ID and the expected file version in each
-event. The worker uses the verified delivery tenant and loads that attachment
-again. If the attachment has advanced to another version or state, acknowledge
+event. Inject `AttachmentWork` with the configured `AttachmentStorage`
+into the listener implementation. Each operation takes the exact file version
+and resolves the tenant from the verified delivery context. A global listener
+without a verified tenant cannot use these operations. The listener loads
+the attachment again before invoking storage. If the attachment has advanced to another version or state, acknowledge
 the obsolete work without acting on its storage. For cleanup, retain the exact
 retired version in a durable record until deletion has been acknowledged.
 

@@ -7,6 +7,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.vernac.runtime.http.inbound.InboundHttpErrors;
 import org.vernac.runtime.http.inbound.AttachmentStorage;
+import org.vernac.runtime.http.inbound.AttachmentWork;
+import org.vernac.runtime.tenancy.TenancyException;
+import org.vernac.runtime.tenancy.TenantContext;
+import org.vernac.runtime.tenancy.TenantId;
 import org.vernac.runtime.http.inbound.FileUploadStorage;
 import org.vernac.runtime.http.inbound.MultipartUpload;
 
@@ -269,6 +273,41 @@ class MultipartUploadTest {
         assertTrue(restarted.discardVersion(tenant, complete));
         try (var remaining = Files.list(root.resolve(tenant.toString()))) {
             assertEquals(0, remaining.count());
+        }
+    }
+
+    @Test
+    void attachmentWorkUsesTheDeliveryTenantAndCanRetryStorageEffects(@TempDir Path root) throws IOException {
+        var storage = new FileUploadStorage(root);
+        var owner = TenantId.of(UUID.randomUUID());
+        var other = TenantId.of(UUID.randomUUID());
+        UUID version = MultipartUpload.stage(part(new Content(3), 3), 3, storage.staging(owner.value()));
+        var work = new AttachmentWork(storage);
+        assertThrows(TenancyException.class, () -> work.approve(version));
+
+        try (var scope = TenantContext.openVerified(other)) {
+            assertFalse(work.recoverCompletedUpload(version));
+            assertThrows(NoSuchFileException.class, () -> work.scan(version,
+                    stream -> fail("Scanner received another tenant's file")));
+            assertThrows(NoSuchFileException.class, () -> work.approve(version));
+            assertFalse(work.discardRetired(version));
+            work.discardAbandonedUpload(version);
+        }
+
+        try (var scope = TenantContext.openVerified(owner)) {
+            assertTrue(work.recoverCompletedUpload(version));
+            assertEquals(AttachmentStorage.ScanVerdict.CLEAN, work.scan(version, content -> {
+                assertArrayEquals(new byte[3], content.readAllBytes());
+                return AttachmentStorage.ScanVerdict.CLEAN;
+            }));
+            work.approve(version);
+        }
+        try (var scope = TenantContext.openVerified(owner)) {
+            work.approve(version);
+            assertTrue(work.discardRetired(version));
+        }
+        try (var scope = TenantContext.openVerified(owner)) {
+            assertFalse(work.discardRetired(version));
         }
     }
 

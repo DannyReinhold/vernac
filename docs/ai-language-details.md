@@ -1553,6 +1553,9 @@ quarantined bytes or durably abandon the reservation and clean it up.
 Choose the local `FileUploadStorage` or the built-in `S3AttachmentStorage`.
 Supply the S3 client, bucket, key prefix and private staging directory through
 application configuration.
+In a tenant deferred listener, use `AttachmentWork` with that provider and
+pass the expected version after checking the current application state. The
+worker resolves the tenant from the verified delivery context.
 For tenant-scoped downloads through an application-configured `AttachmentStorage` provider,
 `MvcResponses.approvedAttachment(storage, authorize)` binds the storage open
 to the verified tenant and exact approved version. The application operation

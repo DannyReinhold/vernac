@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vernac.maven;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URLClassLoader;
 import java.nio.file.*;
@@ -21,6 +24,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.vernac.runtime.*;
 import org.vernac.runtime.events.*;
 import org.vernac.runtime.jdbc.*;
+import org.vernac.runtime.http.inbound.AttachmentWork;
+import org.vernac.runtime.http.inbound.FileUploadStorage;
 import org.vernac.runtime.tenancy.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -112,6 +117,50 @@ class TenantEventWorkerPostgresTest extends ModuleMigrationFixture {
                 assertEquals(4,number(admin,"SELECT count(*) FROM "+JOBS+" WHERE status='SUCCEEDED'"));
                 assertEquals(1,number(admin,"SELECT count(*) FROM "+JOBS+" WHERE attempts=2"));
                 for(var t:List.of(A,B))assertEquals(1,admin.queryForObject("SELECT count(*) FROM \"db.dependent\".\"Receipt\" WHERE \"name.text\"='delivered' AND \"@tenantId\"=?",Long.class,t.value()));
+                clean(context);
+            });
+        });
+    }
+
+    @Test void attachmentPromotionSurvivesDeliveryRollbackAndWorkerRestart() throws Exception {
+        withRuntime((migrations, runtime, code) -> {
+            var storage = new FileUploadStorage(root.resolve("attachment-work"));
+            var work = new AttachmentWork(storage);
+            UUID version = UUID.randomUUID();
+            byte[] bytes = {1, 2, 3};
+            for (var tenant : List.of(A, B)) {
+                try (var stage = storage.staging(tenant.value(), version).open()) {
+                    stage.write(new ByteArrayInputStream(bytes));
+                    stage.complete();
+                }
+            }
+            var admin = new JdbcTemplate(migrations);
+            var attempts = new AtomicInteger();
+            ModuleDeferredEventProbe.afterWriteObserver = () -> {
+                assertEquals(A, TenantContext.requireTenant());
+                try {
+                    work.approve(version);
+                } catch (IOException failed) {
+                    throw new UncheckedIOException(failed);
+                }
+                if (attempts.incrementAndGet() == 1) throw new IllegalStateException("Rollback after promotion");
+            };
+            pooled(migrations, runtime, code).run(context -> {
+                purchase(context, code, A, "attachment");
+                skipAudit(admin);
+                assertTrue(worker(context).runOnce());
+                assertEquals(1, number(admin, "SELECT count(*) FROM " + JOBS + " WHERE status='PENDING'"));
+                clean(context);
+            });
+            try (var approved = storage.openApproved(A.value(), version)) {
+                assertArrayEquals(bytes, approved.readAllBytes());
+            }
+            assertThrows(NoSuchFileException.class, () -> storage.openApproved(B.value(), version));
+            admin.update("UPDATE " + JOBS + " SET \"nextAttemptAt\"=clock_timestamp() WHERE status='PENDING'");
+            pooled(migrations, runtime, code).run(context -> {
+                assertTrue(worker(context).runOnce());
+                assertEquals(2, attempts.get());
+                assertEquals(1, number(admin, "SELECT count(*) FROM " + JOBS + " WHERE status='SUCCEEDED' AND attempts=2"));
                 clean(context);
             });
         });
