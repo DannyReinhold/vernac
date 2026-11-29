@@ -78,12 +78,18 @@ find offset Tickets filtered(Title? title, TicketState? state)
     order by createdAt desc, id asc counting;
 ```
 
-A native usecase can pass its optional inputs through to a counted offset query.
-The filter keywords follow the page number and size in declaration order.
+A native usecase can pass optional inputs to offset and cursor queries.
+Use the query name plus `Page:` for a page number or `After:` for a continuation.
+The filter keywords follow the position and size in declaration order.
 
 ```vernac
 let page = ticketRepository filteredPage: 1 size: 20 title: title state: state.
+let next = ticketRepository recentAfter: token size: 20 state: state.
 ```
+
+A missing optional cursor token starts the first page. A supplied token can be
+a String or a value containing one required String. The cursor provider still
+validates the token and its scope against the query and filter values.
 
 Optional built-in scalars use boxed types. A supplied filter still uses the
 ordinary exact type checks and SQL parameter binding.

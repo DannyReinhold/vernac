@@ -495,9 +495,9 @@ public final class NativeValidationCompiler {
             throw error(message.parts().getLast().argument(), "A page projection requires a list target");
         if (element == null || projected.optional() || !element.equals(projected.type()))
             throw error(block.body(), "Page projection must return a non-optional element of the target collection");
-        if (receiver.optional() || page.kind() != TypeNode.PageKind.COUNTED_OFFSET)
-            throw error(message, "Native page projection requires a counted offset page");
-        var code = CodeBlock.of("$T.mapCountedPage($L, $L, $T::of, $T.class)",
+        if (receiver.optional())
+            throw error(message, "Native page projection requires a non-optional page");
+        var code = CodeBlock.of("$T.mapPage($L, $L, $T::of, $T.class)",
                 NativeValidation.class, receiver.program(), projected.program(),
                 ResolvedJavaTypes.javaType(output), ResolvedJavaTypes.javaType(element));
         return new Typed(code, new ResolvedType.Page(page.kind(), output, element), false);
@@ -775,7 +775,8 @@ public final class NativeValidationCompiler {
         completeRepository(message, effect);
         String selector = message.selector();
         if (effect == MethodNode.Mode.READ && message.parts().size() >= 2
-                && message.parts().getFirst().name().endsWith("Page") && message.parts().get(1).name().equals("size"))
+                && (message.parts().getFirst().name().endsWith("Page") || message.parts().getFirst().name().endsWith("After"))
+                && message.parts().get(1).name().equals("size"))
             return repositoryPage(name, message, repository);
         boolean checkVersion = selector.equals("byId:expectedVersion:");
         if (!Set.of("byId:", "save:", "delete:").contains(selector)
@@ -811,25 +812,36 @@ public final class NativeValidationCompiler {
                 delete ? new ResolvedType.VoidReturn() : aggregateType, false);
     }
 
-    private static boolean supportsNativePage(RepositoryMethodNode method) {
-        return method.offset() && method.counting();
+    private static String nativePageSelector(RepositoryMethodNode method) {
+        return method.name() + (method.cursor() ? "After" : "Page");
     }
 
     private Typed repositoryPage(KeywordExpression.Name receiver, KeywordExpression.Message message,
                                  RepositoryNode repository) {
         var parts = message.parts();
-        var query = repository.methods().stream().filter(NativeValidationCompiler::supportsNativePage)
-                .filter(method -> parts.getFirst().name().equals(method.name() + "Page")
+        var query = repository.methods().stream().filter(RepositoryMethodNode::paginated)
+                .filter(method -> parts.getFirst().name().equals(nativePageSelector(method))
                         && parts.subList(2, parts.size()).stream().map(KeywordExpression.KeywordPart::name).toList()
                                 .equals(method.parameters().stream().map(FieldNode::name).toList()))
-                .findFirst().orElseThrow(() -> error(message, "Expected a counted offset query and its declared filter arguments"));
+                .findFirst().orElseThrow(() -> error(message, "Expected a paginated query and its declared filter arguments"));
         var collection = (ResolvedType.Declared) project.typeOf(query.returnType());
         var element = NativeKeywordMessages.collectionElement(project, collection);
         if (element == null) throw error(message, "Expected a repository query returning a collection");
         referencePart(parts.getFirst(), query.location());
         relation("calls", repository.location(), message);
         var values = new java.util.ArrayList<CodeBlock>();
-        values.add(compileValue(parts.getFirst().argument(), INT));
+        CodeBlock request;
+        if (query.cursor()) {
+            var token = resolve(parts.getFirst().argument());
+            values.add(token.program());
+            var value = cursorToken(parts.getFirst().argument(), token);
+            request = CodeBlock.of("$T.fromToken($L, (int) values.get(1))",
+                    org.vernac.runtime.pagination.CursorRequest.class, value);
+        } else {
+            values.add(compileValue(parts.getFirst().argument(), INT));
+            request = CodeBlock.of("$T.ofPage((int) values.get(0), (int) values.get(1))",
+                    org.vernac.runtime.pagination.OffsetRequest.class);
+        }
         values.add(compileValue(parts.get(1).argument(), INT));
         var filters = new java.util.ArrayList<CodeBlock>();
         for (int i = 0; i < query.parameters().size(); i++) {
@@ -845,10 +857,29 @@ public final class NativeValidationCompiler {
                     : CodeBlock.of("values.get($L)", i + 2);
             filters.add(CodeBlock.of("($T) $L", ResolvedJavaTypes.javaType(type), wire));
         }
-        return callProgram(values, CodeBlock.of("$L.$N().$N($L).page($T.ofPage((int) values.get(0), (int) values.get(1)))",
-                self(), receiver.name(), query.name(), CodeBlock.join(filters, ", "),
-                org.vernac.runtime.pagination.OffsetRequest.class),
-                new ResolvedType.Page(TypeNode.PageKind.COUNTED_OFFSET, collection, element), false);
+        var kind = query.cursor() ? TypeNode.PageKind.CURSOR
+                : query.counting() ? TypeNode.PageKind.COUNTED_OFFSET : TypeNode.PageKind.OFFSET;
+        return callProgram(values, CodeBlock.of("$L.$N().$N($L).page($L)",
+                self(), receiver.name(), query.name(), CodeBlock.join(filters, ", "), request),
+                new ResolvedType.Page(kind, collection, element), false);
+    }
+
+    private CodeBlock cursorToken(KeywordExpression expression, Typed token) {
+        var string = new ResolvedType.Builtin(String.class);
+        CodeBlock value = token.optional() ? CodeBlock.of("(($T<?>) values.get(0)).orElse(null)", java.util.Optional.class)
+                : CodeBlock.of("values.get(0)");
+        if (token.type().equals(string)) return CodeBlock.of("($T) $L", String.class, value);
+        var declaration = readValueType(expression, token.type());
+        if (!(declaration instanceof ValueObjectNode wrapper) || wrapper.fields().size() != 1
+                || wrapper.fields().getFirst().type().isOptional()
+                || !string.equals(project.typeOf(wrapper.fields().getFirst().type())))
+            throw error(expression, "A cursor argument must be a String or a String-backed value");
+        String accessor = wrapper.fields().getFirst().name();
+        var type = ResolvedJavaTypes.javaType(token.type());
+        return token.optional()
+                ? CodeBlock.of("(($T<?>) values.get(0)).map(item -> (($T) item).$N()).orElse(null)",
+                        java.util.Optional.class, type, accessor)
+                : CodeBlock.of("(($T) $L).$N()", type, value, accessor);
     }
 
     private org.vernac.compiler.symbols.FileTypeScope scopeFor(TopLevelDefinition definition) {
@@ -920,11 +951,11 @@ public final class NativeValidationCompiler {
                                 if (effect == MethodNode.Mode.READ)
                                     offer(new Completion("byId", List.of("id", "expectedVersion"), true));
                                 if (effect == MethodNode.Mode.READ) repository.methods().stream()
-                                        .filter(NativeValidationCompiler::supportsNativePage)
+                                        .filter(RepositoryMethodNode::paginated)
                                         .forEach(method -> {
-                                            var names = new java.util.ArrayList<>(List.of("number", "size"));
+                                            var names = new java.util.ArrayList<>(List.of(method.cursor() ? "cursor" : "number", "size"));
                                             method.parameters().forEach(parameter -> names.add(parameter.name()));
-                                            offer(new Completion(method.name() + "Page", names, true));
+                                            offer(new Completion(nativePageSelector(method), names, true));
                                         });
                             }
                             case null, default -> { }

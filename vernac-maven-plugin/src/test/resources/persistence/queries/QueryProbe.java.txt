@@ -31,6 +31,15 @@ public final class QueryProbe {
             assertEquals(b.id(), browse.execute(null, Status.CLOSED).items().get(0).tourId());
             assertEquals(a.id(), browse.execute(Title.of("A"), Status.ACTIVE).items().get(0).tourId());
             assertEquals(0, browse.execute(Title.of("A"), Status.CLOSED).totalElements());
+            var cursor = new querydemo.usecase.BrowseCursor(events, repo);
+            var first = cursor.execute(null, null, null);
+            assertEquals(a.id(), first.items().get(0).tourId());
+            var token = PageToken.of(first.nextCursor().orElseThrow().value());
+            var next = cursor.execute(token, null, null);
+            assertEquals(b.id(), next.items().get(0).tourId());
+            assertTrue(next.nextCursor().isEmpty());
+            assertThrows(org.vernac.runtime.pagination.InvalidCursorException.class,
+                    () -> cursor.execute(token, null, Status.CLOSED));
             assertEquals(2,repo.precedence(Title.of("A"),Title.of("B"),Status.CLOSED).size());
             assertEquals(b.id(),repo.grouped(Title.of("A"),Title.of("B"),Status.CLOSED).get(0).id());
             assertEquals(1,repo.grouped(Title.of("A"),Title.of("B"),Status.CLOSED).size());
