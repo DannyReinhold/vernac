@@ -30,7 +30,7 @@ value Points(int amount) validates {
     require(self.amount() <= 100, "Too many points");
 };
 service Award behavior {
-    public int limit(int amount) validates { require(amount >= 0, "Nonnegative amount"); } { return amount; }
+    public int limit(int amount) validates { require(self.amount() >= 0, "Nonnegative amount"); } { return amount; }
 }
 """
 SOURCE = "src/main/vernac/inspection/proof/model.vernac"
