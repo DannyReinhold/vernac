@@ -893,6 +893,7 @@ arbitrary request map is exposed automatically. URL-encoded forms support
 scalar fields and bounded repeated values and rows. Named redirects can bind
 path and query arguments. Binary attachments can use
 `export "document.pdf" from version binary;` in an authenticated GET route.
+Use `export filename from version binary;` for a name supplied by the usecase.
 Multipart uploads use a custom HTTP adapter and the bounded runtime helper.
 See the [contract](contracts/inbound-mvc.md) and
 [complete tutorial](tutorials/inbound-mvc.md).

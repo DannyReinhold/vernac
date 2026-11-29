@@ -224,6 +224,11 @@ public final class InboundResolver {
                     error(endpoint.location(), binary
                             ? "Binary downloads require a non-optional UUID version field on the usecase result."
                             : "Text exports require a non-optional String field on the usecase result.");
+                var filename = endpoint.view().flatMap(InboundHttpAdapterNode.View::attachmentName);
+                if (binary && filename.isPresent() && (result == null || resolver.fields(result).stream().noneMatch(field ->
+                        field.name().equals(filename.get()) && !field.optional()
+                                && field.type().identity().equals("java.lang.String"))))
+                    error(endpoint.location(), "Binary download filenames require a non-optional String field on the usecase result.");
             }
             if(optional && endpoint.absentStatus().isEmpty() && !adapter.mvc())error(endpoint.location(),"Optional usecase results require on absent respond <status>.");
             if(endpoint.absentStatus().isPresent() && (!optional || !(adapter.mvc() ? Set.of(404,410) : Set.of(204,404,410)).contains(endpoint.absentStatus().get())))

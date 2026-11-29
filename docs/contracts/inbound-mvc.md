@@ -271,6 +271,8 @@ IntelliJ completes the logical template names and opens their HTML files from a
 
 Authenticated GET routes can also return an approved binary attachment with
 `export "document.pdf" from version binary;`. The usecase returns the
-authorized, available version in a non-optional UUID field. The application
+authorized, available version in a non-optional UUID field. For a
+model-supplied display name, use `export filename from version binary;` with
+a non-optional String field. The application
 selects an `AttachmentStorage` provider and establishes the verified tenant
 context. See the [attachment storage contract](inbound-http.md#serve-an-approved-binary-attachment).

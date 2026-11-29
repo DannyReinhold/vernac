@@ -412,6 +412,13 @@ UUID before writing any bytes. Pass the reserved UUID to
 and scan event together and consume the reservation. The application must
 serialize staging, registration, abandonment and cleanup for that version.
 
+A custom HTTP endpoint can call `AttachmentUpload.submit` with its two
+application callbacks. The helper checks the declared size before reserving,
+streams through the provider, then passes the exact staged version to
+registration. Invoke it outside an enclosing Spring transaction so the
+reservation can commit before streaming. A registration failure leaves the
+reservation available for reconciliation.
+
 If the writer stops before registration commits, exclude active writers and
 lock the application reservation. If it still awaits registration and the
 application permits resuming the operation, call
@@ -438,7 +445,9 @@ the exact storage version. An optional result can use the usual
 `on absent render "missing" status 404;` clause. Register the selected
 `AttachmentStorage` as a Spring bean and establish the verified tenant scope
 at the application boundary. The generated controller streams the approved
-bytes as a private attachment. The declaration uses a static display filename.
+bytes as a private attachment. Use `export filename from version binary;`
+to take the display name from a non-optional String field on the same result.
+Vernac validates a dynamic display name before creating the response.
 
 A tenant-scoped custom MVC controller using an `AttachmentStorage` provider can call
 `MvcResponses.approvedAttachment(storage, authorize)` within a verified

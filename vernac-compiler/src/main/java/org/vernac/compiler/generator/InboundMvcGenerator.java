@@ -194,7 +194,7 @@ public final class InboundMvcGenerator {
                         .addMember(
                                 "path", "$S", InboundResolver.join(adapter.base(), source.route()))
                         .addMember("method", "$T.$L", annotation("RequestMethod"), source.verb())
-                        .addMember("produces", "$S", source.view().flatMap(InboundHttpAdapterNode.View::attachment).isPresent()
+                        .addMember("produces", "$S", source.view().map(InboundHttpAdapterNode.View::fileResponse).orElse(false)
                                 ? (source.view().orElseThrow().binary() ? "application/octet-stream" : "text/plain") : "text/html");
         if (source.bindings().stream().anyMatch(b -> b.kind().equals("form")))
             mapping.addMember("consumes", "$S", "application/x-www-form-urlencoded");
@@ -202,7 +202,7 @@ public final class InboundMvcGenerator {
         for (var binding : source.bindings()) {
             if (binding.kind().equals("form") || binding.kind().equals("query"))
                 contract.addMember(binding.kind(), "$S", binding.externalName());
-            if (source.view().flatMap(InboundHttpAdapterNode.View::attachment).isPresent()
+            if (source.view().map(InboundHttpAdapterNode.View::fileResponse).orElse(false)
                     && binding.kind().equals("form") && binding.type().name().equals("UUID"))
                 contract.addMember("canonicalUuids", "$S", binding.externalName());
         }
@@ -359,8 +359,12 @@ public final class InboundMvcGenerator {
         if (endpoint.response() != null)
             model = CodeBlock.of("$T.$N($L)", mappings, endpoint.response().source().name(), model);
         if (view.binary()) {
-            method.addStatement("return $T.approvedAttachment(this.__attachmentStorage, () -> $T.of(new $T.ApprovedVersion($L.$N(), $S))).orElseThrow()",
-                    RESPONSES, Optional.class, RESPONSES, model, view.contentField().orElseThrow(), view.attachment().orElseThrow());
+            CodeBlock resultModel = model;
+            CodeBlock filename = view.attachmentName()
+                    .map(name -> CodeBlock.of("$L.$N()", resultModel, name))
+                    .orElseGet(() -> CodeBlock.of("$S", view.attachment().orElseThrow()));
+            method.addStatement("return $T.approvedAttachment(this.__attachmentStorage, () -> $T.of(new $T.ApprovedVersion($L.$N(), $L))).orElseThrow()",
+                    RESPONSES, Optional.class, RESPONSES, model, view.contentField().orElseThrow(), filename);
         } else if (view.attachment().isPresent())
             method.addStatement("return $T.attachment($S, $L.$N())", RESPONSES, view.attachment().get(),
                     optional ? "__result.orElseThrow()" : "__result", view.contentField().orElseThrow());

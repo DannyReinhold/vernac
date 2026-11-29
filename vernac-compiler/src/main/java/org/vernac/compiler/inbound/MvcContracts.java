@@ -97,14 +97,14 @@ final class MvcContracts {
                                                 "MVC redirects require an application-local path;"
                                                     + " bind dynamic values on a named GET endpoint.");
                                     }
-                                } else if (reply.attachment().isPresent()) {
+                                } else if (reply.fileResponse()) {
                                     if (reply.binary()) {
                                         if (!endpoint.verb().equals("GET")
                                                 || !adapter.accessMode().filter("authenticated"::equals).isPresent())
                                             error(endpoint.location(), "Binary downloads require an authenticated GET endpoint.");
-                                        if (!reply.attachment().get().matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,149}"))
+                                        if (reply.attachment().filter(name -> !name.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,149}")).isPresent())
                                             error(endpoint.location(), "Binary downloads require a simple attachment filename.");
-                                    } else if (!reply.attachment().get().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,100}\\.txt"))
+                                    } else if (reply.attachmentName().isPresent() || !reply.attachment().orElseThrow().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,100}\\.txt"))
                                         error(endpoint.location(), "Text exports require a simple .txt filename.");
                                 } else {
                                     view(endpoint.location(), reply.template());
@@ -179,7 +179,7 @@ final class MvcContracts {
             boolean optional) {
         if (endpoint.view().isEmpty()) return;
         var reply = endpoint.view().get();
-        if (reply.attachment().isEmpty() && reply.redirect().isEmpty() && (result != null) != reply.modelName().isPresent())
+        if (!reply.fileResponse() && reply.redirect().isEmpty() && (result != null) != reply.modelName().isPresent())
             error(
                     endpoint.location(),
                     result == null
@@ -208,7 +208,7 @@ final class MvcContracts {
                         || !target.get().source().verb().equals("GET")
                         || target.get().source().view().isEmpty()
                         || target.get().source().view().get().redirect().isPresent()
-                        || target.get().source().view().get().attachment().isPresent()
+                        || target.get().source().view().get().fileResponse()
                         || target.get().source().view().get().absentView().isPresent()) {
                     error(
                             rule.location(),

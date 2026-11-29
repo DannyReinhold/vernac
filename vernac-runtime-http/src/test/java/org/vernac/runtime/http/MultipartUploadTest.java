@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.vernac.runtime.http.inbound.InboundHttpErrors;
 import org.vernac.runtime.http.inbound.AttachmentStorage;
 import org.vernac.runtime.http.inbound.AttachmentWork;
+import org.vernac.runtime.http.inbound.AttachmentUpload;
 import org.vernac.runtime.tenancy.TenancyException;
 import org.vernac.runtime.tenancy.TenantContext;
 import org.vernac.runtime.tenancy.TenantId;
@@ -308,6 +309,32 @@ class MultipartUploadTest {
         }
         try (var scope = TenantContext.openVerified(owner)) {
             assertFalse(work.discardRetired(version));
+        }
+    }
+
+    @Test
+    void uploadCoordinatorPreservesCompletedVersionWhenRegistrationOutcomeIsUncertain(@TempDir Path root)
+            throws IOException {
+        var storage = new FileUploadStorage(root);
+        var owner = TenantId.of(UUID.randomUUID());
+        UUID version = UUID.randomUUID();
+        var source = new Content(3);
+        var failure = new IOException("Registration response lost");
+        try (var scope = TenantContext.openVerified(owner)) {
+            assertThrows(MultipartUpload.LimitExceeded.class, () -> AttachmentUpload.submit(
+                    part(null, 4), 3, storage, () -> fail("Oversized part must not reserve a version"),
+                    ignored -> fail("Oversized part must not register")));
+            assertSame(failure, assertThrows(IOException.class, () -> AttachmentUpload.submit(
+                    part(source, 3), 3, storage, () -> {
+                        assertEquals(3, source.available());
+                        return version;
+                    }, staged -> {
+                        assertEquals(version, staged);
+                        assertTrue(source.closed);
+                        throw failure;
+                    })));
+            assertTrue(new AttachmentWork(storage).recoverCompletedUpload(version));
+            assertThrows(NoSuchFileException.class, () -> storage.openApproved(owner.value(), version));
         }
     }
 

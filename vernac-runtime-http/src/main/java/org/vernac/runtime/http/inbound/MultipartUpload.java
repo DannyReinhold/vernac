@@ -24,7 +24,7 @@ public final class MultipartUpload {
         return transferContent(part, maximumBytes, receiver);
     }
 
-    private static void checkSize(Part part, long maximumBytes) throws LimitExceeded {
+    static void checkSize(Part part, long maximumBytes) throws LimitExceeded {
         Objects.requireNonNull(part);
         if (maximumBytes < 1) throw new IllegalArgumentException("The upload byte limit must be positive.");
         if (part.getSize() > maximumBytes) throw new LimitExceeded();

@@ -87,6 +87,15 @@ class InboundMvcContractTest {
         assertTrue(generated.contains("AttachmentStorage __attachmentStorage"));
         assertTrue(generated.contains("application/octet-stream"));
         assertTrue(generated.contains("new MvcResponses.ApprovedVersion(__result.version(), \"document.pdf\")"));
+        String dynamic = source.replace("UUID version);", "UUID version, String filename);")
+                .replace("lookup.uuid())", "lookup.uuid(), \"document.pdf\")")
+                .replace("export \"document.pdf\"", "export filename");
+        String dynamicJava = compiler.compileSource(dynamic).generatedFiles().toString();
+        assertTrue(dynamicJava.contains("new MvcResponses.ApprovedVersion(__result.version(), __result.filename())"));
+        assertThrows(SemanticValidationException.class,
+                () -> compiler.compileSource(dynamic.replace("export filename", "export version")));
+        assertThrows(SemanticValidationException.class,
+                () -> compiler.compileSource(dynamic.replace("version binary", "version")));
         for (String invalid : List.of(
                 source.replace("access authenticated", "access public"),
                 source.replace("GET", "POST"),

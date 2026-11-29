@@ -409,7 +409,8 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
     private Optional<InboundHttpAdapterNode.View> inboundView(
             VernacParser.InboundHttpAdapterDefinitionContext adapter, VernacParser.InboundEndpointContext endpoint) {
         if (endpoint.view == null && endpoint.generatedView == null && endpoint.redirect == null
-                && endpoint.redirectEndpoint == null && endpoint.absentView == null && endpoint.attachment == null)
+                && endpoint.redirectEndpoint == null && endpoint.absentView == null && endpoint.attachment == null
+                && endpoint.attachmentName == null)
             return Optional.empty();
         var location = toLocation(endpoint);
         String template = endpoint.view == null ? "" : errorString(endpoint.view.getText(), location);
@@ -430,6 +431,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 Optional.ofNullable(endpoint.absentView).map(t -> errorString(t.getText(), location)),
                 Optional.ofNullable(endpoint.attachment).map(t -> errorString(t.getText(), location)),
                 Optional.ofNullable(endpoint.contentField).map(ParserRuleContext::getText),
+                Optional.ofNullable(endpoint.attachmentName).map(ParserRuleContext::getText),
                 endpoint.binary != null,
                 endpoint.generatedView != null));
     }

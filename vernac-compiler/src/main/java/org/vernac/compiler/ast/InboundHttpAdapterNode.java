@@ -59,8 +59,13 @@ public record InboundHttpAdapterNode(
             Optional<String> absentView,
             Optional<String> attachment,
             Optional<String> contentField,
+            Optional<String> attachmentName,
             boolean binary,
-            boolean generated) {}
+            boolean generated) {
+        public boolean fileResponse() {
+            return attachment.isPresent() || attachmentName.isPresent();
+        }
+    }
 
     public record ErrorView(Optional<String> template, Optional<String> reload, List<String> fields) {
         public ErrorView { fields = List.copyOf(fields); }

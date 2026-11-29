@@ -54,9 +54,9 @@ class InboundMvcExecutionTest {
             namespace mvc;
             id ItemId;
             value DownloadLookup(UUID uuid);
-            value DownloadGrant(UUID version);
+            value DownloadGrant(UUID version, String filename);
             usecase ResolveDownload(DownloadLookup lookup) returns DownloadGrant behavior {
-                execute { return DownloadGrant.of(lookup.uuid()); }
+                execute { return DownloadGrant.of(lookup.uuid(), "Beleg März.pdf"); }
             }
             adapter Downloads inbound mvc uses ResolveDownload resolve {
                 base "/downloads";
@@ -66,7 +66,7 @@ class InboundMvcExecutionTest {
                     GET "/{id}";
                     path UUID id;
                     execute resolve { lookup <- path.id; }
-                    export "fixture.pdf" from version binary;
+                    export filename from version binary;
                 }
             }
             value Text(String) validates {require(!self.string().isBlank() && !self.string().equals("bad-note"), "PRIVATE_TITLE_DETAIL");};
@@ -786,6 +786,7 @@ class InboundMvcExecutionTest {
                         .andExpect(status().isOk())
                         .andExpect(content().contentType("application/octet-stream"))
                         .andExpect(header().string("Cache-Control", "private, no-store"))
+                        .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("Beleg%20M%C3%A4rz.pdf")))
                         .andExpect(content().bytes(bytes));
             }
         } finally {
