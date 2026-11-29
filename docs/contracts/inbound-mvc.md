@@ -260,7 +260,7 @@ view name through Spring MVC. A template-only route has no request bindings or
 model. An adapter consisting exclusively of template-only routes can omit
 `error view` when it also has no adapter-level error policy.
 
-## Text downloads
+## Downloads
 
 A usecase-backed route can return a UTF-8 text attachment with
 `export "report.txt" from content;`. The named result field provides the text.
@@ -268,3 +268,9 @@ The browser receives an attachment response instead of a rendered view.
 
 IntelliJ completes the logical template names and opens their HTML files from a
 `render` declaration.
+
+Authenticated GET routes can also return an approved binary attachment with
+`export "document.pdf" from version binary;`. The usecase returns the
+authorized, available version in a non-optional UUID field. The application
+selects an `AttachmentStorage` provider and establishes the verified tenant
+context. See the [attachment storage contract](inbound-http.md#serve-an-approved-binary-attachment).

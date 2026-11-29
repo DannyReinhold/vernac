@@ -430,6 +430,16 @@ together and expect repeat scans after worker crashes.
 
 ## Serve an approved binary attachment
 
+An authenticated MVC GET endpoint can declare
+`export "document.pdf" from version binary;`. The named non-optional UUID
+field comes from the usecase result. The usecase resolves the requested
+attachment, checks the actor's access and committed availability, and returns
+the exact storage version. An optional result can use the usual
+`on absent render "missing" status 404;` clause. Register the selected
+`AttachmentStorage` as a Spring bean and establish the verified tenant scope
+at the application boundary. The generated controller streams the approved
+bytes as a private attachment. The declaration uses a static display filename.
+
 A tenant-scoped custom MVC controller using an `AttachmentStorage` provider can call
 `MvcResponses.approvedAttachment(storage, authorize)` within a verified
 `TenantContext`. The callback invokes the application operation that checks

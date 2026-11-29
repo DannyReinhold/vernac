@@ -59,6 +59,7 @@ public record InboundHttpAdapterNode(
             Optional<String> absentView,
             Optional<String> attachment,
             Optional<String> contentField,
+            boolean binary,
             boolean generated) {}
 
     public record ErrorView(Optional<String> template, Optional<String> reload, List<String> fields) {

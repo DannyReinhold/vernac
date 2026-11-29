@@ -59,6 +59,13 @@ public final class InboundMvcGenerator {
                             Objects.class,
                             dependency.field().name());
         }
+        if (plan.endpoints().stream().anyMatch(endpoint -> endpoint.source().view()
+                .map(InboundHttpAdapterNode.View::binary).orElse(false))) {
+            var storage = ClassName.get("org.vernac.runtime.http.inbound", "AttachmentStorage");
+            type.addField(storage, "__attachmentStorage", Modifier.PRIVATE, Modifier.FINAL);
+            constructor.addParameter(storage, "__attachmentStorage")
+                    .addStatement("this.__attachmentStorage = $T.requireNonNull(__attachmentStorage)", Objects.class);
+        }
         type.addMethod(constructor.build());
         for (var endpoint : plan.endpoints()) {
             type.addMethod(entry(adapter, endpoint));
@@ -188,7 +195,7 @@ public final class InboundMvcGenerator {
                                 "path", "$S", InboundResolver.join(adapter.base(), source.route()))
                         .addMember("method", "$T.$L", annotation("RequestMethod"), source.verb())
                         .addMember("produces", "$S", source.view().flatMap(InboundHttpAdapterNode.View::attachment).isPresent()
-                                ? "text/plain" : "text/html");
+                                ? (source.view().orElseThrow().binary() ? "application/octet-stream" : "text/plain") : "text/html");
         if (source.bindings().stream().anyMatch(b -> b.kind().equals("form")))
             mapping.addMember("consumes", "$S", "application/x-www-form-urlencoded");
         var contract = AnnotationSpec.builder(ClassName.get("org.vernac.runtime.http.inbound", "MvcFormContract"));
@@ -351,7 +358,10 @@ public final class InboundMvcGenerator {
                 : optional ? CodeBlock.of("__result.orElseThrow()") : CodeBlock.of("__result");
         if (endpoint.response() != null)
             model = CodeBlock.of("$T.$N($L)", mappings, endpoint.response().source().name(), model);
-        if (view.attachment().isPresent())
+        if (view.binary()) {
+            method.addStatement("return $T.approvedAttachment(this.__attachmentStorage, () -> $T.of(new $T.ApprovedVersion($L.$N(), $S))).orElseThrow()",
+                    RESPONSES, Optional.class, RESPONSES, model, view.contentField().orElseThrow(), view.attachment().orElseThrow());
+        } else if (view.attachment().isPresent())
             method.addStatement("return $T.attachment($S, $L.$N())", RESPONSES, view.attachment().get(),
                     optional ? "__result.orElseThrow()" : "__result", view.contentField().orElseThrow());
         else if (endpoint.redirect() != null) {

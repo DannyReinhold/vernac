@@ -98,7 +98,13 @@ final class MvcContracts {
                                                     + " bind dynamic values on a named GET endpoint.");
                                     }
                                 } else if (reply.attachment().isPresent()) {
-                                    if (!reply.attachment().get().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,100}\\.txt"))
+                                    if (reply.binary()) {
+                                        if (!endpoint.verb().equals("GET")
+                                                || !adapter.accessMode().filter("authenticated"::equals).isPresent())
+                                            error(endpoint.location(), "Binary downloads require an authenticated GET endpoint.");
+                                        if (!reply.attachment().get().matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,149}"))
+                                            error(endpoint.location(), "Binary downloads require a simple attachment filename.");
+                                    } else if (!reply.attachment().get().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,100}\\.txt"))
                                         error(endpoint.location(), "Text exports require a simple .txt filename.");
                                 } else {
                                     view(endpoint.location(), reply.template());

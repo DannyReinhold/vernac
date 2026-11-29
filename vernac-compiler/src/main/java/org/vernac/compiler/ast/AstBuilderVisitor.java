@@ -430,6 +430,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 Optional.ofNullable(endpoint.absentView).map(t -> errorString(t.getText(), location)),
                 Optional.ofNullable(endpoint.attachment).map(t -> errorString(t.getText(), location)),
                 Optional.ofNullable(endpoint.contentField).map(ParserRuleContext::getText),
+                endpoint.binary != null,
                 endpoint.generatedView != null));
     }
 

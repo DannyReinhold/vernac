@@ -62,6 +62,40 @@ class InboundMvcContractTest {
         assertThrows(SemanticValidationException.class, () -> compiler.compileSource(source.replace("from content", "from missing")));
     }
 
+    @Test
+    void binaryAttachmentUsesAnAuthenticatedGetAndAnExactVersionField() {
+        String source = """
+                namespace example;
+                value Download(UUID version);
+                value Lookup(UUID uuid);
+                usecase Read(Lookup lookup) returns Download behavior {
+                    execute { return Download.of(lookup.uuid()); }
+                }
+                adapter Web inbound mvc uses Read read {
+                    base "/";
+                    access authenticated;
+                    error view "problem";
+                    download {
+                        GET "/files/{id}";
+                        path UUID id;
+                        execute read { lookup <- path.id; }
+                        export "document.pdf" from version binary;
+                    }
+                }
+                """;
+        String generated = compiler.compileSource(source).generatedFiles().toString();
+        assertTrue(generated.contains("AttachmentStorage __attachmentStorage"));
+        assertTrue(generated.contains("application/octet-stream"));
+        assertTrue(generated.contains("new MvcResponses.ApprovedVersion(__result.version(), \"document.pdf\")"));
+        for (String invalid : List.of(
+                source.replace("access authenticated", "access public"),
+                source.replace("GET", "POST"),
+                source.replace("document.pdf", "../document.pdf"),
+                source.replace("from version", "from missing"))) {
+            assertThrows(SemanticValidationException.class, () -> compiler.compileSource(invalid));
+        }
+    }
+
     private static final String BOARD =
             "board {GET \"/\";execute read {} render \"board\" model page;}";
 

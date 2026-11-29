@@ -273,7 +273,7 @@ inboundEndpoint
       inboundBinding* ('body' bodyType=type ';')?
       ('execute' dependency=variableName '{' executeArguments+=mappingAssignment* '}')?
       ('respond' status=INT_LITERAL (responseType=type 'using' responseMapping=methodName)? ';'
-       | 'export' attachment=STRING_LITERAL 'from' contentField=variableName ';'
+       | 'export' attachment=STRING_LITERAL 'from' contentField=variableName (binary='binary')? ';'
        | 'render' (view=STRING_LITERAL | generatedView=typeName) ('model' modelName=variableName ('as' viewModelType=type 'using' viewModelMapping=methodName)?)? ('status' renderStatus=INT_LITERAL)? ';'
        | 'redirect' (redirect=STRING_LITERAL
            | ('when' redirectCondition=qualifiedName 'equals' redirectValue=STRING_LITERAL 'then')?
@@ -626,7 +626,7 @@ uiName
     : 'group' | 'style' | 'copy' | 'placeholder' | 'maxLength'
     | 'select' | 'textarea' | 'inputField' | 'rows' | 'initial' | 'checkbox' | 'hiddenField'
     | 'selectField' | 'radioGroup' | 'option' | 'options' | 'blank' | 'many' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill'
-    | 'send' | 'field'
+    | 'send' | 'field' | 'binary'
     ;
 
 methodName

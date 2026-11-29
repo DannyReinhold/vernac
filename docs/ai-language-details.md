@@ -1543,7 +1543,11 @@ Usecase-backed MVC was introduced in 0.5.0. Keep HTML rendering
 in `inbound mvc` and JSON response DTOs in `inbound http`; do not mix their response
 clauses. Both invoke explicitly injected usecases using the same exact mapping rules.
 
-For binary uploads and downloads, use a custom HTTP adapter. Model the owner
+Use a custom HTTP adapter for binary uploads. For binary downloads, an
+authenticated MVC GET endpoint can declare
+`export "document.pdf" from version binary;`. Its authorized usecase result
+supplies the exact approved version in a non-optional UUID field.
+Register the application's `AttachmentStorage` provider as a Spring bean. Model the owner
 with a typed reference, and store the opaque storage version and release state
 in the application. For recoverable local staging, commit a fresh version
 reservation first and pass its UUID to `FileUploadStorage.staging(tenant, version)`.

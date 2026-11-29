@@ -29,6 +29,11 @@ import org.springframework.web.servlet.View;
 import org.vernac.compiler.pipeline.VernacCompiler;
 import org.vernac.runtime.events.EventHandler;
 import org.vernac.runtime.http.inbound.InboundHttpErrors;
+import org.vernac.runtime.http.inbound.FileUploadStorage;
+import org.vernac.runtime.tenancy.TenantContext;
+import org.vernac.runtime.tenancy.TenantId;
+
+import java.io.ByteArrayInputStream;
 
 import java.net.URLClassLoader;
 import java.nio.file.*;
@@ -48,6 +53,22 @@ class InboundMvcExecutionTest {
             """
             namespace mvc;
             id ItemId;
+            value DownloadLookup(UUID uuid);
+            value DownloadGrant(UUID version);
+            usecase ResolveDownload(DownloadLookup lookup) returns DownloadGrant behavior {
+                execute { return DownloadGrant.of(lookup.uuid()); }
+            }
+            adapter Downloads inbound mvc uses ResolveDownload resolve {
+                base "/downloads";
+                access authenticated;
+                error view "problem";
+                file {
+                    GET "/{id}";
+                    path UUID id;
+                    execute resolve { lookup <- path.id; }
+                    export "fixture.pdf" from version binary;
+                }
+            }
             value Text(String) validates {require(!self.string().isBlank() && !self.string().equals("bad-note"), "PRIVATE_TITLE_DETAIL");};
             value Index(int) validates {require(self.intValue() > 0, "PRIVATE_PAGE_DETAIL");};
             value Reason = CLOSED;
@@ -382,10 +403,13 @@ class InboundMvcExecutionTest {
                 loader.loadClass("mvc.usecase.ConfirmItem").getConstructors()[0].newInstance(events));
         var details = loader.loadClass("mvc.adapter.inbound.http.Details").getConstructors()[0].newInstance(
                 loader.loadClass("mvc.usecase.ReadItem").getConstructors()[0].newInstance(events));
+        var downloads = loader.loadClass("mvc.adapter.inbound.http.Downloads").getConstructors()[0].newInstance(
+                loader.loadClass("mvc.usecase.ResolveDownload").getConstructors()[0].newInstance(events),
+                new FileUploadStorage(temporary.resolve("attachments")));
         var engine = new org.thymeleaf.spring6.SpringTemplateEngine();
         engine.setTemplateResolver(new org.thymeleaf.templateresolver.StringTemplateResolver());
         MockMvc web =
-                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details)
+                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details, downloads)
                         .setControllerAdvice(advice, privateApiAdvice)
                         .addFilters(new ExceptionTranslationFilter(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                         .setViewResolvers(
@@ -734,6 +758,36 @@ class InboundMvcExecutionTest {
                     .andExpect(status().isOk())
                     .andExpect(view().name("account"));
             fixture.web().perform(post("/private/submit")).andExpect(status().isNoContent());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void nativeBinaryEndpointStreamsApprovedContentForAuthenticatedTenant() throws Exception {
+        try (var fixture = fixture()) {
+            var tenant = TenantId.of(UUID.randomUUID());
+            var version = UUID.randomUUID();
+            byte[] bytes = {1, 2, 3};
+            var storage = new FileUploadStorage(temporary.resolve("attachments"));
+            try (var staged = storage.staging(tenant.value(), version).open()) {
+                staged.write(new ByteArrayInputStream(bytes));
+                staged.complete();
+            }
+            storage.approve(tenant.value(), version);
+
+            String route = "/downloads/" + version;
+            fixture.web().perform(get(route)).andExpect(status().isUnauthorized());
+            SecurityContextHolder.getContext().setAuthentication(
+                    UsernamePasswordAuthenticationToken.authenticated("fixture", null,
+                            AuthorityUtils.createAuthorityList("ROLE_USER")));
+            try (var scope = TenantContext.openVerified(tenant)) {
+                fixture.web().perform(get(route))
+                        .andExpect(status().isOk())
+                        .andExpect(content().contentType("application/octet-stream"))
+                        .andExpect(header().string("Cache-Control", "private, no-store"))
+                        .andExpect(content().bytes(bytes));
+            }
         } finally {
             SecurityContextHolder.clearContext();
         }
