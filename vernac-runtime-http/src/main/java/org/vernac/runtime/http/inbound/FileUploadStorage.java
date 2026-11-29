@@ -7,6 +7,8 @@ import org.jspecify.annotations.NullMarked;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -53,9 +55,14 @@ public final class FileUploadStorage {
         return Files.newInputStream(path(tenant, version, ".quarantine"));
     }
 
+    /** Repeating approval for the same tenant and version succeeds if it is already approved. */
     public void approve(UUID tenant, UUID version) throws IOException {
-        Files.move(path(tenant, version, ".quarantine"), path(tenant, version, ".approved"),
-                StandardCopyOption.ATOMIC_MOVE);
+        Path approved = path(tenant, version, ".approved");
+        try {
+            Files.move(path(tenant, version, ".quarantine"), approved, StandardCopyOption.ATOMIC_MOVE);
+        } catch (NoSuchFileException missing) {
+            if (!Files.isRegularFile(approved, LinkOption.NOFOLLOW_LINKS)) throw missing;
+        }
     }
 
     public boolean discardQuarantined(UUID tenant, UUID version) throws IOException {

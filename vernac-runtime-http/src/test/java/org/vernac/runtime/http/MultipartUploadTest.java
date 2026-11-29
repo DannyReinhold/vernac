@@ -114,6 +114,10 @@ class MultipartUploadTest {
         }
         assertThrows(NoSuchFileException.class, () -> storage.approve(otherTenant, version));
         storage.approve(tenant, version);
+        var reopened = new FileUploadStorage(root);
+        assertDoesNotThrow(() -> reopened.approve(tenant, version));
+        assertThrows(NoSuchFileException.class, () -> reopened.approve(otherTenant, version));
+        assertThrows(NoSuchFileException.class, () -> reopened.approve(tenant, rejected));
         assertFalse(storage.discardQuarantined(tenant, version));
         assertThrows(NoSuchFileException.class, () -> storage.openApproved(otherTenant, version));
         try (var approved = storage.openApproved(tenant, version)) {

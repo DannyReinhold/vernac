@@ -314,6 +314,12 @@ successful check, or `discardQuarantined` after rejection. Only
 must be writable by the application only, outside the public web root,
 on a filesystem that supports atomic moves. The application still
 authorizes each operation and records workflow state for recovery.
+If the filesystem move succeeds before the application's approval record
+commits, repeat `approve` with the same tenant and version. It succeeds for
+an already approved version and fails if the version was discarded or is
+unknown. Record the approval decision durably before starting the move.
+The download operation must also check the application's committed
+approval state.
 
 ## Serve an approved binary attachment
 
