@@ -75,12 +75,19 @@ public final class MvcResponses {
             MvcInputs inputs,
             String fallback,
             Exception original) {
-        return redisplay(loader, reply, inputs, fallback, original, null);
+        return redisplayFields(loader, reply, inputs, fallback, original, List.of());
     }
 
     public static ModelAndView redisplay(
             Supplier<ModelAndView> loader, InboundHttpErrors.Reply reply, MvcInputs inputs,
             String fallback, Exception original, @Nullable String field) {
+        return redisplayFields(loader, reply, inputs, fallback, original,
+                field == null ? List.of() : List.of(field));
+    }
+
+    public static ModelAndView redisplayFields(
+            Supplier<ModelAndView> loader, InboundHttpErrors.Reply reply, MvcInputs inputs,
+            String fallback, Exception original, List<String> fields) {
         var authorization = InboundHttpErrors.authorizationReply(original);
         if (authorization.isPresent()) return authorizationError(fallback, authorization.get());
         try {
@@ -93,9 +100,12 @@ public final class MvcResponses {
             var fieldErrors = new LinkedHashMap<String, String>();
             if (original instanceof WireValueException wire) fieldErrors.putAll(wire.fieldErrors());
             if (original instanceof MvcInputs.RejectedFormValues values) fieldErrors.putAll(values.fieldErrors());
-            if (field != null && (!(original instanceof MvcInputs.RejectedFormValues) || fieldErrors.containsKey(field))) {
-                response.addObject("vernacInvalidField", field);
-                fieldErrors.put(field, reply.message());
+            boolean bindingFailure = original instanceof MvcInputs.RejectedFormValues;
+            for (String field : fields) {
+                if (!bindingFailure || fieldErrors.containsKey(field)) {
+                    fieldErrors.put(field, reply.message());
+                    if (fields.size() == 1) response.addObject("vernacInvalidField", field);
+                }
             }
             response.addObject("vernacFieldErrors", Map.copyOf(fieldErrors));
             if (reply.status() >= 500)

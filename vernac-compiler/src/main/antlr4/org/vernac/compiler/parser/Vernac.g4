@@ -288,7 +288,7 @@ inboundErrorRule
     : 'when' inboundErrorSelector 'then'
       ('respond' status=INT_LITERAL | 'render' (view=STRING_LITERAL | generatedView=typeName) 'status' status=INT_LITERAL
        | 'redisplay' reload=methodName 'status' status=INT_LITERAL)
-      (code=STRING_LITERAL message=STRING_LITERAL)? ('field' errorField=variableName)? ';'
+      (code=STRING_LITERAL message=STRING_LITERAL)? ('field' errorFields+=variableName)* ';'
     ;
 inboundErrorSelector
     : 'rejection' rejectionCode=qualifiedName

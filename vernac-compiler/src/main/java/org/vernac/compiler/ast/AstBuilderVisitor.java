@@ -465,10 +465,10 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 selector.category == null ? "" : selector.category.getText(), httpStatus(rule.status.getText()),
                 Optional.ofNullable(rule.code).map(t -> errorString(t.getText(), toLocation(rule))),
                 Optional.ofNullable(rule.message).map(t -> errorString(t.getText(), toLocation(rule))),
-                rule.view == null && rule.generatedView == null && rule.reload == null && rule.errorField == null ? Optional.empty() : Optional.of(new InboundHttpAdapterNode.ErrorView(
+                rule.view == null && rule.generatedView == null && rule.reload == null && rule.errorFields.isEmpty() ? Optional.empty() : Optional.of(new InboundHttpAdapterNode.ErrorView(
                         viewTemplate(rule.view, rule.generatedView, rule),
                         Optional.ofNullable(rule.reload).map(ParserRuleContext::getText),
-                        Optional.ofNullable(rule.errorField).map(ParserRuleContext::getText))));
+                        rule.errorFields.stream().map(ParserRuleContext::getText).toList())));
         }).toList();
     }
     private Optional<String> viewTemplate(Token literal, ParserRuleContext name, ParserRuleContext owner) {

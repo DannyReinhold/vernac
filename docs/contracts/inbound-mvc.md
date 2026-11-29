@@ -183,8 +183,11 @@ With `when validation then redisplay ...`, direct scalar-to-value-object binding
 also report independent domain constraints together after wire validation.
 The usecase runs after both stages succeed. Form controls show a safe default
 for these constraint failures. Use a `field` clause to supply the policy message
-for a specific control. Domain failures from inside the usecase have a form-wide
-message unless the policy explicitly assigns a field. The supplied Thymeleaf
+for a specific control. Repeat the clause, as in `field startsOn field endsOn`,
+to associate a cross-field failure from the usecase with each participating
+control. Targets must be distinct form bindings on the submitting endpoint.
+A failure constructing a directly bound value object only highlights the
+controls with failed constructions. The supplied Thymeleaf
 views escape submitted text and field messages.
 
 Routing/content negotiation failures and security filters may reject a request

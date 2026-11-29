@@ -61,9 +61,10 @@ public record InboundHttpAdapterNode(
             Optional<String> contentField,
             boolean generated) {}
 
-    public record ErrorView(Optional<String> template, Optional<String> reload, Optional<String> field) {
+    public record ErrorView(Optional<String> template, Optional<String> reload, List<String> fields) {
+        public ErrorView { fields = List.copyOf(fields); }
         public ErrorView(Optional<String> template, Optional<String> reload) {
-            this(template, reload, Optional.empty());
+            this(template, reload, List.of());
         }
     }
 

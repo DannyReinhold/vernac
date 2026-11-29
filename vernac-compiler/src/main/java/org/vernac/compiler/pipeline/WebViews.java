@@ -544,7 +544,7 @@ public final class WebViews {
             boolean fieldFeedback = controlGroup.equals("form") && endpoint.errorRules().stream()
                     .anyMatch(rule -> rule.view().filter(view -> view.reload().isPresent())
                             .filter(view -> rule.selector().equals("invalidrequest") || rule.selector().equals("validation")
-                                    || view.field().filter(field::equals).isPresent()).isPresent());
+                                    || view.fields().contains(field)).isPresent());
             if (!fieldFeedback) {
                 formControl(html, control, binding, model, mapping, "");
                 continue;

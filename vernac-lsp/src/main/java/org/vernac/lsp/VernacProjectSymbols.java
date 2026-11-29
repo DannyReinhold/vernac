@@ -1102,6 +1102,9 @@ final class VernacProjectSymbols {
                     references.add(new WebReference(endpoint.generatedView, endpoint));
                 for (var target : Arrays.asList(endpoint.redirectEndpoint, endpoint.redirectFallback))
                     if (webContains(target, point, completion)) references.add(new WebReference(target, endpoint));
+            } else if (node instanceof VernacParser.InboundErrorRuleContext rule) {
+                for (var field : rule.errorFields)
+                    if (webContains(field, point, completion)) references.add(new WebReference(field, rule));
             } else if (node instanceof VernacParser.WebSlotFillContext fill) {
                 if (webContains(fill.name, point, completion)) references.add(new WebReference(fill.name, fill));
             } else if (node instanceof VernacParser.WebViewElementContext element) {
@@ -1120,6 +1123,18 @@ final class VernacProjectSymbols {
 
     private Map<String, Location> webChoices(Path path, Parsed file, WebReference reference) {
         Map<String, Location> choices = new LinkedHashMap<>();
+        if (reference.owner() instanceof VernacParser.InboundErrorRuleContext rule
+                && rule.getParent().getParent() instanceof VernacParser.InboundEndpointContext endpoint) {
+            for (var binding : endpoint.inboundBinding()) {
+                if (!binding.kind.getText().equals("form")) continue;
+                var declaration = binding.name == null ? binding.valueType.rawType : binding.name;
+                String field = binding.name == null
+                        ? org.vernac.language.VernacNames.defaultMemberName(declaration.getText())
+                        : declaration.getText();
+                choices.put(field, queryLocation(path, file, declaration));
+            }
+            return choices;
+        }
         if (reference.owner() instanceof VernacParser.InboundEndpointContext endpoint
                 && (reference.name() == endpoint.redirectEndpoint || reference.name() == endpoint.redirectFallback)) {
             var adapter = inboundAncestor(endpoint);

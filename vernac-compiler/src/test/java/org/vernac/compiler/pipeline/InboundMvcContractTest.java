@@ -107,6 +107,22 @@ class InboundMvcContractTest {
     }
 
     @Test
+    void redisplayFeedbackRequiresDistinctDeclaredFormFields() {
+        String endpoints = BOARD + """
+                edit { POST "/edit"; form String title; form String? note; query String? filter;
+                    execute write { text <- form.title; }
+                    redirect "/";
+                    errors { when validation then redisplay board status 422 field title field note; }
+                }
+                """;
+        assertDoesNotThrow(() -> compiler.compileSource(adapter(endpoints)));
+        for (String invalid : List.of("field title field title", "field title field filter", "field title field unknown")) {
+            assertThrows(SemanticValidationException.class,
+                    () -> compiler.compileSource(adapter(endpoints.replace("field title field note", invalid))), invalid);
+        }
+    }
+
+    @Test
     void rejectsIncompleteOrUnsafeNamedRedirectBindings() {
         String endpoints = """
                 item { GET "/items/{id}"; path UUID id; execute read {} render "item" model item; }

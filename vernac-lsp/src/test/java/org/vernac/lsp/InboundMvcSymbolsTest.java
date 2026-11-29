@@ -52,6 +52,31 @@ class InboundMvcSymbolsTest {
     }
 
     @Test
+    void everyRedisplayFieldCompletesAndNavigatesToThePostingEndpointsBinding() {
+        Path root = Path.of("mvc-workspace").toAbsolutePath();
+        Path path = root.resolve("demo/model.vernac");
+        String text = """
+                namespace demo;
+                adapter Web inbound mvc {
+                    save {
+                        POST "/";
+                        form String title;
+                        form String note;
+                        query String other;
+                        redirect "/";
+                        errors { when validation then redisplay board status 422 field title field note; }
+                    }
+                }
+                """;
+        var symbols = new VernacProjectSymbols(root, Map.of(path, text));
+        var position = new Position(8, text.lines().toList().get(8).indexOf("field note") + 7);
+        var choices = symbols.complete(path, position);
+        assertTrue(choices.stream().anyMatch(item -> item.getLabel().equals("note")));
+        assertFalse(choices.stream().anyMatch(item -> item.getLabel().equals("other")));
+        assertEquals(new Position(5, 20), symbols.definition(path, position).getFirst().getRange().getStart());
+    }
+
+    @Test
     void declarativeViewReferencesCompleteAtTheEndOfTheTypedName() {
         Path root = Path.of("mvc-workspace").toAbsolutePath();
         Path view = root.resolve("demo/view.vernac");

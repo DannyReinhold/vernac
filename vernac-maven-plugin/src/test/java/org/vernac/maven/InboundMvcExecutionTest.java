@@ -180,6 +180,7 @@ class InboundMvcExecutionTest {
                     redirect when form.intent equals "close" then board otherwise editPage;
                     errors {
                         when invalid request then redisplay editPage status 400 "INVALID_INPUT" "Check the submitted fields.";
+                        when rejection Reason.CLOSED then redisplay editPage status 409 "EDIT_CONFLICT" "Review title and description." field title field note;
                         when validation then redisplay editPage status 422 "INVALID_EDIT" "Review title." field title;
                     }
                 }
@@ -461,6 +462,30 @@ class InboundMvcExecutionTest {
                     .andExpect(status().isUnprocessableContent()).andReturn().getResponse().getContentAsString();
             assertFalse(org.jsoup.Jsoup.parse(noteOnly).selectFirst("[name=title]").hasAttr("aria-invalid"));
             assertEquals(0, fixture.count("submits"));
+        }
+    }
+
+    @Test
+    void businessRejectionCanAssociateOneMessageWithEveryParticipatingControl() throws Exception {
+        try (var fixture = fixture()) {
+            var response = fixture.web().perform(post("/edit")
+                            .contentType("application/x-www-form-urlencoded")
+                            .param("title", "reject")
+                            .param("note", "My description")
+                            .param("category", "beta"))
+                    .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+            var html = org.jsoup.Jsoup.parse(response);
+            var title = html.selectFirst("[name=title]");
+            var note = html.selectFirst("[name=note]");
+            assertEquals("true", title.attr("aria-invalid"));
+            assertEquals("true", note.attr("aria-invalid"));
+            assertNotEquals(title.attr("aria-describedby"), note.attr("aria-describedby"));
+            assertEquals("Review title and description.", html.getElementById(title.attr("aria-describedby")).text());
+            assertEquals("Review title and description.", html.getElementById(note.attr("aria-describedby")).text());
+            assertFalse(html.selectFirst("[name=category]").hasAttr("aria-invalid"));
+            assertEquals("My description", note.val());
+            assertFalse(response.contains("PRIVATE_REJECTION_DETAIL"));
+            assertEquals(1, fixture.count("submits"));
         }
     }
 

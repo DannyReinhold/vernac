@@ -338,7 +338,15 @@ For example, an invalid number and an over-limit selection are shown next
 to their respective controls. Valid inputs are kept and the usecase only runs
 once all input checks pass. With a `when validation then redisplay ...` rule,
 independent value-object constraints on directly mapped form fields are also
-shown together.
+shown together. When a business rule relates several fields, associate a single
+safe message with each participating control. For example, in an endpoint that
+declares both date bindings and handles a typed rejection:
+
+```vernac
+when rejection BookingProblem.INVALID_DATE_RANGE then redisplay editPage
+    status 422 "INVALID_DATE_RANGE" "The end date must follow the start date."
+    field startsOn field endsOn;
+```
 
 Read an aggregate's `persistedVersion` in a native usecase and project it in a
 value wrapping `long`. Submit it as a hidden edit token. The native

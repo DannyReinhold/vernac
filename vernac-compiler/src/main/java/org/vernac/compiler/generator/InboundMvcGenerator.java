@@ -482,17 +482,24 @@ public final class InboundMvcGenerator {
                                 .filter(e -> e.name().equals(reload.get()))
                                 .findFirst()
                                 .orElseThrow();
-                var field = rule.view().flatMap(InboundHttpAdapterNode.ErrorView::field);
-                CodeBlock feedback = field.map(name -> {
-                    var source = adapter.endpoints().stream().filter(endpoint -> endpoint.errorRules().contains(rule))
-                            .findFirst().orElseThrow();
-                    return CodeBlock.of(", $S", adapter.name() + "." + source.name() + "." + name);
-                }).orElse(CodeBlock.of(""));
-                method.addStatement(
-                        "return $T.redisplay(() -> __$N(inputs.forLoader($L), request), $L, inputs,"
-                            + " $S, error$L)",
-                        RESPONSES, reload.get(), bindings(target.bindings()), reply,
-                        adapter.errorView().orElseThrow(), feedback);
+                var fields = rule.view().orElseThrow().fields();
+                if (fields.isEmpty()) {
+                    method.addStatement(
+                            "return $T.redisplay(() -> __$N(inputs.forLoader($L), request), $L, inputs, $S, error)",
+                            RESPONSES, reload.get(), bindings(target.bindings()), reply,
+                            adapter.errorView().orElseThrow());
+                } else {
+                    var source = adapter.endpoints().stream()
+                            .filter(endpoint -> endpoint.errorRules().contains(rule)).findFirst().orElseThrow();
+                    var feedback = fields.stream()
+                            .map(name -> CodeBlock.of("$S", adapter.name() + "." + source.name() + "." + name))
+                            .toList();
+                    method.addStatement(
+                            "return $T.redisplayFields(() -> __$N(inputs.forLoader($L), request), $L, inputs,"
+                                    + " $S, error, $T.of($L))",
+                            RESPONSES, reload.get(), bindings(target.bindings()), reply,
+                            adapter.errorView().orElseThrow(), List.class, CodeBlock.join(feedback, ", "));
+                }
             } else
                 method.addStatement(
                         "return $T.error($S, $L, inputs, error)",
