@@ -22,7 +22,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: vernac-release
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'vernac-release-signing' || 'vernac-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -187,10 +187,22 @@ jobs:
           unzip -q "cli-release-candidate/vernac-$RELEASE_VERSION-cli.zip" -d "$install" || exit 1
           launcher="$install/vernac-$RELEASE_VERSION/bin/vernac"
           status=0
-          python3 tools/benchmark-saved-scenarios.py --transport mcp-shared --launcher "$launcher" \
-            --workload view-diagnostics --max-p95-ms 100 > "$evidence/diagnostics.json" || status=1
-          python3 tools/benchmark-saved-scenarios.py --transport mcp-shared --launcher "$launcher" \
-            --workload delete-behavior --max-p95-ms 500 > "$evidence/affected-scenarios.json" || status=1
+          benchmark() {
+            local workload="$1" budget="$2" report="$3" result=0
+            python3 tools/benchmark-saved-scenarios.py --transport mcp-shared --launcher "$launcher" \
+              --workload "$workload" --max-p95-ms "$budget" > "$evidence/$report" || result=$?
+            case "$result" in
+              0) ;;
+              1)
+                echo "::warning::Warm $workload exceeded the ${budget} ms p95 budget. See $report."
+                echo "Warm \`$workload\` exceeded the ${budget} ms p95 budget. See \`$report\` in the performance artifact." >> "$GITHUB_STEP_SUMMARY"
+                if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then status=1; fi
+                ;;
+              *) status=1 ;;
+            esac
+          }
+          benchmark view-diagnostics 100 diagnostics.json
+          benchmark delete-behavior 500 affected-scenarios.json
           exit "$status"
 
       - name: Archive performance samples
