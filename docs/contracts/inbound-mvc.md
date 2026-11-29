@@ -209,6 +209,14 @@ address. An optional object is absent when all its submitted descendants are
 blank or omitted. Once a descendant has a value, Vernac requires the mandatory
 cells of the active group. Each nested optional object applies the same rule.
 
+For a native usecase list argument bound directly from a structured form,
+`rejectRowsWhere:` evaluates a boolean block for all rows. MVC maps rejected
+list positions back to their submitted indices and uses the validation rule's
+public message. The mapping requires an order-preserving direct binding.
+Other callers receive a domain validation error containing the argument name
+and zero-based list positions. Each rejection statement reports all matches
+of its own predicate before the usecase stops.
+
 Routing/content negotiation failures and security filters may reject a request
 before the controller is selected. They keep the framework's HTTP behavior; MVC
 policies are not a substitute for authentication, authorization or CSRF handling.

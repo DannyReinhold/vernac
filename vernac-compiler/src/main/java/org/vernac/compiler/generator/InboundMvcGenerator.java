@@ -431,6 +431,10 @@ public final class InboundMvcGenerator {
         for (var endpoint : adapter.endpoints())
             if (!endpoint.errorRules().isEmpty() || endpoint.errorImplementation().isPresent()) {
                 method.beginControlFlow("if (endpoint.equals($S))", endpoint.name());
+                var rowBindings = rowErrorBindings(adapter, endpoint, project);
+                if (!rowBindings.isEmpty())
+                    method.addStatement("error = inputs.mapRowRejection(error, $T.ofEntries($L))",
+                            Map.class, CodeBlock.join(rowBindings, ", "));
                 rules(method, adapter, endpoint.errorRules(), project);
                 endpoint.errorImplementation()
                         .ifPresent(
@@ -467,6 +471,25 @@ public final class InboundMvcGenerator {
                         adapter.errorView().orElseThrow())
                 .endControlFlow();
         return method.build();
+    }
+
+    private List<CodeBlock> rowErrorBindings(InboundHttpAdapterNode adapter,
+                                            InboundHttpAdapterNode.Endpoint endpoint, ResolvedProject project) {
+        var resolved = project.inboundAdapters().get(adapter).endpoints().stream()
+                .filter(candidate -> candidate.source() == endpoint).findFirst().orElse(null);
+        if (resolved == null || resolved.rows().isEmpty()) return List.of();
+        var entries = new ArrayList<CodeBlock>();
+        for (var argument : resolved.arguments()) {
+            if (argument.source() == null || !(argument.conversion() instanceof ResolvedMapping.Elements conversion)
+                    || conversion.target().set() || !(conversion.element() instanceof ResolvedMapping.Identity)) continue;
+            var path = argument.source().fields();
+            if (path.size() != 2 || !path.getFirst().name().equals("form")) continue;
+            String name = path.getLast().name();
+            if (resolved.rows().containsKey(name))
+                entries.add(CodeBlock.of("$T.entry($S, $S)", Map.class, argument.target().name(),
+                        adapter.name() + "." + endpoint.name() + "." + name));
+        }
+        return entries;
     }
 
     private void rules(

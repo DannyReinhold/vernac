@@ -346,6 +346,21 @@ cells blank to omit it. Filling one of its cells activates the group and
 Vernac validates that group's required fields on submission.
 The generated editor's add and remove buttons require browser JavaScript.
 
+Use `rejectRowsWhere:` in a native usecase to reject every matching row in
+one pass. The receiver is a required list parameter.
+
+```vernac
+usecase SaveLines(Lines lines) behavior {
+    execute vernac {
+        lines rejectRowsWhere: [line | (line quantity) > 100].
+    }
+}
+```
+
+Map the list directly from the form binding. A validation redisplay rule
+shows its public message at every rejected row. Place validation before
+commands or external calls in the usecase.
+
 ## Compose views and carry edit context
 
 Components can declare `slot main;` or a fallback such as

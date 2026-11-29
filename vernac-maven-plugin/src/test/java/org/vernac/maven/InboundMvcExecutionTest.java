@@ -72,6 +72,11 @@ class InboundMvcExecutionTest {
                     .map(line -> line.description() + ":" + line.quantity() + ":" + line.note().orElse("") + line.address().map(a -> ":" + a.city() + ":" + a.postcode()).orElse(""))
                     .toList(); }
             }
+            usecase ValidateRows(Lines ordered) behavior {
+                execute vernac {
+                    ordered rejectRowsWhere: [line | (line quantity) > 10].
+                }
+            }
             value Choice(String code, String caption) list Choices;
             value EditModel(Choices, Tags, String title, String? description, boolean accepted, Lines lines);
             usecase EditData() returns EditModel behavior {
@@ -154,6 +159,16 @@ class InboundMvcExecutionTest {
                         }
                         button "Save lines";
                     }
+                    form submit Page.validateRows {
+                        rows lines label "Validate lines" {
+                            field description label "Description";
+                            field quantity label "Quantity";
+                            field note label "Note";
+                            field address.city label "City";
+                            field address.postcode label "Postcode";
+                        }
+                        button "Validate lines";
+                    }
                     form submit Page.edit {
                         textField title label "Title" initial draft.title;
                         textarea note label "Description" rows 4 initial draft.description;
@@ -167,7 +182,7 @@ class InboundMvcExecutionTest {
                     }
                 }
             }
-            adapter Page inbound mvc uses Read reader, Submit submitter, Maybe maybe, EditData editData, SubmitRows submitRows {
+            adapter Page inbound mvc uses Read reader, Submit submitter, Maybe maybe, EditData editData, SubmitRows submitRows, ValidateRows validateRows {
                 base "/";
                 error view "problem";
                 board {
@@ -213,6 +228,14 @@ class InboundMvcExecutionTest {
                         when validation then redisplay editPage status 422 "INVALID_LINE" "Review the lines.";
                     }
                 }
+                validateRows {
+                    POST "/validate-rows"; form rows 3 Line lines;
+                    execute validateRows { ordered <- form.lines; }
+                    redirect editPage;
+                    errors {
+                        when validation then redisplay editPage status 422 "ROW_LIMIT" "Reduce the quantity.";
+                    }
+                }
                 customPolicy {
                     POST "/custom"; form String title;
                     execute submitter {text <- form.title;}
@@ -237,7 +260,7 @@ class InboundMvcExecutionTest {
                     var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
                         .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
                     var controller = new mvc.adapter.inbound.http.Page(new mvc.usecase.Read(events),
-                        new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events), new mvc.usecase.EditData(events), new mvc.usecase.SubmitRows(events));
+                        new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events), new mvc.usecase.EditData(events), new mvc.usecase.SubmitRows(events), new mvc.usecase.ValidateRows(events));
                     var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/submit");
                     request.addParameter("title", "parcel");
                     request.setAttribute(org.springframework.web.servlet.DispatcherServlet.OUTPUT_FLASH_MAP_ATTRIBUTE,
@@ -337,7 +360,8 @@ class InboundMvcExecutionTest {
                         .getConstructors()[0]
                         .newInstance(read, submit, maybe,
                                 loader.loadClass("mvc.usecase.EditData").getConstructors()[0].newInstance(events),
-                                loader.loadClass("mvc.usecase.SubmitRows").getConstructors()[0].newInstance(events));
+                                loader.loadClass("mvc.usecase.SubmitRows").getConstructors()[0].newInstance(events),
+                                loader.loadClass("mvc.usecase.ValidateRows").getConstructors()[0].newInstance(events));
         Object advice =
                 loader.loadClass("mvc.adapter.inbound.http.PageErrors")
                         .getConstructors()[0]
@@ -508,6 +532,26 @@ class InboundMvcExecutionTest {
                             .param("lines[1].address.city", "").param("lines[1].address.postcode", " "))
                     .andExpect(status().isSeeOther());
             assertEquals(List.of("First:1::Bremen:28199", "Second:2:"), fixture.probe().getField("labels").get(null));
+        }
+    }
+
+    @Test
+    void nativeUsecaseRejectionMapsEveryListPositionBackToItsSubmittedRow() throws Exception {
+        try (var fixture = fixture()) {
+            var response = fixture.web().perform(post("/validate-rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[2].description", "Later").param("lines[2].quantity", "12")
+                            .param("lines[0].description", "First").param("lines[0].quantity", "11"))
+                    .andExpect(status().isUnprocessableContent()).andReturn();
+            assertEquals(Map.of("Page.validateRows.lines[0]", "Reduce the quantity.",
+                            "Page.validateRows.lines[2]", "Reduce the quantity."),
+                    response.getModelAndView().getModel().get("vernacFieldErrors"));
+            var page = org.jsoup.Jsoup.parse(response.getResponse().getContentAsString());
+            assertEquals(2, page.select("form[action=/validate-rows] [data-vernac-row] > p").size());
+            assertEquals(List.of("Reduce the quantity.", "Reduce the quantity."),
+                    page.select("form[action=/validate-rows] [data-vernac-row] > p").eachText());
+            fixture.web().perform(post("/validate-rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[1].description", "Valid").param("lines[1].quantity", "10"))
+                    .andExpect(status().isSeeOther());
         }
     }
 

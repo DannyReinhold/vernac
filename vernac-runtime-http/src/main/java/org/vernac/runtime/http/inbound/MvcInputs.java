@@ -217,6 +217,32 @@ public final class MvcInputs {
         return publicFields;
     }
 
+    public Exception mapRowRejection(Exception error, Map<String, String> formBindings) {
+        if (!(error instanceof org.vernac.runtime.NativeValidation.RowRejection rejected)) return error;
+        String scope = formBindings.get(rejected.parameter());
+        if (scope == null) return error;
+        var rows = formRows.get(scope);
+        if (rows == null) return error;
+        var indices = List.copyOf(rows.submitted().keySet());
+        var keys = new ArrayList<String>();
+        for (int position : rejected.positions()) {
+            if (position < 0 || position >= indices.size()) return error;
+            keys.add(scope + "[" + indices.get(position) + "]");
+        }
+        return new RejectedRows(keys);
+    }
+
+    static final class RejectedRows extends DomainValidationException {
+        private final List<String> keys;
+
+        private RejectedRows(List<String> keys) {
+            super("One or more submitted rows were rejected.");
+            this.keys = List.copyOf(keys);
+        }
+
+        List<String> keys() { return keys; }
+    }
+
     public MvcFormRows rows(String binding) {
         return Objects.requireNonNull(formRows.get(binding));
     }

@@ -254,6 +254,35 @@ public final class NativeValidation {
         }
     }
 
+    /** Validates every item of a usecase list before proceeding. Positions are zero-based. */
+    public record RejectRows<S>(String parameter, Expression<S> receiver, Expression<MatchInput<S>> predicate)
+            implements Expression<S> {
+        @Override public Object evaluate(S context) {
+            var positions = new ArrayList<Integer>();
+            int position = 0;
+            for (Object row : (Iterable<?>) receiver.evaluate(context)) {
+                if ((Boolean) predicate.evaluate(new MatchInput<>(context, row))) positions.add(position);
+                position++;
+            }
+            if (!positions.isEmpty()) throw new RowRejection(parameter, positions);
+            return true;
+        }
+    }
+
+    public static final class RowRejection extends DomainValidationException {
+        private final String parameter;
+        private final List<Integer> positions;
+
+        public RowRejection(String parameter, List<Integer> positions) {
+            super("One or more usecase list items were rejected.");
+            this.parameter = Objects.requireNonNull(parameter);
+            this.positions = List.copyOf(positions);
+        }
+
+        public String parameter() { return parameter; }
+        public List<Integer> positions() { return positions; }
+    }
+
     /** Numeric equality for scalar decimal values, including optional operands. */
     public static boolean decimalEquals(Object left, Object right) {
         if (left instanceof Optional<?> a && right instanceof Optional<?> b) {

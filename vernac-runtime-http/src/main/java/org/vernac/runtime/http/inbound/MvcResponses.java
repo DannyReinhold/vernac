@@ -102,6 +102,8 @@ public final class MvcResponses {
             var fieldErrors = new LinkedHashMap<String, String>();
             if (original instanceof WireValueException wire) fieldErrors.putAll(wire.fieldErrors());
             if (original instanceof MvcInputs.RejectedFormValues values) fieldErrors.putAll(values.fieldErrors());
+            if (original instanceof MvcInputs.RejectedRows rows)
+                rows.keys().forEach(key -> fieldErrors.put(key, reply.message()));
             boolean bindingFailure = original instanceof MvcInputs.RejectedFormValues;
             for (String field : fields) {
                 if (!bindingFailure || fieldErrors.containsKey(field)) {

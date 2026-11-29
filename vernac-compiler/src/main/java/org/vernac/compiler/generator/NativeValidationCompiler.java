@@ -632,7 +632,41 @@ public final class NativeValidationCompiler {
                 optional.program(), present.program(), absent.program()), present.type(), present.optional());
     }
 
+    private ResolvedType.Declared rowListParameter(KeywordExpression receiver) {
+        if (!(owner instanceof UseCaseNode) || !(receiver instanceof KeywordExpression.Name name)) return null;
+        var parameter = parameters.stream().filter(field -> field.name().equals(name.name())).findFirst().orElse(null);
+        if (parameter == null || parameter.type().isOptional()
+                || !(project.typeOf(parameter.type()) instanceof ResolvedType.Declared list)
+                || list.symbol().kind() != TypeSymbol.Kind.COLLECTION) return null;
+        return NativeKeywordMessages.collectionDeclaration(project, list).definition().kind()
+                == CollectionDefinitionNode.Kind.LIST ? list : null;
+    }
+
+    private Typed rejectRows(KeywordExpression.Message message, ResolvedType.Declared list) {
+        var name = (KeywordExpression.Name) message.receiver();
+        var receiver = resolve(name);
+        var block = NativeKeywordMessages.requireBlock(message.parts().getFirst().argument());
+        var element = NativeKeywordMessages.collectionElement(project, list);
+        checkBindingName(block.binding());
+        var nested = new java.util.ArrayList<>(bindings);
+        nested.add(new Binding(block.binding().name(), element));
+        var predicate = new NativeValidationCompiler(owner, project, parameters, nested, locals, invocation, editor)
+                .resolve(block.body());
+        require(block.body(), predicate, BOOL);
+        return new Typed(CodeBlock.of("new $T<>($S, $L, $L)", NativeValidation.RejectRows.class,
+                name.name(), receiver.program(), predicate.program()), new ResolvedType.VoidReturn(), false);
+    }
+
     private Typed call(KeywordExpression.Message message, MethodNode.Mode effect) {
+        if (effect == MethodNode.Mode.MODIFY) {
+            var rows = rowListParameter(message.receiver());
+            if (rows != null && atCursor(message.parts().getFirst().location()))
+                offer(new Completion("rejectRowsWhere", List.of("predicate"), true));
+            if (message.selector().equals("rejectRowsWhere:")) {
+                if (rows == null) throw error(message.receiver(), "rejectRowsWhere: requires a non-optional usecase list parameter");
+                return rejectRows(message, rows);
+            }
+        }
         if (owner instanceof UseCaseNode useCase) return applicationCall(useCase, message, effect);
         if (message.receiver() instanceof KeywordExpression.Name name && name.name().equals("self"))
             return domainCall(owner, self(), message, effect);
@@ -924,6 +958,8 @@ public final class NativeValidationCompiler {
     }
 
     private void completeReceiver(KeywordExpression receiver, MethodNode.Mode effect) {
+        if (effect == MethodNode.Mode.MODIFY && rowListParameter(receiver) != null)
+            offer(new Completion("rejectRowsWhere", List.of("predicate"), true));
         if (receiver instanceof KeywordExpression.Name name) {
             if (owner instanceof UseCaseNode useCase) {
                 if (hasBinding(name.name())) {
