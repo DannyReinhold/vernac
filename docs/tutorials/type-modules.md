@@ -38,6 +38,11 @@ The example library has three identities serving different purposes:
 The module name does not prefix imports. `example.shared.values.Money` would be
 wrong. The generated Java type remains `example.shared.domain.Money`.
 
+![Maven coordinate, module name and namespace](../assets/diagrams/type-modules-1.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     L["Library: shared values"] --> J["JAR: classes and export contracts"]
@@ -45,6 +50,8 @@ flowchart TD
     C --> A["Account contains Money"]
     A --> T["Application-owned Account table"]
 ```
+
+</details>
 
 This is intentional reuse of a shared domain vocabulary. When a vendor's model
 should remain outside your domain, use an ACL mapping instead of importing it as
@@ -278,6 +285,11 @@ compatibility guarantee.
 Account's source definition has not changed, but its resolved Money shape has.
 The application owns the resulting new `"money.pricingBasis"` TEXT column.
 
+![Evolving an embedded value in its consumer](../assets/diagrams/type-modules-2.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     V["Library: Money gains PricingBasis"] --> B["Publish and select new library version"]
@@ -286,6 +298,8 @@ flowchart TD
     D --> M["Review migration and backfill"]
     M --> F["Apply with application's Flyway history"]
 ```
+
+</details>
 
 First try generating the next migration:
 
@@ -347,6 +361,11 @@ uses the startup migration coordinator described below.
 | Apply internal migrations | None | Module's own reviewed history, coordinated before dependants |
 | Migrate local flattened VOs | Application's history | Still application's history |
 
+![Module activation and migration responsibilities](../assets/diagrams/type-modules-3.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     P["Explicit activation plan"] --> W["Check required modules, configuration and ports"]
@@ -355,6 +374,8 @@ flowchart TD
     B --> A["Dependent module and application histories"]
     A --> S["Start runtime components"]
 ```
+
+</details>
 
 Selecting a library must not accidentally start adapters or workers. Using only
 Billing's Money requires no billing beans or Invoice tables. Calling Billing's
@@ -503,6 +524,11 @@ scanning the dependency. Checkout and ConfirmPayment join the same REQUIRED
 transaction. Removing `activate example.billing;` produces a targeted diagnostic
 rather than leaving an unresolved constructor dependency for later.
 
+![Usecase activation and application boundaries](../assets/diagrams/type-modules-4.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     A["Application activation"] --> B["Billing: exported usecase"]
@@ -511,6 +537,8 @@ flowchart TD
     D --> E["Dependency-first registration"]
     C --> E
 ```
+
+</details>
 
 A declared dependency on another module's service/usecase extends activation
 transitively. A dependency on its Money value or PaymentProvider interface does not.
@@ -651,6 +679,11 @@ Explicitly activate the module in your existing `.vapplication` file. Functional
 dependencies participate transitively; a type import alone does not activate a module.
 The same migration version can exist in two modules because their history schemas differ.
 
+![Startup and migration order for persistent modules](../assets/diagrams/type-modules-5.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     A[Verify bundles and ownership] --> B[Required module history]
@@ -661,6 +694,8 @@ flowchart TD
     C --> F
     D --> F
 ```
+
+</details>
 
 Each history is followed by an owned-schema structural check. Unexpected owned columns,
 missing tables or incompatible keys stop startup before module operations become callable.

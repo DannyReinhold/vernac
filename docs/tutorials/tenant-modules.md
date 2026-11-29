@@ -150,6 +150,11 @@ alone does not bypass FORCE RLS. Generated candidates do not create users or gra
 
 Startup proceeds through the verified dependency graph:
 
+![Migration and runtime roles for a tenant module](../assets/diagrams/tenant-modules.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     A[Verify bundles and database identity] --> B[Migrate required modules]
@@ -160,6 +165,8 @@ flowchart TD
     C --> F
     D --> F
 ```
+
+</details>
 
 Every activated tenant graph is checked, including private aggregate/entity tables.
 Disabled RLS, missing FORCE, a changed or extra policy, unsafe runtime privileges or

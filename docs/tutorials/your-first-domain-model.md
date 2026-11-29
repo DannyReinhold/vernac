@@ -7,8 +7,8 @@ Start with `templates/vernac-basic`, or create a project using the Vernac Intell
 project wizard. The wizard sets Maven coordinates, the namespace and source paths
 for you. Use JDK 25 for the build; the application targets Java 21.
 
-A released 0.7.0 wizard selects matching release artifacts. A repository copy
-of the template uses 0.7.0-SNAPSHOT: install matching artifacts locally first.
+The wizard selects matching artifacts. For a source checkout, install the
+matching 0.8.0 candidate or 0.8.0-SNAPSHOT artifacts locally first.
 Released compiler and runtime artifacts are downloaded from Maven Central.
 
 ## Build and explore
@@ -26,14 +26,14 @@ namespace org.example.tasks;
 id TaskId;
 
 value Title(String) validates {
-    require(!self.string().isBlank(), "Task title must not be blank");
+    require !(self string isBlank) else BlankText.
 };
 
 value Status = PENDING | IN_PROGRESS | COMPLETED | CANCELLED;
 
 aggregate Task[TaskId](Title title, mut Status) behavior {
-    modify void complete() {
-        self.status(Status.COMPLETED);
+    modify void complete() vernac {
+        self status = Status COMPLETED.
     }
 };
 ```
@@ -42,26 +42,35 @@ aggregate Task[TaskId](Title title, mut Status) behavior {
 fresh identity. Only the status is mutable, and the behavior accesses it through
 `self`. Generated classes live in `org.example.tasks.domain`.
 
-The Java test in `src/test/java/org/example/tasks/TaskTest.java` creates a task,
-completes it and checks the result. Read the generated Java under
-`target/generated-sources/vernac` as well; edit the Vernac source, never the
-generated classes.
+Create `src/test/vernac/org/example/tasks/lifecycle.vernac` and run `clean test`.
+
+```vernac-test
+namespace org.example.tasks;
+
+suite TaskLifecycle {
+    scenario completesAnOpenTask {
+        given task = Task(Title("Write a first task"), Status.PENDING);
+        when task.complete();
+        expect task.status equals Status.COMPLETED;
+    }
+    scenario rejectsBlankTitle {
+        expect Title(" ") is invalid;
+    }
+}
+```
 
 ## Add your own behavior
 
 Add this method inside the existing `behavior` block:
 
 ```vernac
-modify void start() {
-    self.status(Status.IN_PROGRESS);
+modify void start() vernac {
+    self status = Status IN_PROGRESS.
 }
 ```
 
-Extend the Java test to call `task.start()` and assert `Status.IN_PROGRESS`
-before completing the task. Rebuild with `clean test`.
-
-Next, try `Title.of(" ")` in a test. Assert that it throws
-`org.vernac.runtime.DomainValidationException`. Think about whether completing an
+Extend the scenario with `when task.start();` and
+`expect task.status equals Status.IN_PROGRESS;` before completing the task. Think about whether completing an
 already cancelled task should be allowed: the initial example deliberately has
 no transition policy. Add a policy and tests as a further exercise.
 

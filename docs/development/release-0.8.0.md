@@ -334,3 +334,44 @@ observation of live objects and distributed transactions can be reviewed indepen
 guarantee. The [test matrix](release-0.8.0-tests.md) ties each milestone to a domain scenario, an executed
 Java caller, a real database/consumer or an installed tool. Build the candidate on JDK 25 and run a
 generated Java 21 consumer. Manual approval follows the automated and packaged gates.
+
+## M6 · Native starter and public documentation
+
+Restore the responsive Small wins workspace from the 0.5.x wizard. Declare the
+page structure, forms, status rows, counts and pagination in Vernac. Use native
+behaviors for task rules and execution and native scenarios for the lifecycle and
+the generated HTML. Keep Spring configuration and the PostgreSQL integration
+harness in Java.
+
+Add small, reusable language features for the missing presentation and behavior
+operations. Exercise them through both the compiler and the installed template.
+Use the same native examples on the website and in the guides. Explain the 0.7.0
+MCP and daemon workflow and the 0.8.0 command invariant boundary with diagrams.
+
+| Acceptance area | Checks |
+| --- | --- |
+| Compiler and tools | Existing view syntax still compiles. Styled elements escape data. Illegal tags and non-page counts produce diagnostics. Native sends, construction and page projection keep their declared types. |
+| Starter behavior | Empty board, create, complete, reopen, title length, error redisplay, escaping, CSRF, page links, page totals, missing tasks and PostgreSQL persistence. |
+| Starter presentation | Desktop and narrow layouts, real browser screenshot, visible focus, labels, and task status. |
+| Documentation | Links and graphics resolve, native examples lead, and Java extension examples identify their boundary. |
+
+### Public diagram review
+
+| Visuals | M6 changes |
+| --- | --- |
+| Brand, architecture, task flow, HTTP boundary and migrations | Reviewed the roles and transaction boundaries represented by the existing assets. |
+| Dispatch domain and command | Aligned the command labels with the native example. |
+| Tutorial diagrams | Added static images for the Mermaid diagrams on the script-free site and retained their source. |
+| Small wins | Replaced the 0.5.x screenshot with the generated 0.8.0 starter. |
+| AI tooling and invariants | Added diagrams for the 0.7.0 assistant/daemon loop and the 0.8.0 validation boundary. |
+
+The 0.7.0 development head is included in this branch. The 0.7.0 tag's merge
+commit has the same source tree as that development head.
+
+### Remaining release gates
+
+Run the release-candidate workflows against the M6 revision, then do the final
+manual acceptance in IntelliJ with the packaged plugin. Generate both project
+types, inspect the DSL with the editor tooling, and run the generated Spring
+application through its Compose and Maven workflow. After manual acceptance,
+use the normal release promotion and publishing process.

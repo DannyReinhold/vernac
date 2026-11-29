@@ -92,6 +92,31 @@ class WebViewsTest {
     }
 
     @Test
+    void rendersStyledSemanticContentAndRejectsInvalidPresentationBindings() throws IOException {
+        var styled = SOURCE.replace("heading \"Rooms\";", """
+                group section style summary {
+                    copy h2 style title "Room & details";
+                    copy span style name rooms.name;
+                }
+                """).replace("HouseWeb.add {", "HouseWeb.add style addRoom {")
+                .replace("label \"Room name\";", "label \"Room name\" placeholder \"A & B\" maxLength 30;");
+        var file = directory.resolve("house/rooms.vernac");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, styled);
+        var compiler = new VernacCompiler();
+        var html = compiler.analyzeProject(directory).webTemplates().get("vernac-generated/house/Rooms.html");
+        assertTrue(html.contains("<section class=\"summary\">"));
+        assertTrue(html.contains("<h2 class=\"title\">Room &amp; details</h2>"));
+        assertTrue(html.contains("<span class=\"name\" th:text="));
+        assertTrue(html.contains("<form class=\"addRoom\""));
+        assertTrue(html.contains("placeholder=\"A &amp; B\" maxlength=\"30\""));
+        assertThrows(SemanticValidationException.class, () -> compiler.compileSource(styled.replace("group section", "group script")));
+        assertThrows(SemanticValidationException.class, () -> compiler.compileSource(styled.replace("copy h2", "copy script")));
+        assertThrows(SemanticValidationException.class, () -> compiler.compileSource(styled.replace("maxLength 30", "maxLength 0")));
+        assertThrows(SemanticValidationException.class, () -> compiler.compileSource(styled.replace("copy span style name rooms.name;", "count rooms style total;")));
+    }
+
+    @Test
     void rejectsAggregateModelsAndUnknownFieldAndActionBindings() {
         var compiler = new VernacCompiler();
         for (String invalid : new String[] {

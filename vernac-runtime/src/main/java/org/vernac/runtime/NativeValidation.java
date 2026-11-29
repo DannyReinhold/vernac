@@ -59,6 +59,15 @@ public final class NativeValidation {
 
     public record MatchInput<S>(S outer, Object value) { }
 
+    public static <S, R, C extends DomainList<R>> Expression<S> mapCountedPage(
+            Expression<S> source, Expression<MatchInput<S>> projection,
+            Function<List<R>, C> factory, Class<R> resultType) {
+        return context -> {
+            var page = (org.vernac.runtime.pagination.CountedOffsetPage<?, ?>) source.evaluate(context);
+            return page.mapItems(factory, item -> resultType.cast(projection.evaluate(new MatchInput<>(context, item))));
+        };
+    }
+
     public static <S> Expression<S> match(Expression<S> subject, Expression<MatchInput<S>> present,
                                            Expression<S> absent) {
         return new Match<>(subject, present, absent);

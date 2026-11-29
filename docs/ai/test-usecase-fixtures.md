@@ -14,11 +14,8 @@ id WorkflowId;
 value MicroEur(long amount);
 
 usecase ActivateWorkflow(WorkflowId, MicroEur) behavior {
-    execute {
-        if (microEur.amount() > 1000000000L) {
-            throw new IllegalStateException("WORKFLOW_GOAL_UNREACHABLE");
-        }
-        throw new IllegalArgumentException("WORKFLOW_LIMIT_INVALID");
+    execute vernac {
+        require false else WorkflowGoalUnreachable.
     }
 }
 
@@ -28,6 +25,8 @@ usecase ApproveWorkflow(WorkflowId) behavior {
     }
 }
 ```
+
+The Java class below is Spring test infrastructure. It supplies verified tenant context and named beans to the native scenarios.
 
 ```java
 package example.workflow;
@@ -71,8 +70,7 @@ suite WorkflowChecks using example.workflow.WorkflowFixtures {
         given workflow = bean WorkflowId named "blockedWorkflow";
         given expected = WorkflowId("00000000-0000-4000-8000-000000000001");
         expect workflow equals expected;
-        when invoke ActivateWorkflow(workflow, MicroEur(3000000000L)) is error "WORKFLOW_GOAL_UNREACHABLE";
-        when invoke ActivateWorkflow(workflow, MicroEur(0L)) is error "WORKFLOW_LIMIT_INVALID";
+        when invoke ActivateWorkflow(workflow, MicroEur(3000000000L)) rejects WorkflowGoalUnreachable;
         when invoke ApproveWorkflow(workflow) rejects AlreadyApproved;
         expect workflow equals expected;
     }

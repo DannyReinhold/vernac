@@ -64,12 +64,16 @@ public final class NativeKeywordMessages {
         if (!(collection instanceof ResolvedType.Declared type) || type.symbol().kind() != TypeSymbol.Kind.COLLECTION) {
             return null;
         }
+        var declaration = collectionDeclaration(project, type);
+        return (ResolvedType.Declared) project.scopes().get(type.symbol().sourceFile())
+                .resolve(declaration.elementName(), type.symbol().location()).type().orElseThrow();
+    }
+
+    public static CollectionDeclaration collectionDeclaration(ResolvedProject project, ResolvedType.Declared type) {
         var source = project.project().sources().stream()
                 .filter(candidate -> candidate.path().equals(type.symbol().sourceFile())).findFirst().orElseThrow();
-        var declaration = source.unit().definitions().stream().flatMap(node -> CollectionDeclaration.of(node).stream())
+        return source.unit().definitions().stream().flatMap(node -> CollectionDeclaration.of(node).stream())
                 .filter(candidate -> candidate.name().equals(type.symbol().identity().name())).findFirst().orElseThrow();
-        return (ResolvedType.Declared) project.scopes().get(source.path())
-                .resolve(declaration.elementName(), type.symbol().location()).type().orElseThrow();
     }
 
     public static KeywordExpression.Block requireBlock(KeywordExpression argument) {

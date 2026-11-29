@@ -152,27 +152,32 @@ public final class WebViews {
                           MappingResolver mapping, Map<String, Expression> model, boolean repeated) {
         for (var element : elements) {
             switch (element) {
-                case WebViewNode.Text text -> {
-                    String tag = text.heading() ? "h1" : "p";
-                    if (text.literal().isPresent()) {
-                        html.append('<').append(tag).append('>').append(escape(text.literal().get()))
-                                .append("</").append(tag).append(">\n");
-                    } else {
-                        var value = expression(text.path().orElseThrow(), text.location(), model, mapping);
-                        if (value != null && value.type().kind() != Kind.SCALAR) {
-                            var fields = mapping.fields(value.type());
-                            if (fields.size() == 1 && fields.getFirst().type().kind() == Kind.SCALAR
-                                    && !fields.getFirst().optional())
-                                value = new Expression(value.java() + "." + fields.getFirst().name() + "()", fields.getFirst().type());
-                            else {
-                                error(text.location(), "Text requires a scalar or a single-scalar value.");
-                                value = null;
-                            }
-                        }
-                        if (value != null) html.append('<').append(tag).append(" th:text=\"${").append(value.java())
-                                .append("}\"></").append(tag).append(">\n");
+                case WebViewNode.Group group -> {
+                    if (!Set.of("header", "section", "aside", "footer", "div", "h1").contains(group.tag())) {
+                        error(group.location(), "Unsupported view group element: " + group.tag());
+                        continue;
                     }
+                    html.append('<').append(group.tag()).append(style(Optional.of(group.style()))).append(">\n");
+                    elements(html, group.body(), namespace, mapping, model, repeated);
+                    html.append("</").append(group.tag()).append(">\n");
                 }
+                case WebViewNode.Copy copy -> {
+                    if (!Set.of("h1", "h2", "h3", "p", "span", "em", "strong").contains(copy.tag()))
+                        error(copy.location(), "Unsupported view copy element: " + copy.tag());
+                    else text(html, copy.text(), copy.tag(), Optional.of(copy.style()), model, mapping);
+                }
+                case WebViewNode.Count count -> {
+                    var value = expression(count.path(), count.location(), model, mapping);
+                    if (value == null) continue;
+                    if (value.type().kind() != Kind.PAGE || value.type().pageTransport()
+                            || value.type().pageKind() != TypeNode.PageKind.COUNTED_OFFSET) {
+                        error(count.location(), "A view count requires a counted offset model.");
+                        continue;
+                    }
+                    html.append("<span").append(style(Optional.of(count.style())))
+                            .append(" th:text=\"${").append(value.java()).append(".totalElements()}\"></span>\n");
+                }
+                case WebViewNode.Text text -> text(html, text, text.heading() ? "h1" : "p", Optional.empty(), model, mapping);
                 case WebViewNode.Repeat repeat -> {
                     var value = expression(repeat.path(), repeat.location(), model, mapping);
                     if (value == null) continue;
@@ -188,7 +193,7 @@ public final class WebViews {
                     String variable = "vernacViewItem" + ++variableSequence;
                     String collection = value.java() + (value.type().kind() == Kind.PAGE ? ".items()" : "");
                     scope.put(repeat.item(), new Expression(variable, value.type().element()));
-                    html.append("<ul><li th:each=\"").append(variable).append(" : ${").append(collection)
+                    html.append("<ul").append(style(repeat.style())).append("><li th:each=\"").append(variable).append(" : ${").append(collection)
                             .append("}\">\n");
                     elements(html, repeat.body(), namespace, mapping, scope, true);
                     html.append("</li></ul>\n");
@@ -240,12 +245,38 @@ public final class WebViews {
                 case WebViewNode.Pagination paging -> pagination(html, paging, model, mapping);
                 case WebViewNode.Link link -> {
                     if (!staticRoute(link.route())) error(link.location(), "A link requires a static application path.");
-                    else html.append("<a th:href=\"@{").append(link.route()).append("}\">")
+                    else html.append("<a").append(style(link.style())).append(" th:href=\"@{").append(link.route()).append("}\">")
                             .append(escape(link.label())).append("</a>\n");
                 }
                 case WebViewNode.Form form -> form(html, form, namespace, model, mapping);
             }
         }
+    }
+
+    private void text(StringBuilder html, WebViewNode.Text text, String tag, Optional<String> style,
+                      Map<String, Expression> model, MappingResolver mapping) {
+        if (text.literal().isPresent()) {
+            html.append('<').append(tag).append(style(style)).append('>').append(escape(text.literal().get()))
+                    .append("</").append(tag).append(">\n");
+        } else {
+            var value = expression(text.path().orElseThrow(), text.location(), model, mapping);
+            if (value != null && value.type().kind() != Kind.SCALAR) {
+                var fields = mapping.fields(value.type());
+                if (fields.size() == 1 && fields.getFirst().type().kind() == Kind.SCALAR
+                        && !fields.getFirst().optional())
+                    value = new Expression(value.java() + "." + fields.getFirst().name() + "()", fields.getFirst().type());
+                else {
+                    error(text.location(), "Text requires a scalar or a single-scalar value.");
+                    value = null;
+                }
+            }
+            if (value != null) html.append('<').append(tag).append(style(style)).append(" th:text=\"${").append(value.java())
+                    .append("}\"></").append(tag).append(">\n");
+        }
+    }
+
+    private static String style(Optional<String> style) {
+        return style.map(value -> " class=\"" + escape(value) + "\"").orElse("");
     }
 
     private void pagination(StringBuilder html, WebViewNode.Pagination paging, Map<String, Expression> model,
@@ -259,7 +290,7 @@ public final class WebViews {
         }
         String page = value.java() + ".pageNumber().orElseThrow()";
         String total = value.java() + ".totalPages()";
-        html.append("<nav aria-label=\"Pages\" th:if=\"${").append(total).append(" > 1}\">")
+        html.append("<nav").append(style(paging.style())).append(" aria-label=\"Pages\" th:if=\"${").append(total).append(" > 1}\">")
                 .append("<a rel=\"prev\" th:if=\"${").append(page).append(" > 1}\" th:href=\"@{")
                 .append(paging.route()).append("(page=${").append(page).append(" - 1})}\">Previous</a> ")
                 .append("<span th:text=\"${'Page ' + ").append(page).append(" + ' of ' + ").append(total)
@@ -345,7 +376,7 @@ public final class WebViews {
             error(form.location(), "The form must bind every route parameter.");
             return;
         }
-        html.append("<form method=\"post\" th:action=\"@{").append(route);
+        html.append("<form").append(style(form.style())).append(" method=\"post\" th:action=\"@{").append(route);
         if (!pathValues.isEmpty()) html.append('(').append(String.join(",", pathValues.values())).append(')');
         html.append("}\">\n");
         Set<String> fields = new HashSet<>();
@@ -365,6 +396,15 @@ public final class WebViews {
             String name = binding.externalName();
             html.append("<label>").append(escape(control.label())).append("<input type=\"")
                     .append(binding.sensitive() ? "password" : "text").append("\" name=\"").append(name).append('"');
+            control.placeholder().ifPresent(value -> html.append(" placeholder=\"").append(escape(value)).append('"'));
+            control.maxLength().ifPresent(value -> {
+                try {
+                    if (Integer.parseInt(value) < 1) throw new NumberFormatException();
+                    html.append(" maxlength=\"").append(value).append('"');
+                } catch (NumberFormatException invalid) {
+                    error(control.location(), "A text field maximum length must be a positive integer.");
+                }
+            });
             if (!binding.sensitive()) {
                 html.append(" th:value=\"${inputs == null ? null : inputs['form.")
                         .append(binding.name()).append("']}\"");

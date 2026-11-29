@@ -5,16 +5,16 @@ term TaskTitle { description "The human-readable action to take; between 1 and 1
 
 id TaskId;
 value TaskTitle(String) validates {
-    require(!self.string().isBlank(), "Give your task a short, meaningful title.");
-    require(self.string().length() <= 120, "Keep task titles to 120 characters or fewer.");
+    require !(self string isBlank) else BlankTaskTitle.
+    require (self string length) <= 120 else TaskTitleTooLong.
 };
 value TaskStatus = OPEN | DONE;
-value PageNumber(int) validates { require(self.intValue() > 0, "Page numbers start at one."); };
+value PageNumber(int) validates { require self intValue > 0 else InvalidPageNumber. };
 value TaskCard(TaskId, TaskTitle, TaskStatus) list TaskCards;
 
 aggregate Task[TaskId](TaskTitle, mut TaskStatus) behavior {
-    modify void complete() { self.taskStatus(TaskStatus.DONE); }
-    modify void reopen() { self.taskStatus(TaskStatus.OPEN); }
+    modify void complete() vernac { self taskStatus = TaskStatus DONE. }
+    modify void reopen() vernac { self taskStatus = TaskStatus OPEN. }
 } list Tasks;
 
 repository TaskRepository for Task {
@@ -22,32 +22,31 @@ repository TaskRepository for Task {
 }
 
 usecase CreateTask(TaskTitle) returns TaskId uses TaskRepository behavior {
-    execute {
-        var task = Task.create(taskTitle, TaskStatus.OPEN);
-        self.taskRepository().save(task);
-        return task.id();
+    execute vernac {
+        let task = Task taskTitle: taskTitle taskStatus: (TaskStatus OPEN).
+        taskRepository save: task.
+        return task id.
     }
 }
 usecase CompleteTask(TaskId) uses TaskRepository behavior {
-    execute {
-        var task = self.taskRepository().byId(taskId);
-        task.complete();
-        self.taskRepository().save(task);
+    execute vernac {
+        let task = taskRepository byId: taskId.
+        task complete.
+        taskRepository save: task.
     }
 }
 usecase ReopenTask(TaskId) uses TaskRepository behavior {
-    execute {
-        var task = self.taskRepository().byId(taskId);
-        task.reopen();
-        self.taskRepository().save(task);
+    execute vernac {
+        let task = taskRepository byId: taskId.
+        task reopen.
+        taskRepository save: task.
     }
 }
 usecase ReadTasks(PageNumber) returns counted offset TaskCards uses TaskRepository behavior {
-    java imports { org.vernac.runtime.pagination.OffsetRequest; }
-    execute {
-        return self.taskRepository().latest()
-            .page(OffsetRequest.ofPage(pageNumber.intValue(), 12))
-            .mapItems(TaskCards::of, task -> TaskCard.of(task.id(), task.taskTitle(), task.taskStatus()));
+    execute vernac {
+        let page = taskRepository latestPage: (pageNumber intValue) size: 12.
+        return page collect: [task | TaskCard taskId: (task id) taskTitle: (task taskTitle)
+            taskStatus: (task taskStatus)] into: TaskCards.
     }
 }
 
@@ -95,36 +94,93 @@ adapter TaskWeb inbound mvc uses ReadTasks, CreateTask, CompleteTask, ReopenTask
 
 
 component TaskRow(TaskCard task) {
-    text task.taskTitle;
     when task.taskStatus is OPEN {
-        text "Ready when you are";
-        form submit TaskWeb.complete {
-            path id <- task.taskId.value;
-            button "Complete" variant primary;
+        group div style task {
+            copy span style taskIndicator "○";
+            group div style taskCopy {
+                copy span style taskTitle task.taskTitle;
+                copy span style status "Ready when you are";
+            }
+            form submit TaskWeb.complete {
+                path id <- task.taskId.value;
+                button "Complete ✓" variant taskAction;
+            }
         }
     }
     when task.taskStatus is DONE {
-        text "Completed";
-        form submit TaskWeb.reopen {
-            path id <- task.taskId.value;
-            button "Reopen" variant primary;
+        group div style taskDone {
+            copy span style taskIndicator "✓";
+            group div style taskCopy {
+                copy span style taskTitle task.taskTitle;
+                copy span style status "Completed";
+            }
+            form submit TaskWeb.reopen {
+                path id <- task.taskId.value;
+                button "Reopen ↶" variant taskAction;
+            }
         }
     }
 }
 
 view TaskOverview(counted offset TaskCards tasks) {
-    page "Small wins" layout declarativeWorkspace theme "/app.css" {
-        heading "Small wins";
-        form submit TaskWeb.create {
-            textField title label "New task";
-            button "Add task" variant primary;
+    page "Small wins · Your workspace" layout workspacePage theme "/app.css" {
+        group header style topbar {
+            link "s." to "/" style brandMark;
+            link "small wins" to "/" style brand;
+            copy span style brandCaption "your workspace";
+            copy span style madeWith "Built with Vernac";
         }
-        list tasks as task {
-            include TaskRow(task);
-        } empty {
-            text "A fresh page.";
+        group div style workspace {
+            group section style intro {
+                group div style introduction {
+                    copy p style eyebrow "✦  A LITTLE FOCUS GOES A LONG WAY";
+                    group h1 style heroTitle {
+                        copy span style heroLead "Big ideas.";
+                        copy em style heroEmphasis "Small next steps.";
+                    }
+                    copy p style lede "A quieter place to move things forward.";
+                    copy p style lede "Write down the next thing. Make it happen. Take the win.";
+                }
+                group aside style workspaceNote {
+                    count tasks style noteNumber;
+                    copy span style stepCountLabel "steps in your workspace";
+                    copy p style noteCopy "No rush. Just progress.";
+                }
+            }
+            group section style board {
+                group div style boardHeader {
+                    group div style boardTitle {
+                        copy p style eyebrow "YOUR NEXT CHAPTER";
+                        copy h2 style boardHeading "The task board";
+                        count tasks style count;
+                    }
+                    copy span style orderLabel "Newest first · 12 per page";
+                }
+                form submit TaskWeb.create style newTask {
+                    textField title label "What's your next small step?"
+                        placeholder "e.g. Sketch the first version" maxLength 120;
+                    button "Add task ↗" variant primary;
+                }
+                copy p style hint "Keep it concrete. Something you can actually finish.";
+                list tasks as task style taskList {
+                    include TaskRow(task);
+                } empty {
+                    group div style empty {
+                        copy span style emptyIcon "✧";
+                        copy h3 style emptyTitle "A fresh page. A good place to start.";
+                        copy p style emptyCopy "Add your first task above.";
+                    }
+                }
+                pagination tasks at "/" style pagination;
+                group footer style boardFooter {
+                    copy span style storageNote "●  Stored in PostgreSQL. Still here tomorrow.";
+                }
+            }
+            group footer style pageFooter {
+                copy span style footerNote "One small win at a time.";
+                copy span style footerStack "Vernac domain · Spring Boot · Thymeleaf";
+            }
         }
-        pagination tasks at "/";
     }
 }
 

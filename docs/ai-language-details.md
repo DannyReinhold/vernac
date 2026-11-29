@@ -1,9 +1,13 @@
 # Vernac language details and worked examples
 
-This is the detailed reference for **Vernac 0.7.0**. Use the
+This is the detailed reference for the **Vernac 0.8.0 candidate**. Use the
 [AI quick reference](ai-language-reference.md) first. For native rules and shared
 scenario expressions, start with [the native behavior task](ai/native-behavior.md).
 Historical version labels identify when individual features were introduced.
+
+Prefer native `execute vernac`, `validates`, views and scenarios. Refer to
+[Small wins](tutorials/spring-boot-starter.md) for an end-to-end native project.
+The Java sections specify framework wiring and extension contracts.
 
 For MVC routes that only select a template, use `GET "/about"; render "about";`
 inside an endpoint without an `execute` clause. In both HTTP and MVC adapters,

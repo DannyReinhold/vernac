@@ -312,6 +312,9 @@ final class ModelInspection {
         for (var element : elements) {
             String id = viewElementId(parent, slot, ids.size() + 1);
             String kind = switch (element) {
+                case WebViewNode.Group ignored -> "group";
+                case WebViewNode.Copy ignored -> "copy";
+                case WebViewNode.Count ignored -> "count";
                 case WebViewNode.Include ignored -> "include";
                 case WebViewNode.Text text -> text.heading() ? "heading" : "text";
                 case WebViewNode.Repeat ignored -> "repeat";
@@ -322,6 +325,21 @@ final class ModelInspection {
             };
             var details = addViewElement(owner, parent, slot, id, kind, element.location());
             switch (element) {
+                case WebViewNode.Group group -> {
+                    details.put("tag", group.tag());
+                    details.put("style", group.style());
+                    details.put("body", indexElements(owner, id, "body", group.body()));
+                }
+                case WebViewNode.Copy copy -> {
+                    details.put("tag", copy.tag());
+                    details.put("style", copy.style());
+                    copy.text().literal().ifPresent(literal -> details.put("literal", literal));
+                    copy.text().path().ifPresent(path -> details.put("path", path));
+                }
+                case WebViewNode.Count count -> {
+                    details.put("path", count.path());
+                    details.put("style", count.style());
+                }
                 case WebViewNode.Include include -> {
                     details.put("component", include.component());
                     details.put("argument", include.argument());
@@ -333,12 +351,14 @@ final class ModelInspection {
                 case WebViewNode.Repeat repeat -> {
                     details.put("path", repeat.path());
                     details.put("item", repeat.item());
+                    repeat.style().ifPresent(style -> details.put("style", style));
                     details.put("body", indexElements(owner, id, "body", repeat.body()));
                     details.put("empty", indexElements(owner, id, "empty", repeat.empty()));
                 }
                 case WebViewNode.Form form -> {
                     details.put("adapter", form.adapter());
                     details.put("endpoint", form.endpoint());
+                    form.style().ifPresent(style -> details.put("style", style));
                     details.put("pathBindings", form.paths().stream().map(this::assignment).toList());
                     var controls = new ArrayList<String>();
                     for (var control : form.controls()) {
@@ -348,6 +368,8 @@ final class ModelInspection {
                         controlDetails.put("label", control.label());
                         control.field().ifPresent(field -> controlDetails.put("field", field));
                         control.variant().ifPresent(variant -> controlDetails.put("variant", variant));
+                        control.placeholder().ifPresent(value -> controlDetails.put("placeholder", value));
+                        control.maxLength().ifPresent(value -> controlDetails.put("maxLength", value));
                         controls.add(controlId);
                     }
                     details.put("controls", List.copyOf(controls));
@@ -360,10 +382,12 @@ final class ModelInspection {
                 case WebViewNode.Pagination pagination -> {
                     details.put("path", pagination.path());
                     details.put("route", pagination.route());
+                    pagination.style().ifPresent(style -> details.put("style", style));
                 }
                 case WebViewNode.Link link -> {
                     details.put("label", link.label());
                     details.put("route", link.route());
+                    link.style().ifPresent(style -> details.put("style", style));
                 }
             }
             ids.add(id);

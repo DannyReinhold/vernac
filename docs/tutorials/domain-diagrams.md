@@ -27,6 +27,10 @@ or changing Maven module dependencies so the editor sees the resolved module ind
 
 The generated view for this model:
 
+![Generated tour domain graph](../assets/diagrams/domain-diagrams.svg)
+
+The exported Mermaid source is shown below.
+
 ```mermaid
 flowchart TD
     n0["Address · value_object"]

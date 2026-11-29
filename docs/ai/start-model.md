@@ -1,6 +1,6 @@
 # Start a model in an empty application
 
-In an existing Maven application, keep its POM. For an empty directory, use the 0.7.0 POM at the
+In an existing Maven application, keep its POM. For an empty directory, use the 0.8.0 candidate POM at the
 end of this page. Put this model at `src/main/vernac/ai/tasks/tasks.vernac`.
 
 ```vernac
@@ -27,20 +27,20 @@ repository TaskRepository for Task {
 }
 
 usecase CreateTask(Title) returns TaskId uses TaskRepository tasks behavior {
-    execute {
-        var task = Task.create(title, TaskState.OPEN);
-        self.tasks().save(task);
-        return task.id();
+    execute vernac {
+        let task = Task title: title taskState: (TaskState OPEN).
+        tasks save: task.
+        return task id.
     }
 }
 
 usecase CompleteTask(TaskId) uses TaskRepository tasks behavior {
-    execute {
-        var task = self.tasks().byId(taskId);
-        if (task.taskState() != TaskState.COMPLETED) {
-            task.complete();
-            self.tasks().save(task);
-            self.emit(TaskCompleted.create(task.id()));
+    execute vernac {
+        let task = tasks byId: taskId.
+        if (task taskState != TaskState COMPLETED) {
+            task complete.
+            tasks save: task.
+            events emit: (TaskCompleted taskId: (task id)).
         }
     }
 }
@@ -81,7 +81,7 @@ classpath in `VERNAC_PROJECT_CLASSPATH`.
 
 Save this as `pom.xml` alongside `src/`. The plugin and JDBC starter share one version. For a
 development checkout, use its locally installed artifacts, for example
-`mvn -Dvernac.version=0.7.0-SNAPSHOT test` with a source build.
+`mvn -Dvernac.version=0.8.0-SNAPSHOT test` with a source build.
 
 ```xml
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -97,7 +97,7 @@ development checkout, use its locally installed artifacts, for example
     <version>1.0.0</version>
     <properties>
         <java.version>21</java.version>
-        <vernac.version>0.7.0</vernac.version>
+        <vernac.version>0.8.0</vernac.version>
     </properties>
     <dependencies>
         <dependency>

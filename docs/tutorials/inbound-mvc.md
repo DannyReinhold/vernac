@@ -25,11 +25,11 @@ namespace example.notes;
 
 id NoteId;
 value NoteText(String) validates {
-    require(!self.string().isBlank(), "A note needs meaningful text.");
-    require(self.string().length() <= 120, "Keep notes to 120 characters.");
+    require !(self string isBlank) else BlankNote.
+    require (self string length) <= 120 else NoteTooLong.
 };
 value PageNumber(int) validates {
-    require(self.intValue() > 0, "Page numbers start at one.");
+    require self intValue > 0 else InvalidPageNumber.
 };
 value NoteCard(NoteId, NoteText) list NoteCards;
 aggregate Note[NoteId](NoteText) list Notes;
@@ -38,30 +38,28 @@ repository NoteRepository for Note {
     find offset Notes latest() order by createdAt desc, id asc counting;
 }
 usecase ReadNotes(PageNumber) returns counted offset NoteCards uses NoteRepository behavior {
-    java imports { org.vernac.runtime.pagination.OffsetRequest; }
-    execute {
-        return self.noteRepository().latest()
-            .page(OffsetRequest.ofPage(pageNumber.intValue(), 12))
-            .mapItems(NoteCards::of, note -> NoteCard.of(note.id(), note.noteText()));
+    execute vernac {
+        let page = noteRepository latestPage: (pageNumber intValue) size: 12.
+        return page collect: [note | NoteCard noteId: (note id) noteText: (note noteText)] into: NoteCards.
     }
 }
 usecase AddNote(NoteText) returns NoteId uses NoteRepository behavior {
-    execute {
-        var note = Note.create(noteText);
-        self.noteRepository().save(note);
-        return note.id();
+    execute vernac {
+        let note = Note noteText: noteText.
+        noteRepository save: note.
+        return note id.
     }
 }
 
 adapter NoteWeb inbound mvc uses ReadNotes, AddNote {
     base "/notes";
-    error view "problem";
+    error view NoteProblem;
 
     board {
         GET "/";
         query int page default "1";
         execute readNotes { pageNumber <- query.page; }
-        render "notes/board" model notes;
+        render NoteBoard model notes;
     }
     add {
         POST "/";
@@ -76,8 +74,35 @@ adapter NoteWeb inbound mvc uses ReadNotes, AddNote {
         }
     }
     errors {
-        when optimistic conflict then render "problem" status 409
+        when optimistic conflict then render NoteProblem status 409
             "NOTE_CHANGED" "Reload the page before trying again.";
+    }
+}
+
+view NoteBoard(counted offset NoteCards notes) {
+    page "Your notes" layout notesPage theme "/notes.css" {
+        group section style board {
+            copy h1 style title "Your notes";
+            count notes style total;
+            form submit NoteWeb.add style newNote {
+                textField text label "One small thing worth remembering"
+                    placeholder "Something to remember" maxLength 120;
+                button "Add note" variant primary;
+            }
+            list notes as note style noteList {
+                copy p style noteText note.noteText;
+            } empty {
+                text "No notes yet.";
+            }
+            pagination notes at "/notes" style pagination;
+        }
+    }
+}
+
+view NoteProblem() {
+    page "Notes unavailable" {
+        heading "Something went wrong";
+        link "Back to your notes" to "/notes";
     }
 }
 ```
@@ -90,32 +115,11 @@ aggregate repository.
 
 ## Give the result a home
 
-`render "notes/board" model notes;` names both the logical template and its typed
-model attribute. With Spring Boot/Thymeleaf's normal configuration, put this file
-at `src/main/resources/templates/notes/board.html`:
+`render NoteBoard model notes;` binds the typed model to the declared view.
 
-```html
-<!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head><meta charset="utf-8"><title>Your notes</title></head>
-<body>
-<h1>Your notes</h1>
-<p role="status" th:if="${notice}" th:text="${notice}"></p>
-<p role="alert" th:if="${error}" th:text="${error.message()}"></p>
-<form th:action="@{/notes}" method="post">
-    <label for="text">One small thing worth remembering</label>
-    <input id="text" name="text" required maxlength="120"
-           th:value="${inputs['form.text'] ?: ''}">
-    <button type="submit">Add note</button>
-</form>
-<ul>
-    <li th:each="note : ${notes.items()}" th:text="${note.noteText().string()}"></li>
-</ul>
-<a th:if="${notes.hasNext()}"
-   th:href="@{/notes(page=${notes.pageNumber().orElseThrow() + 1})}">Next page</a>
-</body>
-</html>
-```
+Put the stylesheet at `src/main/resources/static/notes.css`. Vernac emits the
+Thymeleaf template, CSRF-enabled form and escaped model fields. Existing HTML
+applications can still render a handwritten template using a quoted name.
 
 The usecase returns a completed page of values, not a live database cursor. A
 usecase with several Result fields can return the whole Result under one model
@@ -141,6 +145,11 @@ default. Repeated scalar values are rejected rather than silently choosing one.
 
 ## Follow a failed submission
 
+![Invalid form redisplay and successful redirect](../assets/diagrams/inbound-mvc.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 sequenceDiagram
     participant Browser
@@ -163,6 +172,8 @@ sequenceDiagram
         MVC-->>Browser: 200 HTML
     end
 ```
+
+</details>
 
 A conversion failure may occur before the write usecase is invoked at all. A
 usecase rejection ends its transaction before the page is loaded again. In either

@@ -194,6 +194,17 @@ See the [native behavior example](ai/native-behavior.md) and
 [behavior contract](contracts/behavior.md).
 
 ```vernac
+value ProductName(String) validates {
+    require !(self string isBlank) else BlankProductName.
+};
+```
+
+### Java behavior extension
+
+For a presentation operation that requires a Java library, use a Java behavior
+body and its scoped imports.
+
+```vernac
 value ProductName(String) behavior {
     java imports { java.util.Locale; }
     public String display() {
@@ -314,10 +325,10 @@ code changes require deliberate decisions. See [persistence](contracts/postgresq
 
 ```vernac
 usecase CompleteTour(TourId) uses TourRepository tours behavior {
-    execute {
-        var tour = self.tours().byId(tourId);
-        tour.complete();
-        self.tours().save(tour);
+    execute vernac {
+        let tour = tours byId: tourId.
+        tour complete.
+        tours save: tour.
     }
 }
 ```
@@ -327,9 +338,9 @@ domain values, not entity graphs. Omit returns for void; `returns Title` returns
 value; `returns Title?` returns Optional; `returns (TourId, Title?)` creates a nested
 Result record with `of` factories. Results are explicit, not inferred from Java.
 
-`uses` has comma-separated dependencies without parentheses. Access dependencies
-through self. Exactly one execute is required; private helpers and Java imports
-are allowed. `execute implemented by ...;` delegates to static external Java.
+`uses` lists dependencies separated by commas. Refer to a dependency by name
+in native behavior. Declare one `execute` body. A Java implementation accesses
+dependencies through `self` and can use private helpers and scoped Java imports. `execute implemented by ...;` delegates to static external Java.
 Optional validates sees only input getters. Spring interception is required for
 transaction semantics; nested REQUIRED operations join the same physical transaction.
 See [usecase contract](contracts/usecases.md).

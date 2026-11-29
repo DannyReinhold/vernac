@@ -74,3 +74,17 @@ Local artifact SHA-256 values
 
 The [installed-plugin walkthrough](../tutorials/intellij-plugin.md#vernac-080-aggregate-invariant-walkthrough)
 is the final manual gate. The local environment has no interactive IntelliJ desktop.
+
+## M6 starter and documentation acceptance
+
+Both project types were generated from the packaged 0.8.0 IntelliJ plugin using
+a custom namespace. The Maven builds passed with all 13 tests executed, including
+the four native Spring starter scenarios and its PostgreSQL 17.6 integration test.
+A fresh database bootstrapped from the generated Flyway migration. The HTTP
+smoke test created three tasks and completed one. Chromium rendered the board at
+1,280 and 390 CSS pixels. The [desktop screenshot](../assets/small-wins-starter.png)
+comes from that running application.
+
+The reactor passed with PostgreSQL enabled. The documentation link checker found
+no broken local links. The SVG assets parse as XML and the site renders tutorial
+diagrams from static SVG, with the original Mermaid sources available for editing.

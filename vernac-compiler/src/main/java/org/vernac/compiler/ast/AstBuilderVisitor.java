@@ -90,6 +90,12 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
 
     private WebViewNode.Element webElement(VernacParser.WebViewElementContext ctx) {
         var location = toLocation(ctx);
+        var style = Optional.ofNullable(ctx.style).map(ParserRuleContext::getText);
+        if (ctx.tag != null && !ctx.webViewGroup().isEmpty())
+            return new WebViewNode.Group(location, ctx.tag.getText(), style.orElseThrow(),
+                    ctx.webViewGroup().getFirst().webViewElement().stream().map(this::webElement).toList());
+        if (ctx.getStart().getText().equals("count"))
+            return new WebViewNode.Count(location, ctx.path.getText(), style.orElseThrow());
         if (ctx.componentName != null) {
             return new WebViewNode.Include(location, ctx.componentName.getText(), ctx.path.getText());
         }
@@ -97,9 +103,9 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
             return new WebViewNode.Conditional(location, ctx.path.getText(), ctx.constant.getText(),
                     ctx.webViewGroup().getFirst().webViewElement().stream().map(this::webElement).toList());
         if (ctx.pagination != null)
-            return new WebViewNode.Pagination(location, ctx.path.getText(), errorString(ctx.route.getText(), location));
+            return new WebViewNode.Pagination(location, ctx.path.getText(), errorString(ctx.route.getText(), location), style);
         if (ctx.link != null)
-            return new WebViewNode.Link(location, errorString(ctx.literal.getText(), location), errorString(ctx.route.getText(), location));
+            return new WebViewNode.Link(location, errorString(ctx.literal.getText(), location), errorString(ctx.route.getText(), location), style);
         if (ctx.adapter != null) {
             return new WebViewNode.Form(location, ctx.adapter.getText(), ctx.endpoint.getText(),
                     ctx.webPathBinding().stream().map(binding -> new MappingAssignmentNode(toLocation(binding),
@@ -107,18 +113,21 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                     ctx.webFormElement().stream().map(field -> new WebViewNode.Control(
                             toLocation(field), Optional.ofNullable(field.field).map(ParserRuleContext::getText),
                             errorString(field.literal.getText(), toLocation(field)),
-                            Optional.ofNullable(field.variant).map(ParserRuleContext::getText))).toList());
+                            Optional.ofNullable(field.variant).map(ParserRuleContext::getText),
+                            Optional.ofNullable(field.placeholder).map(token -> errorString(token.getText(), toLocation(field))),
+                            Optional.ofNullable(field.maxLength).map(org.antlr.v4.runtime.Token::getText))).toList(), style);
         }
         if (ctx.item != null) {
             var groups = ctx.children.stream().filter(VernacParser.WebViewGroupContext.class::isInstance)
                     .map(VernacParser.WebViewGroupContext.class::cast)
                     .map(group -> group.webViewElement().stream().map(this::webElement).toList()).toList();
             return new WebViewNode.Repeat(location, ctx.path.getText(), ctx.item.getText(), groups.getFirst(),
-                    groups.size() == 2 ? groups.getLast() : List.of());
+                    groups.size() == 2 ? groups.getLast() : List.of(), style);
         }
-        return new WebViewNode.Text(location, ctx.getStart().getText().equals("heading"),
+        var text = new WebViewNode.Text(location, ctx.getStart().getText().equals("heading"),
                 Optional.ofNullable(ctx.literal).map(token -> errorString(token.getText(), location)),
                 Optional.ofNullable(ctx.path).map(ParserRuleContext::getText));
+        return ctx.tag == null ? text : new WebViewNode.Copy(location, ctx.tag.getText(), style.orElseThrow(), text);
     }
 
     @Override

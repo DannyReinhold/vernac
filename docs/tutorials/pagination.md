@@ -192,7 +192,38 @@ requires an injected Spring bean and transaction manager, as in the
 same lambda directly without the usecase wrapper; the pagination library itself
 requires no Spring or database.
 
-## Fetch one page and inspect its count
+## Read and project a page in Vernac
+
+Declare a parameterless counted offset query in the repository. The named
+`Page:size:` message fetches one page in the usecase transaction. Each item
+can be projected with `collect:into:`; the result keeps the original count,
+page number, size and order. The [Small wins starter](spring-boot-starter.md)
+uses this for its task cards, so its view sees only presentation values.
+
+```vernac
+value TaskCard(TaskId, TaskTitle, TaskStatus) list TaskCards;
+value PageNumber(int);
+
+repository TaskRepository for Task {
+    find offset Tasks latest() order by createdAt desc, id asc counting;
+}
+
+usecase ReadTasks(PageNumber) returns counted offset TaskCards uses TaskRepository behavior {
+    execute vernac {
+        let page = taskRepository latestPage: (pageNumber intValue) size: 12.
+        return page collect: [task | TaskCard taskId: (task id) taskTitle: (task taskTitle)
+            taskStatus: (task taskStatus)] into: TaskCards.
+    }
+}
+```
+
+## Java pagination API
+
+The following examples show the generated Java interface for handwritten
+consumers. Use it when integrating with an existing Java application, using
+cursor queries in an implementation, or iterating across multiple pages.
+
+### Fetch one page and inspect its count
 
 With that same sample loader in Java:
 
@@ -219,7 +250,7 @@ Import PageNumber/PageSize from org.vernac.runtime.pagination. These are technic
 Java request values, not yet allowed as parameter types in a Vernac header. An
 application-defined VO called PageNumber remains a different type.
 
-## Project the completed page
+### Project the completed page
 
 ```java
 var projected = page.mapItems(
@@ -234,7 +265,7 @@ a mapper producing DisplayName does not identify which of its possible named lis
 you mean. Mapping occurs immediately; it never loads the next page. Filtering or
 reordering in that factory would invalidate metadata and is rejected.
 
-## Iterate pages or entries
+### Iterate pages or entries
 
 ```java
 sample.pages(OffsetRequest.ofPage(1, 2))
@@ -249,7 +280,7 @@ processing, not a parallel Stream or a frozen snapshot. A consumer exception sto
 before loading a following page. A database-backed traversal must stay inside its
 transaction; consuming a large dataset still makes that transaction long.
 
-## Continue after the last ordered key
+### Continue after the last ordered key
 
 With the generated repository from the first model:
 

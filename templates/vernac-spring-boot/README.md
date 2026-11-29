@@ -104,13 +104,12 @@ transaction boundaries remain in Vernac, not the controller.
 ```
 
 On Windows use `.\mvnw.cmd clean test` (or `clean test` in IntelliJ's Maven window).
-The scenario under `src/test/vernac` checks the task's status and ID across the
-complete and reopen behaviors. Change one `expect` statement and rerun the build
-to see the Vernac source line for the failure.
-`TaskTest` verifies the domain in Java. `TaskWebTest` renders the actual Thymeleaf templates
-and exercises real generated usecases with a **test-only in-memory repository**:
-create, complete, reopen, invalid input, escaping, CSRF and pagination. It does not
-claim to verify JDBC or transactions. No Docker is needed for these tests.
+The scenarios under `src/test/vernac` check title validation and task identity
+across complete and reopen commands. The MVC scenarios exercise generated
+usecases and Thymeleaf templates with a **test-only in-memory repository**.
+Change an `expect` statement and rerun the build to see its Vernac source line
+in the failure. The Java web harness also checks the generated HTTP pagination
+links. These tests run without Docker.
 
 `task-views.vernac` exercises the generated board, verifies actions for individual
 rows, and checks CSRF and validation feedback through Spring MVC. Run
@@ -182,10 +181,9 @@ state uses Spring's HTTP session; for multiple app instances, configure a shared
 session store or another deliberate session strategy. Do not enable the `local`
 profile in production. Keep framework/image versions patched for your deployment.
 
-Next: add a field or behavior in Vernac, extend `TaskWeb` bindings/mappings as needed,
-regenerate Java, and extend the HTML view. The generated controller and advice live
-under `target/generated-sources/vernac`; do not copy them into your source tree.
-Generated Java belongs under `target`; edit the model and your Java adapter instead.
+Add a field or behavior in Vernac, update the `TaskWeb` bindings and `TaskOverview`
+view, then extend the matching scenario. The controller and its advice are regenerated
+under `target/generated-sources/vernac` on the next build.
 
 ## If Run starts the application but the home page returns 404
 

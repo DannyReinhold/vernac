@@ -18,7 +18,7 @@ you already followed the declarative Catalog exercise. Place this file under `sr
 namespace example.catalog;
 
 value Title(String) validates {
-    require(!self.string().isBlank(), "Title must not be blank");
+    require !(self string isBlank) else BlankText.
 };
 value CatalogRejection = BLOCKED;
 

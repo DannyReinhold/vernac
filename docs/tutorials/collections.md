@@ -17,6 +17,12 @@ id TaskId set TaskIds;
 value Selection(Names, TaskIds? tasks);
 ```
 
+## Java collection API
+
+The following examples document the generated Java API for duplicate-selection
+and collection interoperability. For a native domain operation over a collection,
+use the [contained-entity example](../ai/native-behavior.md#change-a-contained-entity).
+
 In Java (import the generated types from example.names.domain):
 
 ```java

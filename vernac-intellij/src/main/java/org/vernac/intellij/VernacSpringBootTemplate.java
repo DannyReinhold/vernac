@@ -33,7 +33,6 @@ final class VernacSpringBootTemplate {
                     "src/test/vernac/org/example/tasks/task-lifecycle.vernac",
                     "src/test/vernac/org/example/tasks/task-views.vernac",
                     "src/test/java/org/example/tasks/TaskScenarioFixtures.java",
-                    "src/test/java/org/example/tasks/TaskTest.java",
                     "src/test/java/org/example/tasks/TaskConfigurationTest.java",
                     "src/test/java/org/example/tasks/TaskWebTest.java",
                     "src/test/java/org/example/tasks/TaskPersistenceIT.java");

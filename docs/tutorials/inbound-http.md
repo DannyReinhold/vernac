@@ -17,7 +17,7 @@ namespace example.tasks;
 
 id TaskId;
 value Title(String) validates {
-    require(!self.string().isBlank(), "Title must not be blank");
+    require !(self string isBlank) else BlankText.
 };
 usecase CreateTask(Title) returns TaskId behavior {
     execute { return TaskId.create(); }

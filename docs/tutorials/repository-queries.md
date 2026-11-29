@@ -3,7 +3,7 @@
 Repository searches return your domain aggregates, including all contained entities
 and collections. They do not return arbitrary SQL projections.
 
-Use a Vernac 0.4.0 application with JDBC support. This model is a separate query
+Use a Vernac application with JDBC support. This model is a separate query
 exercise; the persistence demo provides an already wired runnable alternative. Place it in
 `src/main/vernac/example/search/tours.vernac`:
 
@@ -42,12 +42,21 @@ Generate Java with your usual Maven compile lifecycle. Provision the schema usin
 the [Flyway workflow](flyway-workflow.md). Adding a query alone does not change the
 schema or require a migration. Adding a domain field does.
 
-Inside an application/usecase transaction:
+For numbered pages, add a query with a stable order and call it inside a native usecase.
+Add the query to the existing repository block.
 
-```java
-Tours tours = repository.inPriceRange(
-        Price.of(new BigDecimal("10.00")), Price.of(new BigDecimal("50.00")));
-Optional<Tour> candidate = repository.uniquelyTitled(Title.of("Morning route"));
+```vernac
+find offset Tours latest() order by createdAt desc, id asc counting;
+```
+
+```vernac
+value PageNumber(int);
+
+usecase ReadTours(PageNumber) returns counted offset Tours uses TourRepository behavior {
+    execute vernac {
+        return tourRepository latestPage: (pageNumber intValue) size: 12.
+    }
+}
 ```
 
 The result of `uniquelyTitled` is empty for no match. Two or more matches throw

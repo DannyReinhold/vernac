@@ -37,6 +37,7 @@ public class VernacTextDocumentService implements TextDocumentService {
             "port", "adapter", "rest", "on", "throw", "throws",
             "component", "include", "page", "heading", "text", "layout", "theme",
             "empty", "submit", "textField", "label", "button", "variant", "pagination", "link", "at",
+            "group", "style", "copy", "placeholder", "maxLength",
             "usecase", "use", "uses", "returns", "execute", "listener",
             "vernac", "let", "match", "suite", "scenario", "profile", "given", "expect", "rejects"
     );

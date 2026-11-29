@@ -14,14 +14,14 @@ namespace example.dispatch;
 
 id TourId;
 value Title(String) validates {
-    require(!self.string().isBlank(), "Title must not be blank");
+    require !(self string isBlank) else BlankTitle.
 };
 value TourStatus = PLANNED | COMPLETED;
 event TourCompleted(TourId);
 
 aggregate Tour[TourId](Title, mut TourStatus) behavior {
-    modify void complete() {
-        self.tourStatus(TourStatus.COMPLETED);
+    modify void complete() vernac {
+        self tourStatus = TourStatus COMPLETED.
     }
 } list Tours;
 
@@ -31,11 +31,11 @@ repository TourRepository for Tour {
 }
 
 usecase CompleteTour(TourId) uses TourRepository tourRepository behavior {
-    execute {
-        var tour = self.tourRepository().byId(tourId);
-        tour.complete();
-        self.tourRepository().save(tour);
-        self.emit(TourCompleted.create(tour.id()));
+    execute vernac {
+        let tour = tourRepository byId: tourId.
+        tour complete.
+        tourRepository save: tour.
+        events emit: (TourCompleted tourId: (tour id)).
     }
 }
 ```

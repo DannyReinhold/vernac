@@ -18,7 +18,7 @@ event TaskRenamed(TaskId, Title);
 
 usecase ReportRename(TaskId, Title)
 behavior {
-    execute { self.emit(TaskRenamed.create(taskId, title)); }
+    execute vernac { events emit: (TaskRenamed taskId: taskId title: title). }
 }
 
 synchronous listener PrintRename on TaskRenamed
@@ -34,13 +34,8 @@ This small example reports a fact; it does not persist or rename an aggregate.
 In a real operation, perform the domain change before reporting its completion.
 Place the application's component scan above `example.tasks`, and configure a Spring
 transaction manager as in the persistence demo. Inject the generated
-`example.tasks.usecase.ReportRename` bean, then call:
-
-```java
-reportRename.execute(TaskId.create(), Title.of("Review delivery plan"));
-```
-
-Call through the injected bean, not `new ReportRename(...)`: Spring supplies the
+`example.tasks.usecase.ReportRename` bean, then invoke it from a Vernac scenario backed by your application's Spring fixture.
+Use a test fixture that exposes the configured Spring bean so the call crosses its
 transaction interceptor. The listener runs before execute returns, in the same
 transaction. Printing demonstrates execution only; console output cannot be rolled back.
 

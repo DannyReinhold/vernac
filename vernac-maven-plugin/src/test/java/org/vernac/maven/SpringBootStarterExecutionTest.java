@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.vernac.compiler.pipeline.VernacCompiler;
+import org.vernac.compiler.pipeline.VernacScenarioCompiler;
 
 import java.net.URLClassLoader;
 import java.nio.file.*;
@@ -49,8 +50,22 @@ class SpringBootStarterExecutionTest {
                         .forEach(p -> sources.add(p.toString()));
             }
         }
-        String viewAction = Files.readString(Path.of("../docs/ai/test-view-action.md"));
-        sources.add(AiReferenceExamplesTest.scenarioBridge(temporary, viewAction, project, "mvc").toString());
+        Path scenarioRoot = template.resolve("src/test/vernac");
+        Path combinedScenarios = temporary.resolve("vernac-scenarios");
+        List<Path> scenarios = new ArrayList<>();
+        try (var entries = Files.walk(scenarioRoot)) {
+            for (var source : entries.filter(path -> path.toString().endsWith(".vernac")).sorted().toList()) {
+                var copy = combinedScenarios.resolve(scenarioRoot.relativize(source));
+                Files.createDirectories(copy.getParent());
+                scenarios.add(Files.copy(source, copy));
+            }
+        }
+        String documentation = Files.readString(Path.of("../docs/ai/test-view-action.md"));
+        var documentedSuite = AiReferenceExamplesTest.blocks(documentation, "vernac-test").getFirst();
+        scenarios.add(Files.writeString(combinedScenarios.resolve("org/example/tasks/row-actions.vernac"), documentedSuite));
+        Path scenarioOutput = temporary.resolve("scenarios");
+        assertEquals(5, new VernacScenarioCompiler().generate(combinedScenarios, scenarios, project, scenarioOutput));
+        sources.add(scenarioOutput.resolve("org/vernac/generated/VernacScenariosTest.java").toString());
         List<String> arguments =
                 new ArrayList<>(
                         List.of(
@@ -76,9 +91,8 @@ class SpringBootStarterExecutionTest {
                             template.resolve("src/main/resources").toUri().toURL()
                         },
                         previous)) {
-            AiReferenceExamplesTest.assertTestsPass(loader, 1, "org.vernac.generated.VernacScenariosTest");
-            AiReferenceExamplesTest.assertTestsPass(loader, 7, "org.example.tasks.TaskTest",
-                    "org.example.tasks.TaskWebTest", "org.example.tasks.TaskConfigurationTest");
+            AiReferenceExamplesTest.assertTestsPass(loader, 5, "org.vernac.generated.VernacScenariosTest");
+            AiReferenceExamplesTest.assertTestsPass(loader, 5, "org.example.tasks.TaskWebTest", "org.example.tasks.TaskConfigurationTest");
         }
     }
 }

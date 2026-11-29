@@ -18,24 +18,23 @@ argument. The two added lines belong inside the repository declaration.
  }
 ```
 
-A Java caller can use the generated signature directly. In a configured project with the Vernac
-Maven plugin and the matching JDBC runtime, `./mvnw compile` checks the model and this caller.
+If the caller needs a board with numbered pages, declare a counted offset query.
+This version uses a no-argument query and fetches page one natively.
 
-`src/main/java/guide/search/OpenTasks.java`
+```vernac
+repository TaskRepository for Task {
+    find offset Tasks latest() order by createdAt desc, id asc counting;
+}
 
-```java
-package guide.search;
-
-import guide.search.domain.TaskRepository;
-import guide.search.domain.Tasks;
-import guide.search.domain.TaskState;
-
-public final class OpenTasks {
-    public static Tasks load(TaskRepository tasks) {
-        return tasks.withState(TaskState.OPEN);
+usecase FirstTaskPage() returns counted offset Tasks uses TaskRepository behavior {
+    execute vernac {
+        return taskRepository latestPage: 1 size: 12.
     }
 }
 ```
+
+Use the existing aggregate and collection declarations. In a configured project,
+`./mvnw compile` checks the query and usecase against the same type model.
 
 For a persistence acceptance case, save two open tasks with different titles and one done task
 in a disposable PostgreSQL database. The query must return the two open tasks in title order.

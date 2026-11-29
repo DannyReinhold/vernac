@@ -80,6 +80,26 @@ One language connects all of them.
 
 ---
 
+## Change the model and verify it with an AI assistant
+
+An assistant can use MCP or the CLI to inspect the project's model and vocabulary,
+including dependencies and domain rules. The development daemon keeps that view
+current, checks proposed changes and selects the affected Vernac scenarios. Review
+the change in Git and run the full suite before merging. See the
+[model inspection guide](ai/inspect-model.md) and [Vernac 0.7.0 tooling](development/release-0.7.0.md).
+
+![AI assistant inspects the model, proposes a source change and receives daemon diagnostics and test results](assets/ai-development-loop.svg)
+
+## Aggregate invariants in Vernac 0.8.0
+
+The release branch checks the proposed aggregate graph at the end of a domain
+command. If a contained entity or the root violates an invariant, the existing
+state, containment edges and pending domain events are preserved. The
+[invariant contract](contracts/entities-and-aggregates.md) explains the guarantee
+and its persistence boundary.
+
+![Candidate changes are validated across the aggregate before publishing or discarding the draft](assets/aggregate-command.svg)
+
 ## A complete operation, expressed
 
 A domain model like this one ![Tour Domain Model](assets/dispatch-domain-model.svg) can be expressed in Vernac like
@@ -90,14 +110,14 @@ namespace example.dispatch;
 
 id TourId;
 value Title(String) validates {
-    require(!self.string().isBlank(), "Title must not be blank");
+    require !(self string isBlank) else BlankTitle.
 };
 value TourStatus = PLANNED | COMPLETED;
 event TourCompleted(TourId);
 
 aggregate Tour[TourId](Title, mut TourStatus) behavior {
-    modify void complete() {
-        self.tourStatus(TourStatus.COMPLETED);
+    modify void complete() vernac {
+        self tourStatus = TourStatus COMPLETED.
     }
 } list Tours;
 
@@ -107,11 +127,11 @@ repository TourRepository for Tour {
 }
 
 usecase CompleteTour(TourId) uses TourRepository tourRepository behavior {
-    execute {
-        var tour = self.tourRepository().byId(tourId);
-        tour.complete();
-        self.tourRepository().save(tour);
-        self.emit(TourCompleted.create(tour.id()));
+    execute vernac {
+        let tour = tourRepository byId: tourId.
+        tour complete.
+        tourRepository save: tour.
+        events emit: (TourCompleted tourId: (tour id)).
     }
 }
 ```
