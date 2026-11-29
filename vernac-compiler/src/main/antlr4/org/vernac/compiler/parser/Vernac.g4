@@ -265,7 +265,7 @@ webFormElement
       '}'
     | kind='button' literal=STRING_LITERAL ('variant' variant=variableName)? ('send' field=variableName 'value' submitValue=STRING_LITERAL)? ';'
     ;
-webRowColumn : 'field' name=variableName 'label' literal=STRING_LITERAL ';' ;
+webRowColumn : 'field' name=qualifiedName 'label' literal=STRING_LITERAL ';' ;
 webFormOption : 'option' wire=STRING_LITERAL 'label' literal=STRING_LITERAL ';' ;
 
 inboundEndpoint

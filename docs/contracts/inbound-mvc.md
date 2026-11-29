@@ -203,7 +203,11 @@ Custom templates can inspect `vernacFormRows`, keyed by
 The matching error keys are `Adapter.endpoint.binding[index].column` for a
 cell and `Adapter.endpoint.binding[index]` for a value-object failure.
 Separate structured bindings during the same request are processed in declaration
-order. Row transport supports value objects with scalar fields.
+order. Row transport supports acyclic nested value objects with scalar leaves.
+For example, `rows[0].address.city` supplies the `city` field of a nested
+address. An optional object is absent when all its submitted descendants are
+blank or omitted. Once a descendant has a value, Vernac requires the mandatory
+cells of the active group. Each nested optional object applies the same rule.
 
 Routing/content negotiation failures and security filters may reject a request
 before the controller is selected. They keep the framework's HTTP behavior; MVC

@@ -149,13 +149,9 @@ public final class InboundResolver {
                         error(b.location(), "Structured form rows require a value object type.");
                         continue;
                     }
-                    var columns = resolver.fields(wireType.element());
-                    if (columns.isEmpty() || columns.stream().anyMatch(column -> column.type().kind() != Kind.SCALAR
-                            || !column.name().matches("[A-Za-z_][A-Za-z0-9_]*"))) {
-                        error(b.location(), "Structured form rows require approved scalar value-object fields.");
-                        continue;
-                    }
-                    rows.put(b.name(), new ResolvedInbound.FormRow(wireType.element(), columns));
+                    var shape = formRow(resolver, wireType.element(), b.location(), new HashSet<>());
+                    if (shape == null) continue;
+                    rows.put(b.name(), shape);
                 }
                 groups.get(b.kind()).add(new Field(b.name(), wireType, b.type().isOptional(), false));
             }
@@ -255,6 +251,29 @@ public final class InboundResolver {
         if(adapter.endpoints().isEmpty())error(adapter.location(),"An HTTP inbound adapter requires an endpoint.");
         return new ResolvedInbound(schemas,mappings,List.copyOf(dependencies.values()),List.copyOf(endpoints));
     }
+    private ResolvedInbound.FormRow formRow(MappingResolver resolver, Type type,
+                                            SourceLocation location, Set<String> parents) {
+        if (type.kind() != Kind.DOMAIN
+                || type.symbol().kind() != org.vernac.compiler.symbols.TypeSymbol.Kind.VALUE_OBJECT
+                || !parents.add(type.identity())) {
+            error(location, "Structured form groups require acyclic value objects with scalar leaves: " + type.identity());
+            return null;
+        }
+        var fields = resolver.fields(type);
+        if (fields.isEmpty() || fields.stream().anyMatch(field -> !field.name().matches("[A-Za-z_][A-Za-z0-9_]*"))) {
+            error(location, "Structured form groups require named scalar or value-object fields: " + type.identity());
+            return null;
+        }
+        var groups = new LinkedHashMap<String, ResolvedInbound.FormRow>();
+        for (var field : fields) {
+            if (field.type().kind() == Kind.SCALAR) continue;
+            var child = formRow(resolver, field.type(), location, new HashSet<>(parents));
+            if (child == null) return null;
+            groups.put(field.name(), child);
+        }
+        return new ResolvedInbound.FormRow(type, fields, groups);
+    }
+
     private ResolvedInbound.Redirect redirect(InboundHttpAdapterNode adapter,
             InboundHttpAdapterNode.Endpoint endpoint, MappingResolver resolver, List<Field> requestFields,
             Type result, FileTypeScope scope) {

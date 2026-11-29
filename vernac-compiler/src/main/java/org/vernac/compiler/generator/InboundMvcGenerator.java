@@ -262,12 +262,9 @@ public final class InboundMvcGenerator {
         for (var binding : source.bindings()) {
             if (binding.structured()) {
                 var row = endpoint.rows().get(binding.name());
-                var cells = row.fields().stream().map(column -> CodeBlock.of("($T) row.$L($S)",
-                        column.type().javaType().box(), column.optional() ? "optional" : "required", column.name())).toList();
                 String fieldScope = adapterName + "." + source.name() + "." + binding.name();
-                method.addStatement("var __wire$L = inputs.rows($S).construct($S, row -> $T.of($L))",
-                        index, fieldScope, fieldScope,
-                        row.valueType().javaType(), CodeBlock.join(cells, ", "));
+                method.addStatement("var __wire$L = inputs.rows($S).construct($S, row -> $L)",
+                        index, fieldScope, fieldScope, constructRow(row, ""));
             } else if (binding.repeated() || binding.type().isOptional())
                 method.addStatement("var __wire$L = $T.requireNonNull(__captured$L)", index, Objects.class, index);
             else
@@ -525,6 +522,22 @@ public final class InboundMvcGenerator {
         }
     }
 
+    private CodeBlock constructRow(ResolvedInbound.FormRow row, String prefix) {
+        var cells = new ArrayList<CodeBlock>();
+        for (var field : row.fields()) {
+            String path = prefix + field.name();
+            var group = row.groups().get(field.name());
+            if (group == null) {
+                cells.add(CodeBlock.of("($T) row.$L($S)", field.type().javaType().box(),
+                        field.optional() ? "optional" : "required", path));
+            } else {
+                var value = constructRow(group, path + ".");
+                cells.add(field.optional() ? CodeBlock.of("row.hasGroup($S) ? $L : null", path, value) : value);
+            }
+        }
+        return CodeBlock.of("$T.of($L)", row.valueType().javaType(), CodeBlock.join(cells, ", "));
+    }
+
     private CodeBlock bindings(List<InboundHttpAdapterNode.Binding> bindings, Map<String, ResolvedInbound.FormRow> rows, String scope) {
         return CodeBlock.of(
                 "$T.of($L)",
@@ -533,10 +546,12 @@ public final class InboundMvcGenerator {
                         bindings.stream().map(binding -> {
                             if (binding.structured()) {
                                 var columnType = ClassName.get("org.vernac.runtime.http.inbound", "MvcFormRows").nestedClass("Column");
-                                var columns = rows.get(binding.name()).fields().stream().map(column -> {
-                                    String java = column.type().javaType().box().toString();
-                                    return CodeBlock.of("new $T($S, $S, $L)", columnType, column.name(),
-                                            java.substring(java.lastIndexOf('.') + 1), column.optional());
+                                var columns = rows.get(binding.name()).columns().stream().map(column -> {
+                                    String java = column.leaf().type().javaType().box().toString();
+                                    var groups = column.optionalGroups().stream().map(group -> CodeBlock.of("$S", group)).toList();
+                                    return CodeBlock.of("new $T($S, $S, $L, $T.of($L))", columnType, column.name(),
+                                            java.substring(java.lastIndexOf('.') + 1), column.leaf().optional(),
+                                            List.class, CodeBlock.join(groups, ", "));
                                 }).toList();
                                 return CodeBlock.of("new $T($S, $S, $S, false, false, $L, $T.of($L), $S)",
                                         INPUTS.nestedClass("Binding"), binding.kind(), binding.name(), binding.externalName(),

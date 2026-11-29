@@ -82,10 +82,10 @@ class InboundMvcSymbolsTest {
         Path path = root.resolve("demo/model.vernac");
         String text = """
                 namespace demo;
-                value Line(String description, int quantity) list Lines;
+                value Address(String city); value Line(String description, int quantity, Address? address) list Lines;
                 adapter Web inbound mvc { save { POST "/"; form rows 5 Line lines; redirect "/"; } }
                 view Edit() { page "Edit" {
-                    form submit Web.save { rows lines label "Lines" { field quantity label "Quantity"; } }
+                    form submit Web.save { rows lines label "Lines" { field quantity label "Quantity"; field address.city label "City"; } }
                 } }
                 """;
         var symbols = new VernacProjectSymbols(root, Map.of(path, text));
@@ -97,6 +97,9 @@ class InboundMvcSymbolsTest {
         assertEquals(new Position(1, text.lines().toList().get(1).indexOf("quantity")),
                 symbols.definition(path, column).getFirst().getRange().getStart());
         assertTrue(symbols.complete(path, column).stream().anyMatch(item -> item.getLabel().equals("description")));
+        var nested = new Position(4, line.indexOf("address.city") + 8);
+        assertEquals(new Position(1, text.lines().toList().get(1).indexOf("city")),
+                symbols.definition(path, nested).getFirst().getRange().getStart());
     }
 
     @Test

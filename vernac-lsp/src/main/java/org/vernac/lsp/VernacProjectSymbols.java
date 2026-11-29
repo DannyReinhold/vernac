@@ -1146,7 +1146,7 @@ final class VernacProjectSymbols {
                             var type = scope.resolve(binding.valueType.rawType.getText(),
                                     adapterFile.unit().location()).type().orElse(null);
                             if (type instanceof ResolvedType.Declared declared)
-                                return rowColumnChoices(declared.symbol());
+                                return rowColumnChoices(declared.symbol(), "", new HashSet<>());
                         }
                     }
                 }
@@ -1155,10 +1155,11 @@ final class VernacProjectSymbols {
         return choices;
     }
 
-    private Map<String, Location> rowColumnChoices(TypeSymbol symbol) {
+    private Map<String, Location> rowColumnChoices(TypeSymbol symbol, String prefix, Set<String> parents) {
         Map<String, Location> choices = new LinkedHashMap<>();
         var source = files.get(symbol.sourceFile());
-        if (source == null) return choices;
+        if (source == null || !parents.add(symbol.identity().qualifiedName())) return choices;
+        var scope = new FileTypeScope(source.unit(), index, namespaces);
         for (var top : source.tree().topLevelDeclaration()) {
             var value = top.valueDefinition();
             if (value == null || value.name == null || !value.name.getText().equals(symbol.identity().name())
@@ -1168,7 +1169,13 @@ final class VernacProjectSymbols {
                 var declaration = field.name == null ? field.paramType.rawType : field.name;
                 String name = field.name == null ? org.vernac.language.VernacNames.defaultMemberName(declaration.getText())
                         : declaration.getText();
-                choices.put(name, queryLocation(symbol.sourceFile(), source, declaration));
+                var type = scope.resolve(field.paramType.rawType.getText(),
+                        source.unit().location()).type().orElse(null);
+                if (type instanceof ResolvedType.Builtin)
+                    choices.put(prefix + name, queryLocation(symbol.sourceFile(), source, declaration));
+                else if (type instanceof ResolvedType.Declared declared
+                        && declared.symbol().kind() == TypeSymbol.Kind.VALUE_OBJECT)
+                    choices.putAll(rowColumnChoices(declared.symbol(), prefix + name + ".", new HashSet<>(parents)));
             }
         }
         return choices;

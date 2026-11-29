@@ -62,20 +62,21 @@ class InboundMvcExecutionTest {
                 execute {if (tags != null) Probe.labels = tags.asList().stream().map(Tag::string).toList();
                     Probe.submit(text.string());}
             }
-            value Line(String description, int quantity, String? note)
+            value Address(String city, String postcode);
+            value Line(String description, int quantity, String? note, Address? address)
                 validates { require(self.quantity() > 0, "PRIVATE_ROW_DETAIL"); }
                 list Lines;
             usecase SubmitRows(Lines lines) behavior {
                 java imports { fixture.Probe; }
                 execute { Probe.labels = lines.asList().stream()
-                    .map(line -> line.description() + ":" + line.quantity() + ":" + line.note().orElse(""))
+                    .map(line -> line.description() + ":" + line.quantity() + ":" + line.note().orElse("") + line.address().map(a -> ":" + a.city() + ":" + a.postcode()).orElse(""))
                     .toList(); }
             }
             value Choice(String code, String caption) list Choices;
             value EditModel(Choices, Tags, String title, String? description, boolean accepted, Lines lines);
             usecase EditData() returns EditModel behavior {
                 execute { return EditModel.of(Choices.of(Choice.of("alpha", "<Alpha>"), Choice.of("beta", "Beta")),
-                    Tags.of(Tag.of("alpha")), "Starting title", "First line", true, Lines.of(Line.of("Initial", 1, null))); }
+                    Tags.of(Tag.of("alpha")), "Starting title", "First line", true, Lines.of(Line.of("Initial", 1, null, Address.of("Bremen", "28199")))); }
             }
             usecase Maybe() returns Text? behavior {execute {return java.util.Optional.empty();}}
             usecase CreateItem() returns ItemId behavior {
@@ -148,6 +149,8 @@ class InboundMvcExecutionTest {
                             field description label "Description";
                             field quantity label "Quantity";
                             field note label "Note";
+                            field address.city label "City";
+                            field address.postcode label "Postcode";
                         }
                         button "Save lines";
                     }
@@ -481,6 +484,30 @@ class InboundMvcExecutionTest {
             fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded"))
                     .andExpect(status().isSeeOther());
             assertEquals(List.of(), fixture.probe().getField("labels").get(null));
+        }
+    }
+
+    @Test
+    void optionalNestedRowGroupsBindOnlyWhenEnteredAndReportMissingCells() throws Exception {
+        try (var fixture = fixture()) {
+            var initial = org.jsoup.Jsoup.parse(fixture.web().perform(get("/edit"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertEquals("Bremen", initial.getElementsByAttributeValue("name", "lines[0].address.city").first().val());
+
+            var invalid = fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[0].description", "First").param("lines[0].quantity", "1")
+                            .param("lines[0].address.city", "Bremen").param("lines[0].address.postcode", ""))
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertEquals(Map.of("Page.editRows.lines[0].address.postcode", "Enter a valid value."),
+                    invalid.getModelAndView().getModel().get("vernacFieldErrors"));
+
+            fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[0].description", "First").param("lines[0].quantity", "1")
+                            .param("lines[0].address.city", "Bremen").param("lines[0].address.postcode", "28199")
+                            .param("lines[1].description", "Second").param("lines[1].quantity", "2")
+                            .param("lines[1].address.city", "").param("lines[1].address.postcode", " "))
+                    .andExpect(status().isSeeOther());
+            assertEquals(List.of("First:1::Bremen:28199", "Second:2:"), fixture.probe().getField("labels").get(null));
         }
     }
 

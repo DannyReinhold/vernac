@@ -612,7 +612,7 @@ public final class WebViews {
             if (columns.putIfAbsent(column.name(), column) != null)
                 error(column.location(), "Duplicate row column: " + column.name());
         }
-        if (!columns.keySet().equals(row.fields().stream().map(Field::name).collect(java.util.stream.Collectors.toSet()))) {
+        if (!columns.keySet().equals(row.columns().stream().map(ResolvedInbound.FormColumn::name).collect(java.util.stream.Collectors.toSet()))) {
             error(control.location(), "Row editor fields must match the declared value object fields.");
             return;
         }
@@ -655,7 +655,7 @@ public final class WebViews {
                           String prefix, String feedback, String index, boolean submitted) {
         String rowKey = "'" + feedback + "[' + " + index + " + ']'";
         if (submitted) rowFeedback(html, rowKey, null);
-        for (var field : row.fields()) {
+        for (var field : row.columns()) {
             String name = field.name();
             html.append("<label>").append(escape(columns.get(name).label())).append("<input type=\"text\"");
             if (index == null) {
@@ -663,20 +663,28 @@ public final class WebViews {
             } else {
                 html.append(" th:name=\"${'").append(prefix).append("[' + ").append(index)
                         .append(" + '].").append(name).append("'}\" th:value=\"${")
-                        .append(submitted ? "vernacRow.value['" + name + "']" : "vernacRow." + name + "()"
-                                + (field.optional() ? ".orElse(null)" : "")).append("}\"");
+                        .append(submitted ? "vernacRow.value['" + name + "']" : initialRowCell(field)).append("}\"");
                 if (submitted) html.append(" th:aria-invalid=\"${vernacFieldErrors != null and vernacFieldErrors[")
                         .append(rowKey).append(" + '.").append(name).append("'] != null ? 'true' : null}\"")
                         .append(" th:aria-describedby=\"${vernacFieldErrors != null and vernacFieldErrors[")
                         .append(rowKey).append(" + '.").append(name).append("'] != null ? '")
                         .append(prefix).append("-").append(name).append("-' + ").append(index).append(" : null}\"");
             }
-            if (!field.optional()) html.append(" required");
+            if (!field.leaf().optional() && field.optionalGroups().isEmpty()) html.append(" required");
             html.append(">");
             if (submitted) rowFeedback(html, rowKey + " + '." + name + "'", "'" + prefix + "-" + name + "-' + " + index);
             html.append("</label>");
         }
         html.append("<button type=\"button\" data-vernac-remove-row>Remove row</button>");
+    }
+
+    private String initialRowCell(ResolvedInbound.FormColumn column) {
+        var access = new StringBuilder("vernacRow");
+        for (var field : column.path()) {
+            access.append("?.").append(field.name()).append("()");
+            if (field.optional()) access.append("?.orElse(null)");
+        }
+        return access.toString();
     }
 
     private void rowFeedback(StringBuilder html, String key, String id) {

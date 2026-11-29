@@ -340,6 +340,10 @@ Add or remove rows in the generated editor. Use `initial draft.lines` after
 the label to load a typed list on the initial GET. On redisplay, the submitted
 rows take precedence over initial values. Malformed cells are marked individually.
 A value-object validation failure that concerns a whole line appears at that row.
+For nested fields, declare dotted column paths such as
+`field address.city label "City";`. If `address` is optional, leave all its
+cells blank to omit it. Filling one of its cells activates the group and
+Vernac validates that group's required fields on submission.
 The generated editor's add and remove buttons require browser JavaScript.
 
 ## Compose views and carry edit context
