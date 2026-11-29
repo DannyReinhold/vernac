@@ -504,12 +504,27 @@ public final class WebViews {
             return;
         }
         html.append("<form").append(style(form.style())).append(" method=\"")
-                .append(read ? "get" : "post").append("\" th:action=\"@{").append(route);
+                .append(read ? "get" : "post").append('"');
+        if (endpoint.upload().isPresent()) html.append(" enctype=\"multipart/form-data\"");
+        html.append(" th:action=\"@{").append(route);
         appendUrlParameters(html, pathValues);
         html.append("}\">\n");
         Set<String> fields = new HashSet<>();
         Set<String> buttonFields = new HashSet<>();
+        boolean fileProvided = false;
         for (var control : form.controls()) {
+            if (control.kind().equals("fileField")) {
+                var part = control.field().orElseThrow();
+                if (fileProvided || endpoint.upload().filter(upload -> upload.part().equals(part)).isEmpty()) {
+                    error(control.location(), "File field must match the endpoint's single multipart file part.");
+                    continue;
+                }
+                fileProvided = true;
+                html.append("<label>").append(escape(control.label()))
+                        .append("<input type=\"file\" name=\"").append(escape(part))
+                        .append("\" required></label>\n");
+                continue;
+            }
             if (control.kind().equals("button")) {
                 var binding = control.field().flatMap(field -> endpoint.bindings().stream()
                         .filter(b -> b.kind().equals(controlGroup) && b.name().equals(field)).findFirst()).orElse(null);
@@ -568,6 +583,8 @@ public final class WebViews {
             html.append("<p th:if=\"${").append(invalid).append("}\" th:id=\"${").append(feedbackId)
                     .append("}\" th:text=\"${").append(message).append("}\"></p></div>\n");
         }
+        if (endpoint.upload().isPresent() && !fileProvided)
+            error(form.location(), "A multipart submission requires its declared fileField.");
         for (String field : buttonFields) {
             if (fields.contains(field))
                 error(form.location(), "A submit binding cannot also be supplied by a form field: " + field);

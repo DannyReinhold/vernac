@@ -88,3 +88,16 @@ comes from that running application.
 The reactor passed with PostgreSQL enabled. The documentation link checker found
 no broken local links. The SVG assets parse as XML and the site renders tutorial
 diagrams from static SVG, with the original Mermaid sources available for editing.
+
+## Attachment boundaries
+
+The generated MVC integration test exercises an authenticated multipart POST,
+a Vernac file control, missing and oversized parts, reservation before staging,
+and registration of the staged version. Its download test exercises the
+authenticated binary response and a model-supplied Unicode filename.
+The tenant worker integration test uses PostgreSQL for the generated event
+and delivery job. It exercises rollback after promotion, retry in a new
+worker, authorized streaming and idempotent deletion, with the same version
+UUID present under another tenant. These fixtures cover the boundary
+contracts. A production-shaped reference application still needs its own
+durable attachment reservation, scan, release and retirement usecases.

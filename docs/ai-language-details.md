@@ -1543,8 +1543,12 @@ Usecase-backed MVC was introduced in 0.5.0. Keep HTML rendering
 in `inbound mvc` and JSON response DTOs in `inbound http`; do not mix their response
 clauses. Both invoke explicitly injected usecases using the same exact mapping rules.
 
-Use a custom HTTP adapter with `AttachmentUpload.submit` and separate
-reservation and registration callbacks for binary uploads. For binary downloads, an
+An authenticated MVC POST can declare
+`upload "file" maxBytes 10485760 reserve reserveUpload {} version version;`
+before `execute`. The reservation usecase authorizes and commits a fresh
+version UUID. Map `upload.version` to the registration usecase, which commits
+the attachment association and scan event. Add `fileField "file" label "Document";`
+to the view form that targets the upload. For binary downloads, an
 authenticated MVC GET endpoint can declare
 `export "document.pdf" from version binary;`. Its authorized usecase result
 supplies the exact approved version in a non-optional UUID field. Use
@@ -1639,9 +1643,8 @@ Defaults are 400 for malformed/missing transport values, 422 for domain validati
 404 for missing aggregates, 409 for optimistic conflict and 500 for unknown failures.
 Technical integration statuses such as remote TIMEOUT → 503 are explicit rules.
 
-Multipart/file uploads, repeated collection fields and template
-fragments are not supported in this version. There are no automatic handwritten
-controllers: generate them from MVC declarations. See the authoritative
+Generated MVC controllers support bounded multipart file uploads and repeated
+form values and rows. See the authoritative
 [MVC contract](contracts/inbound-mvc.md) and [tutorial](tutorials/inbound-mvc.md).
 
 ## Editor tooling: live local Java APIs

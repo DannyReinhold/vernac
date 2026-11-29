@@ -5,6 +5,11 @@ package org.vernac.maven;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import org.springframework.mock.web.MockPart;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.vernac.runtime.http.inbound.AttachmentUpload;
+import org.vernac.runtime.http.inbound.MvcResponses;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URLClassLoader;
 import java.nio.file.*;
@@ -128,11 +133,9 @@ class TenantEventWorkerPostgresTest extends ModuleMigrationFixture {
             var work = new AttachmentWork(storage);
             UUID version = UUID.randomUUID();
             byte[] bytes = {1, 2, 3};
-            for (var tenant : List.of(A, B)) {
-                try (var stage = storage.staging(tenant.value(), version).open()) {
-                    stage.write(new ByteArrayInputStream(bytes));
-                    stage.complete();
-                }
+            try (var stage = storage.staging(B.value(), version).open()) {
+                stage.write(new ByteArrayInputStream(bytes));
+                stage.complete();
             }
             var admin = new JdbcTemplate(migrations);
             var attempts = new AtomicInteger();
@@ -146,7 +149,18 @@ class TenantEventWorkerPostgresTest extends ModuleMigrationFixture {
                 if (attempts.incrementAndGet() == 1) throw new IllegalStateException("Rollback after promotion");
             };
             pooled(migrations, runtime, code).run(context -> {
-                purchase(context, code, A, "attachment");
+                try (var scope = TenantContext.openVerified(A)) {
+                    assertEquals(version, AttachmentUpload.submit(
+                            new MockPart("file", "attachment.pdf", bytes), bytes.length, storage,
+                            () -> version, staged -> {
+                                try {
+                                    purchase(context, code, A, "attachment");
+                                } catch (Exception failed) {
+                                    throw new IOException("Could not record the delivery event", failed);
+                                }
+                                return staged;
+                            }));
+                }
                 skipAudit(admin);
                 assertTrue(worker(context).runOnce());
                 assertEquals(1, number(admin, "SELECT count(*) FROM " + JOBS + " WHERE status='PENDING'"));
@@ -163,6 +177,18 @@ class TenantEventWorkerPostgresTest extends ModuleMigrationFixture {
                 assertEquals(1, number(admin, "SELECT count(*) FROM " + JOBS + " WHERE status='SUCCEEDED' AND attempts=2"));
                 clean(context);
             });
+            try (var scope = TenantContext.openVerified(A)) {
+                var view = MvcResponses.approvedAttachment(storage, () -> Optional.of(
+                        new MvcResponses.ApprovedVersion(version, "attachment.pdf"))).orElseThrow();
+                var response = new MockHttpServletResponse();
+                view.getView().render(Map.of(), new MockHttpServletRequest("GET", "/file"), response);
+                assertArrayEquals(bytes, response.getContentAsByteArray());
+                assertTrue(work.discardRetired(version));
+                assertFalse(work.discardRetired(version));
+            }
+            try (var quarantined = storage.openForReview(B.value(), version)) {
+                assertArrayEquals(bytes, quarantined.readAllBytes());
+            }
         });
     }
 

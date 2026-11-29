@@ -155,7 +155,8 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         var dynamic = Optional.ofNullable(field.choices).map(choices -> new WebViewNode.Options(
                 choices.getText(), field.optionValue.getText(), field.optionLabel.getText()));
         return new WebViewNode.Control(location, field.kind.getText(),
-                Optional.ofNullable(field.field).map(ParserRuleContext::getText),
+                field.filePart == null ? Optional.ofNullable(field.field).map(ParserRuleContext::getText)
+                        : Optional.of(errorString(field.filePart.getText(), location)),
                 field.literal == null ? "" : errorString(field.literal.getText(), location),
                 Optional.ofNullable(field.variant).map(ParserRuleContext::getText),
                 Optional.ofNullable(field.placeholder).map(token -> errorString(token.getText(), location)),
@@ -385,7 +386,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 Optional.ofNullable(e.viewModelMapping == null ? e.responseMapping : e.viewModelMapping).map(ParserRuleContext::getText),
                 Optional.ofNullable(e.absentStatus).map(t -> httpStatus(t.getText())),
                 inboundImplementation(e.inboundErrorPolicy()), inboundRules(e.inboundErrorPolicy()),
-                inboundView(ctx, e))).toList();
+                inboundView(ctx, e), Optional.ofNullable(e.inboundUpload()).map(this::inboundUpload))).toList();
         return new InboundHttpAdapterNode(toLocation(ctx), ctx.name.getText(), ctx.base == null ? "/" : unquote(ctx.base.getText()),
                 ctx.dependencies.stream().map(this::adapterParameter).toList(), endpoints,
                 ctx.schemaDefinition().stream().map(this::visitSchemaDefinition).toList(),
@@ -393,6 +394,21 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 inboundImplementation(ctx.inboundErrorPolicy()), inboundRules(ctx.inboundErrorPolicy()),
                 ctx.transport.getText().equals("mvc"), viewTemplate(ctx.errorView, ctx.generatedError, ctx),
                 Optional.ofNullable(ctx.accessMode).map(t -> t.getText()));
+    }
+
+    private InboundHttpAdapterNode.Upload inboundUpload(VernacParser.InboundUploadContext upload) {
+        var location = toLocation(upload);
+        int maximum;
+        try {
+            maximum = Integer.parseInt(upload.maximum.getText());
+            if (maximum < 1) throw new NumberFormatException();
+        } catch (NumberFormatException invalid) {
+            throw new SemanticValidationException(List.of(CompilerDiagnostic.error(location,
+                    "Multipart maxBytes must be a positive 32-bit integer.")));
+        }
+        return new InboundHttpAdapterNode.Upload(errorString(upload.part.getText(), location), maximum,
+                upload.dependency.getText(), upload.mappingAssignment().stream().map(this::inboundAssignment).toList(),
+                upload.field.getText());
     }
 
     private int mvcMaximum(VernacParser.InboundBindingContext binding) {

@@ -43,7 +43,10 @@ String are distinct. Write `form UUID? owner blank absent;` or
 `query String? search blank absent;` to opt into treating blank input as absent.
 The modifier requires an optional query or form binding without a default.
 Redisplay keeps the original permitted text. Optional domain values remain governed by ordinary Vernac
-contracts. File uploads, multipart bodies and arbitrary Java request objects
+contracts. A multipart POST can declare a single bounded file upload next to
+ordinary form bindings. Use `fileField "file" label "Document";` in its
+generated view. See [multipart uploads](inbound-http.md#declare-a-multipart-upload)
+for the reservation and registration contract. Arbitrary Java request objects
 require an application-owned adapter.
 
 A repeated binding has an explicit element count bound, for example

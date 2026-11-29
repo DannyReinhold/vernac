@@ -257,6 +257,7 @@ webFormElement
       ('as' inputType=variableName)? 'label' literal=STRING_LITERAL
       ('placeholder' placeholder=STRING_LITERAL)? ('maxLength' maxLength=INT_LITERAL)?
       ('rows' rows=INT_LITERAL)? ('initial' initial=qualifiedName)? ';'
+    | kind='fileField' filePart=STRING_LITERAL 'label' literal=STRING_LITERAL ';'
     | kind='checkbox' field=variableName 'label' literal=STRING_LITERAL ('initial' initial=qualifiedName)? ';'
     | kind='hiddenField' field=variableName 'initial' initial=qualifiedName ';'
     | kind=('selectField' | 'radioGroup' | 'multiSelect' | 'checkboxGroup') field=variableName 'label' literal=STRING_LITERAL
@@ -270,7 +271,7 @@ webFormOption : 'option' wire=STRING_LITERAL 'label' literal=STRING_LITERAL ';' 
 
 inboundEndpoint
     : name=methodName '{' verb=('GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') route=STRING_LITERAL ';'
-      inboundBinding* ('body' bodyType=type ';')?
+      inboundBinding* ('body' bodyType=type ';')? inboundUpload?
       ('execute' dependency=variableName '{' executeArguments+=mappingAssignment* '}')?
       ('respond' status=INT_LITERAL (responseType=type 'using' responseMapping=methodName)? ';'
        | 'export' (attachment=STRING_LITERAL | attachmentName=variableName) 'from' contentField=variableName (binary='binary')? ';'
@@ -281,6 +282,10 @@ inboundEndpoint
              ('otherwise' redirectFallback=qualifiedName ('{' fallbackArguments+=mappingAssignment+ '}')?)?) (htmx='htmx')? ('message' notice=STRING_LITERAL)? ';')
       ('on' 'absent' ('respond' absentStatus=INT_LITERAL
        | 'render' absentView=STRING_LITERAL 'status' absentStatus=INT_LITERAL) ';')? inboundErrorPolicy? '}'
+    ;
+inboundUpload
+    : 'upload' part=STRING_LITERAL 'maxBytes' maximum=INT_LITERAL
+      'reserve' dependency=variableName '{' mappingAssignment* '}' 'version' field=variableName ';'
     ;
 inboundErrorPolicy
     : 'errors' ('implemented' 'by' implementation=qualifiedName ';'
@@ -626,7 +631,7 @@ uiName
     : 'group' | 'style' | 'copy' | 'placeholder' | 'maxLength'
     | 'select' | 'textarea' | 'inputField' | 'rows' | 'initial' | 'checkbox' | 'hiddenField'
     | 'selectField' | 'radioGroup' | 'option' | 'options' | 'blank' | 'many' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill'
-    | 'send' | 'field' | 'binary'
+    | 'send' | 'field' | 'binary' | 'fileField' | 'upload' | 'maxBytes' | 'reserve' | 'version'
     ;
 
 methodName

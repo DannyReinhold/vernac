@@ -105,6 +105,43 @@ class InboundMvcContractTest {
         }
     }
 
+    @Test
+    void multipartRequiresAuthenticatedSubmissionAndSeparatesReservationFromRegistration() {
+        String source = """
+                namespace example;
+                value Reservation(UUID version);
+                value Lookup(UUID uuid);
+                usecase Reserve(Lookup lookup) returns Reservation behavior {
+                    execute { return Reservation.of(lookup.uuid()); }
+                }
+                usecase Register(Lookup lookup) behavior { execute {} }
+                adapter Web inbound mvc uses Reserve allocate, Register register {
+                    base "/";
+                    access authenticated;
+                    error view "problem";
+                    submit {
+                        POST "/files/{id}";
+                        path UUID id;
+                        upload "file" maxBytes 1024 reserve allocate { lookup <- path.id; } version version;
+                        execute register { lookup <- upload.version; }
+                        redirect "/";
+                    }
+                }
+                """;
+        var generated = compiler.compileSource(source).generatedFiles().toString();
+        assertTrue(generated.contains("multipart/form-data"));
+        assertTrue(generated.contains("AttachmentUpload.submit"));
+        for (String invalid : List.of(
+                source.replace("access authenticated", "access public"),
+                source.replace("1024", "0"),
+                source.replace("upload \"file\"", "upload \"not a name\""),
+                source.replace("version version", "version missing"),
+                source.replace("lookup <- upload.version", "lookup <- path.id"),
+                source.replace("lookup <- path.id", "lookup <- upload.version"))) {
+            assertThrows(SemanticValidationException.class, () -> compiler.compileSource(invalid));
+        }
+    }
+
     private static final String BOARD =
             "board {GET \"/\";execute read {} render \"board\" model page;}";
 

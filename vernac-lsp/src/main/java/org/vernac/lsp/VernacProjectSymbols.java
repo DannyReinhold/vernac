@@ -754,6 +754,8 @@ final class VernacProjectSymbols {
         walk(tree,node->{
             if(node instanceof VernacParser.InboundErrorRuleContext rule && contains(rule.reload,point)) hits.add(rule.reload);
             if(node instanceof VernacParser.InboundEndpointContext e && contains(e.dependency,point))hits.add(e.dependency);
+            if(node instanceof VernacParser.InboundUploadContext upload && contains(upload.dependency,point))
+                hits.add(upload.dependency);
             if(node instanceof VernacParser.MappingAssignmentContext a && inboundAncestor(a)!=null) {
                 if(contains(a.target,point))hits.add(a.target);
                 if(contains(a.path,point))hits.add(a.path);
@@ -770,7 +772,8 @@ final class VernacProjectSymbols {
             return result;
         }
 
-        if(hit.getParent() instanceof VernacParser.InboundEndpointContext e && hit==e.dependency) {
+        if(hit.getParent() instanceof VernacParser.InboundEndpointContext e && hit==e.dependency
+                || hit.getParent() instanceof VernacParser.InboundUploadContext upload && hit == upload.dependency) {
             for(var d:adapter.dependencies)result.put(parameterName(d),queryLocation(path,file,d));return result;
         }
         if(hit.getParent() instanceof VernacParser.InboundEndpointContext || hit.getParent() instanceof VernacParser.MappingAssignmentContext a && hit==a.mapper) {
@@ -780,9 +783,12 @@ final class VernacProjectSymbols {
         var mapping=mappingAncestor(assignment);
         VernacParser.InboundEndpointContext endpoint=null;
         for(var n=assignment.getParent();n!=null;n=n.getParent())if(n instanceof VernacParser.InboundEndpointContext e){endpoint=e;break;}
+        boolean reserve = assignment.getParent() instanceof VernacParser.InboundUploadContext;
         if(hit==assignment.target) {
             if(mapping!=null)return inboundFields(path,file,adapter,mapping.targetType,List.of(),"");
-            var usecase=endpoint==null || endpoint.dependency==null?null:inboundUsecase(file,adapter,endpoint.dependency.getText());
+            var dependency = reserve ? ((VernacParser.InboundUploadContext) assignment.getParent()).dependency
+                    : endpoint == null ? null : endpoint.dependency;
+            var usecase = dependency == null ? null : inboundUsecase(file, adapter, dependency.getText());
             if(usecase!=null && usecase.inputs!=null)for(var p:usecase.inputs.parameter())result.put(parameterName(p),queryLocation(pathForUsecase(usecase),files.get(pathForUsecase(usecase)),p));
             return result;
         }
@@ -796,7 +802,14 @@ final class VernacProjectSymbols {
         if(endpoint==null)return result;
         if(steps.isEmpty()) {
             for(String group:List.of("path","query","header","form"))if(endpoint.inboundBinding().stream().anyMatch(b->b.kind.getText().equals(group)))result.put(group,queryLocation(path,file,endpoint.name));
-            if(endpoint.bodyType!=null)result.put("body",queryLocation(path,file,endpoint.bodyType));return result;
+            if(endpoint.bodyType!=null)result.put("body",queryLocation(path,file,endpoint.bodyType));
+            if (!reserve && endpoint.inboundUpload() != null)
+                result.put("upload", queryLocation(path,file,endpoint.inboundUpload()));
+            return result;
+        }
+        if (!reserve && steps.equals(List.of("upload")) && endpoint.inboundUpload() != null) {
+            result.put(qualifier + "version", queryLocation(path,file,endpoint.inboundUpload().field));
+            return result;
         }
         if(steps.getFirst().equals("body") && endpoint.bodyType!=null)return inboundFields(path,file,adapter,endpoint.bodyType,steps.subList(1,steps.size()),qualifier);
         if(steps.size()==1)for(var binding:endpoint.inboundBinding())if(binding.kind.getText().equals(steps.getFirst())) {

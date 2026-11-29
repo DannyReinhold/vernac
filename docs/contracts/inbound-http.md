@@ -285,6 +285,39 @@ External implementation targets also follow the 0.5.0
 [shared Java implementation resolution rules](implementation-contracts.md).
 Their mapping/error-handler calling convention is unchanged.
 
+## Declare a multipart upload
+
+An authenticated MVC POST can collect scalar metadata alongside a single named
+file. The following endpoint calls two application usecases exposed as
+`reserveUpload` and `registerUpload` by the MVC adapter.
+
+```vernac
+submit {
+    POST "/attachments";
+    form String title;
+    upload "file" maxBytes 10485760 reserve reserveUpload {
+        title <- form.title;
+    } version version;
+    execute registerUpload { fileVersion <- upload.version; }
+    redirect "/attachments";
+}
+```
+
+The reservation operation authorizes the request, allocates a fresh UUID and
+commits the reservation before returning a result with a non-optional UUID
+field named `version`. The registration operation receives the exact staged
+UUID through `upload.version` and commits the association and scan event.
+Applications supply the `AttachmentStorage` bean and verified tenant scope.
+Vernac rejects missing or duplicate file parts and applies the declared byte
+limit during streaming. Configure the servlet's multipart request limits and
+CSRF protection for the host application. The client-supplied filename does
+not become a storage key or an application input.
+
+A Vernac view can declare `fileField "file" label "Document";` inside the form
+that targets this route. The generated form supplies multipart encoding and
+a required file control. Applications can still write their own multipart
+adapters for specialized transport flows.
+
 ## Stream a servlet multipart part to storage
 
 A custom inbound adapter can call `MultipartUpload.transfer(part, maximumBytes, receiver)`
@@ -386,6 +419,14 @@ The job calls `discardVersion(tenant, version)`. Retrying that exact deletion
 after a crash is safe even if the previous attempt removed the bytes. Before
 opening a download, verify that the attachment is available for the caller.
 A transfer already opened before retirement can finish.
+
+An attachment is an aggregate when its release, retirement and processing
+decisions have an independent lifecycle. If an invariant limits attachments
+on the owning aggregate, enforce that invariant in the owning aggregate or
+in an application transaction that serializes changes to it. Keep the
+same-tenant reference to the owner in the domain model. The file version UUID
+is an opaque reference. Bucket, physical key and scanner configuration belong
+to the storage and scanner adapters.
 
 ### Resume interrupted file work
 

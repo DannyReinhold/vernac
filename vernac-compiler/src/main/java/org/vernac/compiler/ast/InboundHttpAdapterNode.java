@@ -74,6 +74,11 @@ public record InboundHttpAdapterNode(
         }
     }
 
+    public record Upload(String part, int maximumBytes, String dependency,
+                         List<MappingAssignmentNode> arguments, String versionField) {
+        public Upload { arguments = List.copyOf(arguments); }
+    }
+
     public record Endpoint(
             SourceLocation location,
             String name,
@@ -89,7 +94,8 @@ public record InboundHttpAdapterNode(
             Optional<Integer> absentStatus,
             Optional<String> errorImplementation,
             List<ErrorRule> errorRules,
-            Optional<View> view) {
+            Optional<View> view,
+            Optional<Upload> upload) {
         public Endpoint(
                 SourceLocation location,
                 String name,
@@ -120,6 +126,7 @@ public record InboundHttpAdapterNode(
                     absentStatus,
                     errorImplementation,
                     errorRules,
+                    Optional.empty(),
                     Optional.empty());
         }
     }

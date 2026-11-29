@@ -283,6 +283,9 @@ final class ModelInspection {
                     edge(owner, mappingId(owner, name), "uses_mapping", endpoint.name() + " response", endpoint.location()));
             endpoint.arguments().forEach(binding -> binding.mapping().ifPresent(name ->
                     edge(owner, mappingId(owner, name), "uses_mapping", endpoint.name() + " " + binding.target(), binding.location())));
+            endpoint.upload().ifPresent(upload -> upload.arguments().forEach(binding ->
+                    binding.mapping().ifPresent(name -> edge(owner, mappingId(owner, name), "uses_mapping",
+                            endpoint.name() + " reservation " + binding.target(), binding.location()))));
         }
         if (definition instanceof OutboundAdapterNode outbound) outbound.rest().ifPresent(rest -> {
             for (var operation : rest.operations()) {
@@ -296,6 +299,18 @@ final class ModelInspection {
 
     private static String mappingId(String owner, String name) {
         return "mapping:" + owner + "#" + name;
+    }
+
+    private Map<String, Object> inboundEndpoint(InboundHttpAdapterNode.Endpoint endpoint) {
+        var details = new LinkedHashMap<String, Object>();
+        details.put("name", endpoint.name());
+        details.put("method", endpoint.verb());
+        details.put("route", endpoint.route());
+        details.put("source", position(endpoint.location()));
+        endpoint.upload().ifPresent(upload -> details.put("upload", Map.of(
+                "part", upload.part(), "maximumBytes", upload.maximumBytes(),
+                "reservation", upload.dependency(), "versionField", upload.versionField())));
+        return details;
     }
 
     private Map<String, Object> assignment(MappingAssignmentNode assignment) {
@@ -515,6 +530,9 @@ final class ModelInspection {
                 for (var endpoint : resolved.endpoints()) {
                     var source = endpoint.source();
                     edge(id, endpoint.dependency().symbol().identity().qualifiedName(), "invokes", source.name(), source.location());
+                    if (endpoint.upload() != null)
+                        edge(id, endpoint.upload().reservation().symbol().identity().qualifiedName(),
+                                "invokes", source.name() + " reservation", source.location());
                     source.view().filter(InboundHttpAdapterNode.View::generated).ifPresent(view ->
                             edge(id, viewTemplates.get(view.template()), "renders", source.name(), source.location()));
                 }
@@ -692,9 +710,8 @@ final class ModelInspection {
             }
             case PermissionNode permission -> result.put("members",
                     permission.members().stream().map(EnumConstantNode::name).toList());
-            case InboundHttpAdapterNode adapter -> result.put("endpoints", adapter.endpoints().stream().map(endpoint ->
-                    Map.of("name", endpoint.name(), "method", endpoint.verb(), "route", endpoint.route(),
-                            "source", position(endpoint.location()))).toList());
+            case InboundHttpAdapterNode adapter -> result.put("endpoints", adapter.endpoints().stream()
+                    .map(this::inboundEndpoint).toList());
             case WebViewNode view -> {
                 result.put("title", view.title());
                 result.put("model", view.model().stream().map(this::parameter).toList());

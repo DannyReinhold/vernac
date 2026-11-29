@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vernac.runtime.http.inbound;
 
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.Part;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -15,6 +17,20 @@ import java.util.UUID;
 @NullMarked
 public final class AttachmentUpload {
     private AttachmentUpload() {}
+
+    /** Select exactly one named file part. Form fields and duplicate parts are rejected. */
+    public static Part requiredPart(HttpServletRequest request, String name) throws IOException, ServletException {
+        Part selected = null;
+        for (Part part : request.getParts()) {
+            if (!part.getName().equals(name)) continue;
+            if (selected != null || part.getSubmittedFileName() == null || part.getSubmittedFileName().isBlank()) {
+                throw new WireValueException("file part");
+            }
+            selected = part;
+        }
+        if (selected == null) throw new WireValueException("file part");
+        return selected;
+    }
 
     @FunctionalInterface
     public interface Reserve {

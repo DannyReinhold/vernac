@@ -59,7 +59,7 @@ public final class InboundMvcGenerator {
                             Objects.class,
                             dependency.field().name());
         }
-        if (plan.endpoints().stream().anyMatch(endpoint -> endpoint.source().view()
+        if (plan.endpoints().stream().anyMatch(endpoint -> endpoint.upload() != null || endpoint.source().view()
                 .map(InboundHttpAdapterNode.View::binary).orElse(false))) {
             var storage = ClassName.get("org.vernac.runtime.http.inbound", "AttachmentStorage");
             type.addField(storage, "__attachmentStorage", Modifier.PRIVATE, Modifier.FINAL);
@@ -196,7 +196,9 @@ public final class InboundMvcGenerator {
                         .addMember("method", "$T.$L", annotation("RequestMethod"), source.verb())
                         .addMember("produces", "$S", source.view().map(InboundHttpAdapterNode.View::fileResponse).orElse(false)
                                 ? (source.view().orElseThrow().binary() ? "application/octet-stream" : "text/plain") : "text/html");
-        if (source.bindings().stream().anyMatch(b -> b.kind().equals("form")))
+        if (endpoint.upload() != null)
+            mapping.addMember("consumes", "$S", "multipart/form-data");
+        else if (source.bindings().stream().anyMatch(b -> b.kind().equals("form")))
             mapping.addMember("consumes", "$S", "application/x-www-form-urlencoded");
         var contract = AnnotationSpec.builder(ClassName.get("org.vernac.runtime.http.inbound", "MvcFormContract"));
         for (var binding : source.bindings()) {
@@ -235,6 +237,10 @@ public final class InboundMvcGenerator {
                         .addParameter(REQUEST, "request")
                         .addStatement("var __validation = inputs.validation()");
         Map<String, String> variables = new HashMap<>();
+        if (endpoint.upload() != null) {
+            method.addException(java.io.IOException.class).addException(ClassName.get("jakarta.servlet", "ServletException"));
+            variables.put("upload.version", "__uploadedVersion");
+        }
         int index = 0;
         for (var b : source.bindings()) {
             variables.put(b.kind() + "." + b.name(), "__wire" + index);
@@ -282,6 +288,7 @@ public final class InboundMvcGenerator {
         }
         var arguments = new ArrayList<CodeBlock>();
         var remainingConversions = new ArrayList<CodeBlock>();
+        var uploadConversions = new ArrayList<CodeBlock>();
         boolean collectDomainErrors = source.errorRules().stream().anyMatch(rule ->
                 rule.selector().equals("validation") && rule.view().flatMap(InboundHttpAdapterNode.ErrorView::reload).isPresent());
         if (collectDomainErrors)
@@ -293,26 +300,7 @@ public final class InboundMvcGenerator {
                 arguments.add(CodeBlock.of("null"));
                 continue;
             }
-            CodeBlock input = InboundHttpGenerator.input(a.source(), variables);
-            CodeBlock converted =
-                    a.source().optional()
-                            ? CodeBlock.of(
-                                    "$L.map(value -> $L).orElse(null)",
-                                    input,
-                                    renderer.convert(
-                                            a.conversion(),
-                                            CodeBlock.of("value"),
-                                            mappings,
-                                            source.name(),
-                                            CodeBlock.of("$S", a.target().name()),
-                                            0))
-                            : renderer.convert(
-                                    a.conversion(),
-                                    input,
-                                    mappings,
-                                    source.name(),
-                                    CodeBlock.of("$S", a.target().name()),
-                                    0);
+            CodeBlock converted = argumentValue(a, variables, renderer, mappings, source.name());
             var fields = a.source().fields();
             boolean collect = collectDomainErrors && fields.size() == 2 && fields.getFirst().name().equals("form")
                     && a.conversion() instanceof ResolvedMapping.Wrap wrap
@@ -321,7 +309,8 @@ public final class InboundMvcGenerator {
                 method.addStatement("var __arg$L = __domainInputs.read($S, () -> $L)",
                         index, adapterName + "." + source.name() + "." + fields.getLast().name(), converted);
             } else {
-                remainingConversions.add(CodeBlock.of("var __arg$L = $L", index, converted));
+                var conversions = fields.getFirst().name().equals("upload") ? uploadConversions : remainingConversions;
+                conversions.add(CodeBlock.of("var __arg$L = $L", index, converted));
             }
             arguments.add(collect && !a.source().optional()
                     ? CodeBlock.of("$T.requireNonNull(__arg$L)", Objects.class, index)
@@ -335,6 +324,24 @@ public final class InboundMvcGenerator {
                         "this.$N.execute($L)",
                         endpoint.dependency().field().name(),
                         CodeBlock.join(arguments, ", "));
+        if (endpoint.upload() != null) {
+            var upload = source.upload().orElseThrow();
+            var attached = ClassName.get("org.vernac.runtime.http.inbound", "AttachmentUpload");
+            var reservationArgs = endpoint.upload().arguments().stream()
+                    .map(a -> argumentValue(a, variables, renderer, mappings, source.name())).toList();
+            var submission = CodeBlock.builder()
+                    .add("$T.submit($T.requiredPart(request, $S), $L, this.__attachmentStorage, ",
+                            attached, attached, upload.part(), upload.maximumBytes())
+                    .add("() -> this.$N.execute($L).$N(), __uploadedVersion -> {\n",
+                            endpoint.upload().reservation().field().name(), CodeBlock.join(reservationArgs, ", "),
+                            upload.versionField())
+                    .indent();
+            for (var conversion : uploadConversions) submission.add("$L;\n", conversion);
+            if (endpoint.result() == null)
+                submission.add("$L;\nreturn $T.TRUE;\n", call, Boolean.class);
+            else submission.add("return $L;\n", call);
+            call = submission.unindent().add("})").build();
+        }
         boolean optional =
                 endpoint.dependency()
                         .usecase()
@@ -391,6 +398,17 @@ public final class InboundMvcGenerator {
                     view.modelName().map(s -> CodeBlock.of("$S", s)).orElse(CodeBlock.of("null")),
                     model);
         return method.build();
+    }
+
+    private CodeBlock argumentValue(ResolvedInbound.Argument argument, Map<String, String> variables,
+            MappingGenerator renderer, ClassName mappings, String operation) {
+        if (argument.source() == null) return CodeBlock.of("null");
+        var input = InboundHttpGenerator.input(argument.source(), variables);
+        var location = CodeBlock.of("$S", argument.target().name());
+        if (!argument.source().optional())
+            return renderer.convert(argument.conversion(), input, mappings, operation, location, 0);
+        return CodeBlock.of("$L.map(value -> $L).orElse(null)", input,
+                renderer.convert(argument.conversion(), CodeBlock.of("value"), mappings, operation, location, 0));
     }
 
     private CodeBlock redirectPath(ResolvedInbound.Redirect redirect, String operation, Map<String, String> variables,

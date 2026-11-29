@@ -168,11 +168,18 @@ public final class InboundResolver {
                 if(body==null || body.kind()!=Kind.DTO)error(endpoint.location(),"Request body requires a non-optional adapter-local schema.");
                 else rootFields.add(new Field("body",body,false,false));
             }
+            if (endpoint.upload().isPresent()) {
+                var upload = new Type("request:" + endpoint.name() + ":upload",
+                        ClassName.get(Object.class), Kind.RESULT, null, null, null, false);
+                resolver.register(upload, List.of(new Field("version",
+                        resolver.resolveType(new TypeNode(endpoint.location(), "UUID")), false, false)));
+                rootFields.add(new Field("upload", upload, false, false));
+            }
             Type request=new Type("request:"+endpoint.name(),ClassName.get(Object.class),Kind.RESULT,null,null,null,false);resolver.register(request,rootFields);
             if (endpoint.dependency().isEmpty()) {
                 var reply = endpoint.view();
                 if (!adapter.mvc() || !endpoint.verb().equals("GET")
-                        || !endpoint.bindings().isEmpty() || endpoint.bodyType().isPresent()
+                        || !endpoint.bindings().isEmpty() || endpoint.bodyType().isPresent() || endpoint.upload().isPresent()
                         || reply.isEmpty() || reply.get().template().isEmpty()
                         || reply.get().modelName().isPresent() || reply.get().absentView().isPresent()
                         || endpoint.absentStatus().isPresent() || endpoint.errorImplementation().isPresent()
@@ -182,24 +189,8 @@ public final class InboundResolver {
             }
             var dependency=dependencies.get(endpoint.dependency());
             if(dependency==null) {error(endpoint.location(),"Unknown usecase dependency: "+endpoint.dependency());continue;}
-            Map<String,MappingAssignmentNode> supplied=new LinkedHashMap<>();
-            for(var a:endpoint.arguments())if(supplied.putIfAbsent(a.target(),a)!=null)error(a.location(),"Duplicate usecase argument: "+a.target());
-            Set<String> parameters=new HashSet<>();var arguments=new ArrayList<ResolvedInbound.Argument>();
-            for(var f:dependency.usecase().parameters()) {
-                parameters.add(f.name());var a=supplied.get(f.name());
-                if(a==null) {if(!f.type().isOptional())error(endpoint.location(),"Required usecase argument is not mapped: "+f.name());arguments.add(new ResolvedInbound.Argument(f,null,null));continue;}
-                var pathParts=new ArrayList<String>();pathParts.add("source");pathParts.addAll(a.path());
-                Path path=resolver.path(request,new MappingAssignmentNode(a.location(),a.target(),pathParts,a.mapping()));
-                if(path==null)continue;
-                if(path.patch()) {error(a.location(),"PATCH instructions require an explicit mapping to an application value.");continue;}
-                if(path.optional() && !f.type().isOptional())error(a.location(),"An optional transport value cannot satisfy required usecase argument: "+f.name());
-                Type target=types.containsKey(f.type())?resolver.domain(types.get(f.type()),f.location()):null;
-                if(target==null) {error(a.location(),"Usecase argument type could not be resolved: "+f.name());continue;}
-                Conversion conversion=a.mapping().isPresent()?resolver.named(path.result(),target,a.mapping().get(),a.location()):resolver.automatic(path.result(),target,new HashSet<>());
-                if(conversion==null)error(a.location(),"No exact input conversion for "+f.name()+". Specify using <mapping>.");
-                else arguments.add(new ResolvedInbound.Argument(f,path,conversion));
-            }
-            for(var a:supplied.values())if(!parameters.contains(a.target()))error(a.location(),"Unknown usecase argument: "+a.target());
+            var arguments = arguments(endpoint.location(), endpoint.arguments(), dependency, request, resolver);
+            var upload = resolveUpload(adapter, endpoint, dependencies, request, resolver);
             Type result=null;boolean optional=false;
             if(!dependency.usecase().resultFields().isEmpty())result=resolver.resolveType(new TypeNode(endpoint.location(),dependency.symbol().identity().qualifiedName()+".Result"));
             else if(dependency.usecase().resultType().isPresent()) {
@@ -233,8 +224,9 @@ public final class InboundResolver {
             if(optional && endpoint.absentStatus().isEmpty() && !adapter.mvc())error(endpoint.location(),"Optional usecase results require on absent respond <status>.");
             if(endpoint.absentStatus().isPresent() && (!optional || !(adapter.mvc() ? Set.of(404,410) : Set.of(204,404,410)).contains(endpoint.absentStatus().get())))
                 error(endpoint.location(),adapter.mvc() ? "Absent MVC views require an optional usecase result and status 404 or 410." : "Absent response requires an optional usecase result and status 204, 404 or 410.");
-            var redirect = redirect(adapter, endpoint, resolver, rootFields, result, scope);
-            endpoints.add(new ResolvedInbound.Endpoint(endpoint, dependency, arguments, result, response, redirect, rows));
+            var redirectInputs = rootFields.stream().filter(field -> !field.name().equals("upload")).toList();
+            var redirect = redirect(adapter, endpoint, resolver, redirectInputs, result, scope);
+            endpoints.add(new ResolvedInbound.Endpoint(endpoint, dependency, arguments, result, response, redirect, rows, upload));
         }
         if (adapter.mvc()) mvc.reloads(adapter, endpoints);
         for (var rule : adapter.errorRules()) {
@@ -260,6 +252,67 @@ public final class InboundResolver {
         if(adapter.endpoints().isEmpty())error(adapter.location(),"An HTTP inbound adapter requires an endpoint.");
         return new ResolvedInbound(schemas,mappings,List.copyOf(dependencies.values()),List.copyOf(endpoints));
     }
+    private List<ResolvedInbound.Argument> arguments(SourceLocation location,
+            List<MappingAssignmentNode> assignments, ResolvedInbound.Dependency dependency,
+            Type request, MappingResolver resolver) {
+        Map<String,MappingAssignmentNode> supplied=new LinkedHashMap<>();
+        for(var a:assignments)if(supplied.putIfAbsent(a.target(),a)!=null)error(a.location(),"Duplicate usecase argument: "+a.target());
+        Set<String> parameters=new HashSet<>();var arguments=new ArrayList<ResolvedInbound.Argument>();
+        for(var f:dependency.usecase().parameters()) {
+            parameters.add(f.name());var a=supplied.get(f.name());
+            if(a==null) {if(!f.type().isOptional())error(location,"Required usecase argument is not mapped: "+f.name());arguments.add(new ResolvedInbound.Argument(f,null,null));continue;}
+            var pathParts=new ArrayList<String>();pathParts.add("source");pathParts.addAll(a.path());
+            Path path=resolver.path(request,new MappingAssignmentNode(a.location(),a.target(),pathParts,a.mapping()));
+            if(path==null)continue;
+            if(path.patch()) {error(a.location(),"PATCH instructions require an explicit mapping to an application value.");continue;}
+            if(path.optional() && !f.type().isOptional())error(a.location(),"An optional transport value cannot satisfy required usecase argument: "+f.name());
+            Type target=types.containsKey(f.type())?resolver.domain(types.get(f.type()),f.location()):null;
+            if(target==null) {error(a.location(),"Usecase argument type could not be resolved: "+f.name());continue;}
+            Conversion conversion=a.mapping().isPresent()?resolver.named(path.result(),target,a.mapping().get(),a.location()):resolver.automatic(path.result(),target,new HashSet<>());
+            if(conversion==null)error(a.location(),"No exact input conversion for "+f.name()+". Specify using <mapping>.");
+            else arguments.add(new ResolvedInbound.Argument(f,path,conversion));
+        }
+        for(var a:supplied.values())if(!parameters.contains(a.target()))error(a.location(),"Unknown usecase argument: "+a.target());
+        return arguments;
+    }
+
+    private ResolvedInbound.Upload resolveUpload(InboundHttpAdapterNode adapter,
+            InboundHttpAdapterNode.Endpoint endpoint, Map<String, ResolvedInbound.Dependency> dependencies,
+            Type request, MappingResolver resolver) {
+        if (endpoint.upload().isEmpty()) return null;
+        var upload = endpoint.upload().orElseThrow();
+        var location = endpoint.location();
+        if (!adapter.mvc() || !endpoint.verb().equals("POST")
+                || !adapter.accessMode().orElse("").equals("authenticated"))
+            error(location, "Multipart upload requires an authenticated MVC POST endpoint.");
+        if (!upload.part().matches("[A-Za-z_][A-Za-z0-9_-]*")
+                || endpoint.bindings().stream().anyMatch(b -> b.kind().equals("form") && b.externalName().equals(upload.part())))
+            error(location, "Multipart file requires a distinct simple part name.");
+        if (endpoint.arguments().stream().noneMatch(a -> a.path().equals(List.of("upload", "version"))))
+            error(location, "Registration must receive the staged upload.version.");
+        if (upload.arguments().stream().anyMatch(a -> !a.path().isEmpty() && a.path().getFirst().equals("upload"))) {
+            error(location, "Reservation cannot read upload.version before staging.");
+            return null;
+        }
+        var reservation = dependencies.get(upload.dependency());
+        if (reservation == null || upload.dependency().equals(endpoint.dependency())) {
+            error(location, "Multipart upload requires a separate reservation usecase dependency.");
+            return null;
+        }
+        var usecase = reservation.usecase();
+        Type result = null;
+        if (!usecase.resultFields().isEmpty()) {
+            result = resolver.resolveType(new TypeNode(location, reservation.symbol().identity().qualifiedName() + ".Result"));
+        } else if (usecase.resultType().filter(t -> !t.isOptional()).isPresent()) {
+            var type = types.get(usecase.resultType().orElseThrow());
+            if (type != null) result = resolver.domain(type, location);
+        }
+        if (result == null || resolver.fields(result).stream().noneMatch(field ->
+                field.name().equals(upload.versionField()) && !field.optional() && field.type().identity().equals("java.util.UUID")))
+            error(location, "Reservation must return a non-optional UUID version field.");
+        return new ResolvedInbound.Upload(reservation, arguments(location, upload.arguments(), reservation, request, resolver));
+    }
+
     private ResolvedInbound.FormRow formRow(MappingResolver resolver, Type type,
                                             SourceLocation location, Set<String> parents) {
         if (type.kind() != Kind.DOMAIN

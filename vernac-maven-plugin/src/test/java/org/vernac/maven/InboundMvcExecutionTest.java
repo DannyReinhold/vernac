@@ -21,6 +21,7 @@ import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.access.ExceptionTranslationFilter;
+import org.springframework.mock.web.MockPart;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -67,6 +68,36 @@ class InboundMvcExecutionTest {
                     path UUID id;
                     execute resolve { lookup <- path.id; }
                     export filename from version binary;
+                }
+            }
+            value Reservation(UUID version);
+            usecase ReserveUpload(Text title) returns Reservation behavior {
+                java imports { fixture.Probe; }
+                execute { return Reservation.of(Probe.reserve(title.string())); }
+            }
+            usecase RegisterUpload(DownloadLookup lookup) behavior {
+                java imports { fixture.Probe; }
+                execute { Probe.register(lookup.uuid()); }
+            }
+            view UploadPage() {
+                page "Upload" {
+                    form submit Uploads.send {
+                        textField title label "Title";
+                        fileField "file" label "Document";
+                        button "Upload";
+                    }
+                }
+            }
+            adapter Uploads inbound mvc uses ReserveUpload reserve, RegisterUpload register {
+                base "/uploads";
+                access authenticated;
+                error view "problem";
+                page { GET "/"; render UploadPage; }
+                send {
+                    POST "/"; form String title;
+                    upload "file" maxBytes 3 reserve reserve { title <- form.title; } version version;
+                    execute register { lookup <- upload.version; }
+                    redirect page;
                 }
             }
             value Text(String) validates {require(!self.string().isBlank() && !self.string().equals("bad-note"), "PRIVATE_TITLE_DETAIL");};
@@ -275,7 +306,17 @@ class InboundMvcExecutionTest {
             """
             package fixture;
             public final class Probe {
-                public static int loads, submits, policies;
+                public static int loads, submits, policies, reservations, registrations;
+                public static java.util.UUID reserved;
+                public static java.util.UUID reserve(String title) {
+                    if (!title.equals("invoice")) throw new IllegalArgumentException("Missing title");
+                    reservations++;
+                    return reserved = java.util.UUID.randomUUID();
+                }
+                public static void register(java.util.UUID version) {
+                    if (!version.equals(reserved)) throw new IllegalArgumentException("Wrong version");
+                    registrations++;
+                }
                 public static java.util.List<String> labels = java.util.List.of();
                 public static void main(String[] args) {
                     var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
@@ -406,11 +447,16 @@ class InboundMvcExecutionTest {
         var downloads = loader.loadClass("mvc.adapter.inbound.http.Downloads").getConstructors()[0].newInstance(
                 loader.loadClass("mvc.usecase.ResolveDownload").getConstructors()[0].newInstance(events),
                 new FileUploadStorage(temporary.resolve("attachments")));
+        var uploads = loader.loadClass("mvc.adapter.inbound.http.Uploads").getConstructors()[0].newInstance(
+                loader.loadClass("mvc.usecase.ReserveUpload").getConstructors()[0].newInstance(events),
+                loader.loadClass("mvc.usecase.RegisterUpload").getConstructors()[0].newInstance(events),
+                new FileUploadStorage(temporary.resolve("attachments")));
+        var uploadsAdvice = loader.loadClass("mvc.adapter.inbound.http.UploadsErrors").getConstructors()[0].newInstance(uploads);
         var engine = new org.thymeleaf.spring6.SpringTemplateEngine();
         engine.setTemplateResolver(new org.thymeleaf.templateresolver.StringTemplateResolver());
         MockMvc web =
-                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details, downloads)
-                        .setControllerAdvice(advice, privateApiAdvice)
+                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details, downloads, uploads)
+                        .setControllerAdvice(advice, privateApiAdvice, uploadsAdvice)
                         .addFilters(new ExceptionTranslationFilter(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                         .setViewResolvers(
                                 (name, locale) ->
@@ -788,6 +834,43 @@ class InboundMvcExecutionTest {
                         .andExpect(header().string("Cache-Control", "private, no-store"))
                         .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("Beleg%20M%C3%A4rz.pdf")))
                         .andExpect(content().bytes(bytes));
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void nativeMultipartRoutesReserveStageAndRegisterOnlyValidFiles() throws Exception {
+        try (var fixture = fixture()) {
+            var tenant = TenantId.of(UUID.randomUUID());
+            fixture.web().perform(multipart("/uploads").part(new MockPart("file", "invoice.pdf", new byte[] {1})))
+                    .andExpect(status().isUnauthorized());
+            SecurityContextHolder.getContext().setAuthentication(
+                    UsernamePasswordAuthenticationToken.authenticated("fixture", null,
+                            AuthorityUtils.createAuthorityList("ROLE_USER")));
+            try (var scope = TenantContext.openVerified(tenant)) {
+                fixture.web().perform(get("/uploads"))
+                        .andExpect(status().isOk())
+                        .andExpect(content().string(org.hamcrest.Matchers.containsString("enctype=\"multipart/form-data\"")))
+                        .andExpect(content().string(org.hamcrest.Matchers.containsString("type=\"file\" name=\"file\"")));
+                fixture.web().perform(multipart("/uploads").param("title", "invoice"))
+                        .andExpect(status().isBadRequest());
+                fixture.web().perform(multipart("/uploads").param("title", "invoice")
+                                .part(new MockPart("file", "invoice.pdf", new byte[4])))
+                        .andExpect(status().isPayloadTooLarge());
+                assertEquals(0, fixture.count("reservations"));
+                byte[] bytes = {1, 2, 3};
+                fixture.web().perform(multipart("/uploads").param("title", "invoice")
+                                .part(new MockPart("file", "invoice.pdf", bytes)))
+                        .andExpect(status().isSeeOther());
+                assertEquals(1, fixture.count("reservations"));
+                assertEquals(1, fixture.count("registrations"));
+                UUID version = (UUID) fixture.probe().getField("reserved").get(null);
+                var storage = new FileUploadStorage(temporary.resolve("attachments"));
+                try (var content = storage.openForReview(tenant.value(), version)) {
+                    assertArrayEquals(bytes, content.readAllBytes());
+                }
             }
         } finally {
             SecurityContextHolder.clearContext();
