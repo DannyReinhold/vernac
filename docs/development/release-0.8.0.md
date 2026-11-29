@@ -290,6 +290,18 @@ language server and IntelliJ. Model inspection exposes `contains` and `modifies`
 through the shared CLI and MCP index. The delivery example exercises a rejected
 lookup, a capacity rejection and a successful retry in native Vernac.
 
+## M4 PostgreSQL and upgrades
+
+Generated repositories reconstruct a separate identity map for each root. The aggregate
+factories bind the restored graph before returning it through `byId`, a declarative
+query or a page. Membership needs no additional stored columns. Tenant provenance
+continues to govern persistence after an entity is detached.
+
+The PostgreSQL suite exercises the same graph through each query path, optimistic
+locking, event ordering, rollback and reconstruction with a separately built producer
+module. The [upgrade example](invariant-upgrade-example.md) shows a read-only audit and
+an explicit data migration for a tightened rule with identical generated schema.
+
 ## Delivery plan
 
 Estimates are engineering days for one contributor familiar with the compiler and runtime. They include
