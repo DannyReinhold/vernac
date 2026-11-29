@@ -14,7 +14,7 @@ contain the reported A38/A39 screens.
 
 | Workflow | What works in the 0.8 branch | Gap found and acceptance needed |
 | --- | --- | --- |
-| Create and edit business records | Server-rendered forms with typed scalar fields, labels, longer text, single and multiple select, radio, checkbox groups, hidden context and model defaults. Repeated selections have declared bounds. Errors can reload the current view with allowed inputs. | Dynamic rows and structured inputs beyond repeated scalars, optional nested editing and multiple simultaneous domain validation errors. Verify real browser submissions with mixed invalid fields, collection bounds, duplicate tampering and optimistic conflicts. |
+| Create and edit business records | Server-rendered forms with typed scalar fields, labels, longer text, single and multiple select, radio, checkbox groups, hidden context and model defaults. Repeated selections have declared bounds. Errors can reload the current view with allowed inputs. | Dynamic rows and structured inputs beyond repeated scalars, optional nested editing and cross-field and row-specific domain validation errors. Verify real browser submissions with mixed invalid fields, collection bounds, duplicate tampering and optimistic conflicts. |
 | Upload and attach documents | A handwritten adapter may use modeled file references and generated usecases. | Native multipart, streaming size limits, storage lifecycle, scan/quarantine state, authorized downloads and orphan cleanup. Verify cross-tenant access, rejection mid-stream and retries using real storage and HTTP. |
 | Browse, search and navigate | GET filters, counts, named redirects, typed query parameters and cursor support through the Java pagination API. | Typed projections across aggregates. Verify search, sort, tenant scoping, filter retention and bounded query cost with realistic fixtures. |
 | Project and ticket creation | A38/A39 can use typed descriptions, single owner/priority selection and create/update flows. A bounded String input can choose board or planning after success. | Axiomant-specific acceptance needs its real A38/A39 screens and scenarios. Multiple assignees or labels can use a bounded repeated wire binding. Verify empty option lists, permissions, redisplay and return from both contexts. |
@@ -47,7 +47,7 @@ behind the declared boundary.
 
 View components support named slots, typed links and cursor or offset controls
 with declared query bindings. Submit buttons send a typed action value.
-Redisplay reports independent wire binding errors together and can associate an explicit domain error message with a field. Native usecases can
+Redisplay reports independent wire binding and direct value-object construction failures together and can associate an explicit domain error message with a field. Native usecases can
 reject a stale edit version before applying a command. Offset and cursor queries
 accept optional filters that combine with AND. The PostgreSQL query fixture
 covers stale edits, filter combinations and a cursor continuation that retains

@@ -336,7 +336,9 @@ when invalid request then redisplay editPage status 400 "INVALID_INPUT" "Check t
 
 For example, an invalid number and an over-limit selection are shown next
 to their respective controls. Valid inputs are kept and the usecase only runs
-once all wire inputs pass validation.
+once all input checks pass. With a `when validation then redisplay ...` rule,
+independent value-object constraints on directly mapped form fields are also
+shown together.
 
 Read an aggregate's `persistedVersion` in a native usecase and project it in a
 value wrapping `long`. Submit it as a hidden edit token. The native

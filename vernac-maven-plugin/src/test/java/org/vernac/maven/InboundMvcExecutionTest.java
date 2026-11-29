@@ -48,7 +48,7 @@ class InboundMvcExecutionTest {
             """
             namespace mvc;
             id ItemId;
-            value Text(String) validates {require(!self.string().isBlank(), "PRIVATE_TITLE_DETAIL");};
+            value Text(String) validates {require(!self.string().isBlank() && !self.string().equals("bad-note"), "PRIVATE_TITLE_DETAIL");};
             value Index(int) validates {require(self.intValue() > 0, "PRIVATE_PAGE_DETAIL");};
             value Reason = CLOSED;
             value OtherReason = CLOSED;
@@ -431,6 +431,35 @@ class InboundMvcExecutionTest {
             assertFalse(html.selectFirst("[name=category]").hasAttr("aria-invalid"));
             assertEquals("<b>keep this</b>", html.selectFirst("[name=note]").val());
             assertFalse(response.contains("PRIVATE_"));
+            assertEquals(0, fixture.count("submits"));
+        }
+    }
+
+    @Test
+    void generatedFormShowsIndependentValueObjectConstraintsBeforeInvokingTheUsecase() throws Exception {
+        try (var fixture = fixture()) {
+            var response = fixture.web().perform(post("/edit")
+                            .contentType("application/x-www-form-urlencoded")
+                            .param("title", "")
+                            .param("note", "bad-note")
+                            .param("category", "beta"))
+                    .andExpect(status().isUnprocessableContent()).andReturn().getResponse().getContentAsString();
+            var html = org.jsoup.Jsoup.parse(response);
+            var title = html.selectFirst("[name=title]");
+            var note = html.selectFirst("[name=note]");
+            assertEquals("true", title.attr("aria-invalid"));
+            assertEquals("true", note.attr("aria-invalid"));
+            assertEquals("Review title.", html.getElementById(title.attr("aria-describedby")).text());
+            assertEquals("The value does not meet the field requirements.",
+                    html.getElementById(note.attr("aria-describedby")).text());
+            assertFalse(response.contains("PRIVATE_TITLE_DETAIL"));
+            var noteOnly = fixture.web().perform(post("/edit")
+                            .contentType("application/x-www-form-urlencoded")
+                            .param("title", "valid")
+                            .param("note", "bad-note")
+                            .param("category", "beta"))
+                    .andExpect(status().isUnprocessableContent()).andReturn().getResponse().getContentAsString();
+            assertFalse(org.jsoup.Jsoup.parse(noteOnly).selectFirst("[name=title]").hasAttr("aria-invalid"));
             assertEquals(0, fixture.count("submits"));
         }
     }

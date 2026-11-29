@@ -7,6 +7,7 @@ import com.palantir.javapoet.*;
 import org.jspecify.annotations.NullMarked;
 import org.vernac.compiler.ast.*;
 import org.vernac.compiler.inbound.*;
+import org.vernac.compiler.mapping.ResolvedMapping;
 import org.vernac.compiler.pipeline.ResolvedProject;
 
 import java.util.*;
@@ -263,6 +264,11 @@ public final class InboundMvcGenerator {
             index++;
         }
         var arguments = new ArrayList<CodeBlock>();
+        var remainingConversions = new ArrayList<CodeBlock>();
+        boolean collectDomainErrors = source.errorRules().stream().anyMatch(rule ->
+                rule.selector().equals("validation") && rule.view().flatMap(InboundHttpAdapterNode.ErrorView::reload).isPresent());
+        if (collectDomainErrors)
+            method.addStatement("var __domainInputs = new $T()", INPUTS.nestedClass("DomainInputs"));
         index = 0;
         var renderer = new MappingGenerator();
         for (var a : endpoint.arguments()) {
@@ -290,9 +296,23 @@ public final class InboundMvcGenerator {
                                     source.name(),
                                     CodeBlock.of("$S", a.target().name()),
                                     0);
-            method.addStatement("var __arg$L = $L", index, converted);
-            arguments.add(CodeBlock.of("__arg$L", index++));
+            var fields = a.source().fields();
+            boolean collect = collectDomainErrors && fields.size() == 2 && fields.getFirst().name().equals("form")
+                    && a.conversion() instanceof ResolvedMapping.Wrap wrap
+                    && wrap.next() instanceof ResolvedMapping.Identity;
+            if (collect) {
+                method.addStatement("var __arg$L = __domainInputs.read($S, () -> $L)",
+                        index, adapterName + "." + source.name() + "." + fields.getLast().name(), converted);
+            } else {
+                remainingConversions.add(CodeBlock.of("var __arg$L = $L", index, converted));
+            }
+            arguments.add(collect && !a.source().optional()
+                    ? CodeBlock.of("$T.requireNonNull(__arg$L)", Objects.class, index)
+                    : CodeBlock.of("__arg$L", index));
+            index++;
         }
+        if (collectDomainErrors) method.addStatement("__domainInputs.check()");
+        for (var conversion : remainingConversions) method.addStatement("$L", conversion);
         var call =
                 CodeBlock.of(
                         "this.$N.execute($L)",

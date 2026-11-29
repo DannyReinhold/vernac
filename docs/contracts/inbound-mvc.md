@@ -179,9 +179,13 @@ the same response. Generated form controls link to their own message using
 `aria-describedby`. Custom templates can read `vernacFieldErrors`, keyed by
 `Adapter.endpoint.field`. Messages contain no submitted text.
 
-Use a `field` clause on a redisplay rule to associate an explicit policy message
-with a control. Other domain failures use the form-wide message. The supplied
-Thymeleaf views escape submitted text and field messages.
+With `when validation then redisplay ...`, direct scalar-to-value-object bindings
+also report independent domain constraints together after wire validation.
+The usecase runs after both stages succeed. Form controls show a safe default
+for these constraint failures. Use a `field` clause to supply the policy message
+for a specific control. Domain failures from inside the usecase have a form-wide
+message unless the policy explicitly assigns a field. The supplied Thymeleaf
+views escape submitted text and field messages.
 
 Routing/content negotiation failures and security filters may reject a request
 before the controller is selected. They keep the framework's HTTP behavior; MVC

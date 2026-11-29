@@ -92,7 +92,8 @@ public final class MvcResponses {
             response.addObject("error", new InboundHttpErrors.Body(reply.code(), reply.message()));
             var fieldErrors = new LinkedHashMap<String, String>();
             if (original instanceof WireValueException wire) fieldErrors.putAll(wire.fieldErrors());
-            if (field != null) {
+            if (original instanceof MvcInputs.RejectedFormValues values) fieldErrors.putAll(values.fieldErrors());
+            if (field != null && (!(original instanceof MvcInputs.RejectedFormValues) || fieldErrors.containsKey(field))) {
                 response.addObject("vernacInvalidField", field);
                 fieldErrors.put(field, reply.message());
             }

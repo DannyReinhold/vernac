@@ -5,6 +5,7 @@ package org.vernac.runtime.http.inbound;
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.jspecify.annotations.*;
+import org.vernac.runtime.DomainValidationException;
 import org.springframework.web.servlet.HandlerMapping;
 
 import java.util.*;
@@ -143,6 +144,36 @@ public final class MvcInputs {
 
         public void check() {
             if (invalid) throw WireValueException.invalidInputs(fieldErrors);
+        }
+    }
+
+    public static final class DomainInputs {
+        private final Map<String, String> fieldErrors = new LinkedHashMap<>();
+
+        public <T extends @Nullable Object> @Nullable T read(String field, Supplier<T> conversion) {
+            try {
+                return conversion.get();
+            } catch (DomainValidationException error) {
+                fieldErrors.put(field, "The value does not meet the field requirements.");
+                return null;
+            }
+        }
+
+        public void check() {
+            if (!fieldErrors.isEmpty()) throw new RejectedFormValues(fieldErrors);
+        }
+    }
+
+    static final class RejectedFormValues extends DomainValidationException {
+        private final Map<String, String> fieldErrors;
+
+        private RejectedFormValues(Map<String, String> fieldErrors) {
+            super("Invalid declared MVC form values");
+            this.fieldErrors = Map.copyOf(fieldErrors);
+        }
+
+        Map<String, String> fieldErrors() {
+            return fieldErrors;
         }
     }
 
