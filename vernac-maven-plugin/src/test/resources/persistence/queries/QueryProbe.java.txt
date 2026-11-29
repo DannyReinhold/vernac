@@ -427,6 +427,17 @@ public final class QueryProbe {
             assertEquals(3, direct.totalElements());
             assertEquals(java.util.List.of("Alpen", "Nordsee"),
                     direct.items().asList().stream().map(card -> card.tourTitle().string()).toList());
+            var cursorReport = new querydemo.usecase.CursorBookingReport(events, bookings);
+            var reportFirst = cursorReport.execute(null, sortLabel);
+            assertEquals("Alpen", reportFirst.items().get(0).tourTitle().string());
+            var reportToken = PageToken.of(reportFirst.nextCursor().orElseThrow().value());
+            var reportSecond = cursorReport.execute(reportToken, sortLabel);
+            var reportThird = cursorReport.execute(PageToken.of(reportSecond.nextCursor().orElseThrow().value()), sortLabel);
+            assertEquals(java.util.Set.copyOf(sortIds.subList(1, 3)), java.util.Set.of(
+                    reportSecond.items().get(0).booking(), reportThird.items().get(0).booking()));
+            assertTrue(reportThird.nextCursor().isEmpty());
+            assertThrows(org.vernac.runtime.pagination.InvalidCursorException.class,
+                    () -> cursorReport.execute(reportToken, Title.of("Other label")));
             var projectedLast = bookings.projectedDetails(sortLabel).page(
                     org.vernac.runtime.pagination.OffsetRequest.ofPage(2, 2)).items().get(0);
             assertEquals(sortIds.getLast(), projectedLast.booking());

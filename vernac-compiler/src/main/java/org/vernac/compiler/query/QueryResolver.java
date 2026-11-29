@@ -59,8 +59,8 @@ public final class QueryResolver {
                 boolean projected = !method.projection().isEmpty();
                 ResolvedType element = target;
                 var projection = new ArrayList<ResolvedQuery.Field>();
-                if (projected && (!method.offset() || singleton))
-                    error(method.location(), "SQL report projections require an offset query returning a value list.");
+                if (projected && (!method.paginated() || singleton))
+                    error(method.location(), "SQL report projections require a paginated query returning a value list.");
                 if(singleton) {
                     if(!target.equals(returns)) error(method.location(),"Optional query result must be the repository aggregate: "+aggregate.name()+"?");
                     if(!method.orders().isEmpty()) error(method.location(),"Optional singleton queries cannot use order by; multiple matches are an error.");

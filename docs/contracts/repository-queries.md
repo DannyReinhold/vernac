@@ -7,7 +7,7 @@ tests are opt-in and must be run against the supported PostgreSQL deployment.
 Existing `byId`, `save` and `delete` remain available. Declarative offset/cursor
 [pagination](pagination.md) is also implemented. Handwritten Java helpers can use the
 explicit [generated JDBC extension capability](repository-extensions.md), which retains
-canonical hydration, scope and return guards. Typed offset report projections are
+canonical hydration, scope and return guards. Typed paginated report projections are
 supported. Repository behavior/implemented-by declarations remain deferred.
 
 ## Declaration and result contract
@@ -150,11 +150,12 @@ field, in constructor order. Each path must match its field's nominal type.
 Nullable paths require optional fields. A selected path can refer to the source
 root or traverse one declared same-scope aggregate reference.
 
-Plain and counted offset queries use the same filter, order and page window as
+Cursor and offset queries use the same filter, order and page window as
 root queries. The generated adapter decodes the selected values and constructs
 the report rows directly. It skips aggregate hydration. For tenant roots, the
 query applies the existing transaction scope and correlates the tenant on every
-related read. Cursor projections are currently unavailable.
+related read. A cursor captures the SQL sort keys, even when the report
+value omits those keys. The final sort key must still be the source ID.
 
 ## Compose a report from several repositories
 

@@ -75,3 +75,5 @@ find offset BookingCards byLabel(Title label)
 
 The page contains report values. Use optional report fields for nullable paths.
 Call the query from native behavior with `byLabelPage: 1 size: 20 label: label`.
+For a cursor report, use `find cursor`, omit `counting`, and call
+`byLabelAfter: after size: 20 label: label`.

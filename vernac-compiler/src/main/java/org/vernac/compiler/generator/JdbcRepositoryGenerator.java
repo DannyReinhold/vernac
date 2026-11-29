@@ -234,9 +234,14 @@ public final class JdbcRepositoryGenerator {
                     ClassName sort=ClassName.get("org.vernac.runtime.jdbc", "JdbcCursorSort");
                     var keys = query.orders().stream().map(order -> cursorSort(plan, sort, order)).toList();
                     impl.addStatement("var __vernacKeys = $L", list(keys));
-                    impl.beginControlFlow("return __vernacRequest ->")
-                            .addStatement("var __vernacPage = store.cursor($S, $S, __vernacWhere, __vernacKeys, __vernacQuery.parameters(), __vernacRequest, maximumPageSize, cursorCodec)",
-                                    plan.repositoryNamespace()+"."+plan.repository().name()+"."+method.name(), schema.fingerprint());
+                    impl.beginControlFlow("return __vernacRequest ->");
+                    String queryName = plan.repositoryNamespace() + "." + plan.repository().name() + "." + method.name();
+                    if (query.projection().isEmpty())
+                        impl.addStatement("var __vernacPage = store.cursor($S, $S, __vernacWhere, __vernacKeys, __vernacQuery.parameters(), __vernacRequest, maximumPageSize, cursorCodec)",
+                                queryName, schema.fingerprint());
+                    else
+                        impl.addStatement("var __vernacPage = store.reportCursor($S, $S, __vernacWhere, __vernacKeys, __vernacQuery.parameters(), __vernacRequest, maximumPageSize, cursorCodec, $L)",
+                                queryName, schema.fingerprint(), reportProjection(plan, query));
                     impl.addStatement("return $T.of($T.of(__vernacPage.items()), __vernacRequest, __vernacPage.nextCursor())",
                             ClassName.get("org.vernac.runtime.pagination", "CursorPage"), result).endControlFlow("");
                 } else {

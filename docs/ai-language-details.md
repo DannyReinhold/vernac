@@ -305,7 +305,7 @@ a unique database constraint. No method-name-derived predicates,
 custom SQL declarations or implicit collection definitions. Offset and cursor
 queries are described in section 23.
 
-Offset queries can return a declared value list using `select id, tour.title`
+Offset and cursor queries can return a declared value list using `select id, tour.title`
 between the parameter declaration and `where`. Select one path per report
 field in its declaration order, with the same nominal type. Nullable paths
 require optional report fields. PostgreSQL supplies these values without

@@ -202,17 +202,26 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
             OffsetRequest request, boolean counting, int maximumPageSize, List<ReportColumn> columns,
             Function<Object[], R> factory) {
         return execute(() -> {
-            var projection = new ArrayList<String>();
-            for (int i = 0; i < columns.size(); i++)
-                projection.add(columns.get(i).expression() + " AS " + q("@report:" + i));
-            return offsetImpl(where, ordering, parameters, request, counting, maximumPageSize, projection,
-                    (rs, index) -> {
-                        var values = new Object[columns.size()];
-                        for (int i = 0; i < columns.size(); i++)
-                            values[i] = readColumn(rs, "@report:" + i, columns.get(i).sqlType());
-                        return factory.apply(values);
-                    });
+            return offsetImpl(where, ordering, parameters, request, counting, maximumPageSize,
+                    reportColumns(columns), reportMapper(columns, factory));
         });
+    }
+
+    private static List<String> reportColumns(List<ReportColumn> columns) {
+        var projection = new ArrayList<String>();
+        for (int i = 0; i < columns.size(); i++)
+            projection.add(columns.get(i).expression() + " AS " + q("@report:" + i));
+        return projection;
+    }
+
+    private static <R> org.springframework.jdbc.core.RowMapper<R> reportMapper(
+            List<ReportColumn> columns, Function<Object[], R> factory) {
+        return (rs, index) -> {
+            var values = new Object[columns.size()];
+            for (int i = 0; i < columns.size(); i++)
+                values[i] = readColumn(rs, "@report:" + i, columns.get(i).sqlType());
+            return factory.apply(values);
+        };
     }
 
     private <R> OffsetWindow<R> offsetImpl(String where, String ordering, SqlParameterSource parameters,
@@ -255,14 +264,31 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
     public CursorWindow<A> cursor(String queryName, String modelFingerprint, String where,
             List<JdbcCursorSort> sorting, SqlParameterSource parameters, CursorRequest request,
             int maximumPageSize, JdbcCursorCodec codec) {
-        return execute(()->cursorImpl(queryName,modelFingerprint,where,sorting,parameters,request,maximumPageSize,codec));
+        return execute(() -> {
+            var table = tables.get(root.table());
+            var window = cursorImpl(queryName, modelFingerprint, where, sorting, parameters, request,
+                    maximumPageSize, codec, List.of(), (rs, index) -> readRow(table, rs));
+            return new CursorWindow<>(restoreRoots(window.items()), window.nextCursor());
+        });
     }
-    private CursorWindow<A> cursorImpl(String queryName,String modelFingerprint,String where,
-            List<JdbcCursorSort> sorting,SqlParameterSource parameters,CursorRequest request,int maximumPageSize,JdbcCursorCodec codec) {
+
+    public <R> CursorWindow<R> reportCursor(String queryName, String modelFingerprint, String where,
+            List<JdbcCursorSort> sorting, SqlParameterSource parameters, CursorRequest request,
+            int maximumPageSize, JdbcCursorCodec codec, List<ReportColumn> columns, Function<Object[], R> factory) {
+        return execute(() -> cursorImpl(queryName, modelFingerprint, where, sorting, parameters, request,
+                maximumPageSize, codec, reportColumns(columns), reportMapper(columns, factory)));
+    }
+
+    private record CursorRow<R>(R item, List<Object> keys) {}
+
+    private <R> CursorWindow<R> cursorImpl(String queryName, String modelFingerprint, String where,
+            List<JdbcCursorSort> sorting, SqlParameterSource parameters, CursorRequest request,
+            int maximumPageSize, JdbcCursorCodec codec, List<String> reportProjection,
+            org.springframework.jdbc.core.RowMapper<R> mapper) {
         requireTransaction(); Objects.requireNonNull(request).size().checkMaximum(maximumPageSize);
         if(sorting.isEmpty()) throw new PaginationContractException("Cursor pagination requires explicit sorting");
         Table rootTable=tables.get(root.table());
-        List<String> keys = new ArrayList<>(), expressions = new ArrayList<>();
+        List<String> keys = new ArrayList<>(), expressions = new ArrayList<>(), keyTypes = new ArrayList<>();
         List<Boolean> descending = new ArrayList<>(), strings = new ArrayList<>();
         Map<String, JdbcCursorSort.ProjectedKey> projected = new LinkedHashMap<>();
         for (var sort : sorting) {
@@ -270,14 +296,16 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
             for (int i = 0; i < columns.size(); i++) {
                 String column = columns.get(i);
                 if (sort.projected().isEmpty()) {
-                    if (rootTable.columns().stream().noneMatch(c -> c.name().equals(column)))
-                        throw new PaginationContractException("Unknown cursor storage key");
+                    var stored = rootTable.columns().stream().filter(c -> c.name().equals(column)).findFirst()
+                            .orElseThrow(() -> new PaginationContractException("Unknown cursor storage key"));
+                    keyTypes.add(stored.sqlType());
                     keys.add(column);
                     expressions.add(q(column));
                 } else {
                     String alias = "@cursorKey:" + keys.size();
                     var key = sort.projected().get(i);
                     projected.put(alias, key);
+                    keyTypes.add(key.sqlType());
                     keys.add(alias);
                     expressions.add(key.expression());
                 }
@@ -305,27 +333,28 @@ public final class JdbcAggregateStore<A extends AggregateRoot<?>> {
             boundary="("+String.join(" OR ",alternatives)+")";
         }
         String condition=where.isEmpty()?boundary:boundary.isEmpty()?where:"("+where+") AND "+boundary;
-        String columns=String.join(", ",rootTable.columns().stream().map(c->q(c.name())).toList());
-        String ordering=String.join(", ",sorting.stream().map(JdbcCursorSort::sql).toList());
-        bound.addValue("__vernacLimit",(long)request.pageSize()+1);
-        var projection = new StringBuilder(columns);
-        projected.forEach((alias, key) -> projection.append(", ").append(key.expression()).append(" AS ").append(q(alias)));
-        var rows=jdbc.query("SELECT "+projection+" FROM "+root.table()+" WHERE "+scopedWhere(condition)
-                +" ORDER BY "+ordering+" LIMIT :__vernacLimit",bound,(rs,n)-> {
-                    var row = readRow(rootTable, rs);
-                    for (var key : projected.entrySet())
-                        row.put(key.getKey(), readColumn(rs, key.getKey(), key.getValue().sqlType()));
-                    return row;
+        var columns = reportProjection.isEmpty()
+                ? new ArrayList<>(rootTable.columns().stream().map(c -> q(c.name())).toList())
+                : new ArrayList<>(new LinkedHashSet<>(keys.stream().filter(key -> !projected.containsKey(key)).map(JdbcRows::q).toList()));
+        columns.addAll(reportProjection);
+        projected.forEach((alias, key) -> columns.add(key.expression() + " AS " + q(alias)));
+        String ordering = String.join(", ", sorting.stream().map(JdbcCursorSort::sql).toList());
+        bound.addValue("__vernacLimit", (long) request.pageSize() + 1);
+        var rows = jdbc.query("SELECT " + String.join(", ", columns) + " FROM " + root.table()
+                + " WHERE " + scopedWhere(condition) + " ORDER BY " + ordering + " LIMIT :__vernacLimit",
+                bound, (rs, n) -> {
+                    if (n >= request.pageSize()) return null;
+                    var values = new ArrayList<Object>();
+                    if (n == request.pageSize() - 1)
+                        for (int i = 0; i < keys.size(); i++)
+                            values.add(Objects.requireNonNull(readColumn(rs, keys.get(i), keyTypes.get(i)),
+                                    "Required cursor key is absent"));
+                    return new CursorRow<>(Objects.requireNonNull(mapper.mapRow(rs, n)), values);
                 });
-        var roots=rows.stream().limit(request.pageSize()).toList();
-        var items=restoreRoots(roots);
-        Optional<PageCursor> next=Optional.empty();
-        if(rows.size()>request.pageSize()) {
-            var last=roots.getLast();
-            List<Object> values=keys.stream().map(k->Objects.requireNonNull(last.get(k),"Required cursor key is absent")).toList();
-            next=Optional.of(codec.seal(context,values));
-        }
-        return new CursorWindow<>(items,next);
+        var page = rows.stream().filter(Objects::nonNull).toList();
+        var next = rows.size() > request.pageSize()
+                ? Optional.of(codec.seal(context, page.getLast().keys())) : Optional.<PageCursor>empty();
+        return new CursorWindow<>(page.stream().map(CursorRow::item).toList(), next);
     }
     public A save(A aggregate) {
         org.vernac.runtime.BehaviorModification.requireOutsideCandidate();

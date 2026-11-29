@@ -51,9 +51,10 @@ public final class TenantProbe {
             assertEquals(2, report.totalElements());
             assertEquals("Own", report.items().get(0).title().string());
             assertEquals(0, entries.projected(Title.of("Foreign")).page(page).totalElements());
-            var first = entries.ordered().page(CursorRequest.first(1));
+            var first = entries.projectedCursor().page(CursorRequest.first(1));
+            assertEquals("Own", first.items().get(0).title().string());
             var next = first.nextCursor().orElseThrow();
-            var second = entries.ordered().page(CursorRequest.after(next, 1));
+            var second = entries.projectedCursor().page(CursorRequest.after(next, 1));
             assertNotEquals(first.items().get(0).id(), second.items().get(0).id());
             assertTrue(second.nextCursor().isEmpty());
             return next;
@@ -62,7 +63,8 @@ public final class TenantProbe {
             var page = OffsetRequest.ofPage(1, 1);
             assertEquals(1, entries.named(Title.of("Foreign")).page(page).totalElements());
             assertEquals(0, entries.named(Title.of("Own")).page(page).totalElements());
-            assertThrows(InvalidCursorException.class, () -> entries.ordered().page(CursorRequest.after(token, 1)));
+            assertEquals("Foreign", entries.projectedCursor().page(CursorRequest.first(1)).items().get(0).title().string());
+            assertThrows(InvalidCursorException.class, () -> entries.projectedCursor().page(CursorRequest.after(token, 1)));
             return true;
         });
     }

@@ -44,5 +44,6 @@ repository ReportEntryRepository for ReportEntry {
         where invoice.title = :title order by invoice.title, id counting;
     find offset ReportEntries named(Title title)
         where invoice.title = :title order by invoice.title, id counting;
+    find cursor ReportRows projectedCursor() select id, invoice.title order by invoice.title, id;
     find cursor ReportEntries ordered() order by invoice.title, id;
 }

@@ -121,6 +121,8 @@ repository BookingRepository for Booking {
         where label = :label order by tour.createdAt asc, id;
     find offset BookingCards projected(Title label)
         select id, tour.title where label = :label order by tour.title, id counting;
+    find cursor BookingCards projectedCursor(Title label)
+        select id, tour.title where label = :label order by tour.title, tour.createdAt, id;
     find offset BookingDetails projectedDetails(Title label)
         select id, alternative.title, tour.status, tour.createdAt
         where label = :label order by alternative.title, id;
@@ -148,5 +150,11 @@ value BookingDetail(BookingId booking, Title? alternative, Status tourStatus, In
 usecase DatabaseBookingReport(Title label) returns counted offset BookingCards uses BookingRepository behavior {
     execute vernac {
         return bookingRepository projectedPage: 1 size: 2 label: label.
+    }
+}
+
+usecase CursorBookingReport(PageToken? after, Title label) returns cursor BookingCards uses BookingRepository behavior {
+    execute vernac {
+        return bookingRepository projectedCursorAfter: after size: 1 label: label.
     }
 }
