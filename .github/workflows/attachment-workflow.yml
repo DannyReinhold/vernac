@@ -70,7 +70,7 @@ jobs:
           for report in Path('.').glob('**/surefire-reports/TEST-*.xml'):
               for case in ET.parse(report).getroot().findall('testcase'):
                   if not any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped')):
-                      expected.discard(case.attrib['name'])
+                      expected.discard(case.attrib['name'].partition('(')[0])
           assert not expected, f'Missing real service results: {sorted(expected)}'
           PY
       - name: Service diagnostics
