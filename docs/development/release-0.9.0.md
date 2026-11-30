@@ -210,11 +210,61 @@ Treat native writes to `mut T?` as a release blocker for the new language defaul
   metadata with the bundled MCP client tests and a runner consuming it
   for both commands, including workspace authorization on test execution.
 
+## M5b · PostgreSQL storage verification and migration reconciliation
+
+The Axiomant 0.8.0 upgrade exposed independent gaps in preflight, migration
+history, and diagnostics. Keep producer and worker checks fail-closed.
+
+- **Build/CI gate.** Derive expected event storage and delivery requirements
+  from the resolved PostgreSQL application model, including participating
+  modules and configured migration locations. Reuse the contract in a
+  dedicated CI gate built on `vernac:schema-check` and Flyway replay on a
+  disposable PostgreSQL instance. Surface source-level requirements and
+  available history evidence in the PostgreSQL check profile without a live
+  database. Report separately when a catalog check has not been run. A domain
+  profile or application without deferred listeners must not acquire an
+  unconditional delivery-table dependency.
+- **Reconcile adopted migrations.** Add a preview-first reconciliation path
+  that replays the configured migration chain in a disposable database,
+  inspects the catalog and maps owned objects to stable Vernac identities.
+  Use an explicit, reviewed baseline carrying the covered migration
+  provenance and history parent fingerprint. Register it without rewriting
+  historical SQL or applying SQL to application databases. Verify that
+  subsequent candidate generation uses the reconciled state, not the current
+  model as a presumed baseline. Reject ambiguous identities, unsupported
+  owned drift, or changes to the covered migration chain. Preserve real
+  backfill, conversion and destructive-change review requirements.
+- **Complete diagnostics.** Inventory independently detectable storage
+  mismatches and missing transformation inputs before producing candidates.
+  Report a missing table once, and report missing or incompatible columns
+  on existing tables. Keep planner policy errors distinct from replayed
+  catalog findings. Allow replay inspection even when model and snapshot
+  differ, so a failed precondition does not hide catalog differences.
+  Include stable identity, physical name, expected/observed contract, and
+  remediation in deterministic output. Redact connection details and data.
+- **Runtime diagnostics.** Replace generic origin-migration messages with
+  the failed capability when the catalog evidence is available. Distinguish
+  missing tables, missing columns, wrong type/nullability, incompatible
+  RLS and catalog access failures. Verify delivery keys and claim/lease
+  requirements against the current JDBC contract. Preserve producer/worker
+  fail-closed behavior and claim/lease semantics.
+
+**Exit:** Replay a fixture containing handwritten Flyway SQL without Vernac
+history entries. Show that reconciliation removes a false backfill demand
+for existing Budget columns and still requires an expression for a genuinely
+new required column on an existing table. In a combined failure report, show
+a missing Budget column, `@event:RunStateChanged`, and `@delivery` together.
+Cover incompatible delivery tenant ID/RLS, an already valid handwritten
+delivery table, edited migrations after reconciliation, and a rejected
+reconciliation that leaves the history intact. Verify the gate catches the
+storage failure before first event persistence. Run equivalent checks against
+the Axiomant migration fixture where available.
+
 ## M6 · Release candidate verification
 
 - M1 starts after M0. M2 and the independent parts of M5 can proceed once
   the 0.8.0 baseline is captured. M3 builds on the MVC model contract.
-  M4 depends on M2 and M3. Verify the integrated Axiomant flow before
+  M4 depends on M2 and M3. Verify the integrated Axiomant flow and the M5b storage gate before
   candidate sign-off.
 - Run the repository build and regression suite, wizard builds, editor
   compatibility checks, example smoke tests, and published-artifact
