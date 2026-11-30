@@ -27,7 +27,7 @@ public class VernacTextDocumentService implements TextDocumentService {
     private static final Set<String> DSL_KEYWORDS = Set.of(
             "role", "permission", "requires", "authenticated", "all", "any",
             "term", "description", "example", "note", "GET", "POST", "PUT", "PATCH", "DELETE",
-            "application", "activate", "bind", "to", "module", "export", "rejection", "integration", "invalid", "request", "validation", "found", "optimistic", "conflict", "domain", "when", "then", "otherwise", "default", "reject", "fail", "local", "remote", "unknown", "status",
+            "application", "activate", "bind", "to", "module", "export", "binary", "upload", "maxBytes", "reserve", "version", "fileField", "rejection", "integration", "invalid", "request", "validation", "found", "optimistic", "conflict", "domain", "when", "then", "otherwise", "default", "reject", "fail", "local", "remote", "unknown", "status",
             "client", "base", "body", "response", "errors", "path", "query", "header",
             "counted", "cursor", "offset", "counting", "where", "and", "or", "not", "order", "asc", "desc", "is", "absent", "present", "like", "contains", "starts", "ends", "with",
             "namespace", "package", "import", "as", "id",
@@ -39,7 +39,7 @@ public class VernacTextDocumentService implements TextDocumentService {
             "empty", "submit", "textField", "label", "button", "variant", "pagination", "link", "at",
             "group", "style", "copy", "placeholder", "maxLength", "textarea", "inputField", "rows", "initial",
             "checkbox", "hiddenField", "selectField", "radioGroup", "option", "options", "blank", "many",
-            "multiSelect", "checkboxGroup",
+            "multiSelect", "checkboxGroup", "slot", "fill", "send", "field",
             "usecase", "use", "uses", "returns", "execute", "listener",
             "vernac", "let", "match", "suite", "scenario", "profile", "given", "expect", "rejects"
     );

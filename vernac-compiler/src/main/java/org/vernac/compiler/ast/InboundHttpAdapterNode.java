@@ -59,9 +59,25 @@ public record InboundHttpAdapterNode(
             Optional<String> absentView,
             Optional<String> attachment,
             Optional<String> contentField,
-            boolean generated) {}
+            Optional<String> attachmentName,
+            boolean binary,
+            boolean generated) {
+        public boolean fileResponse() {
+            return attachment.isPresent() || attachmentName.isPresent();
+        }
+    }
 
-    public record ErrorView(Optional<String> template, Optional<String> reload) {}
+    public record ErrorView(Optional<String> template, Optional<String> reload, List<String> fields) {
+        public ErrorView { fields = List.copyOf(fields); }
+        public ErrorView(Optional<String> template, Optional<String> reload) {
+            this(template, reload, List.of());
+        }
+    }
+
+    public record Upload(String part, int maximumBytes, String dependency,
+                         List<MappingAssignmentNode> arguments, String versionField) {
+        public Upload { arguments = List.copyOf(arguments); }
+    }
 
     public record Endpoint(
             SourceLocation location,
@@ -78,7 +94,8 @@ public record InboundHttpAdapterNode(
             Optional<Integer> absentStatus,
             Optional<String> errorImplementation,
             List<ErrorRule> errorRules,
-            Optional<View> view) {
+            Optional<View> view,
+            Optional<Upload> upload) {
         public Endpoint(
                 SourceLocation location,
                 String name,
@@ -109,6 +126,7 @@ public record InboundHttpAdapterNode(
                     absentStatus,
                     errorImplementation,
                     errorRules,
+                    Optional.empty(),
                     Optional.empty());
         }
     }
@@ -155,7 +173,7 @@ public record InboundHttpAdapterNode(
             String name,
             String externalName,
             Optional<String> defaultValue,
-            boolean sensitive, boolean blankAbsent, int maximum) {
+            boolean sensitive, boolean blankAbsent, int maximum, boolean structured) {
         public boolean repeated() { return maximum > 0; }
         public Binding(
                 SourceLocation location,
@@ -163,7 +181,7 @@ public record InboundHttpAdapterNode(
                 TypeNode type,
                 String name,
                 String externalName) {
-            this(location, kind, type, name, externalName, Optional.empty(), false, false, 0);
+            this(location, kind, type, name, externalName, Optional.empty(), false, false, 0, false);
         }
     }
 }

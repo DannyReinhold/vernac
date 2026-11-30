@@ -128,6 +128,9 @@ class TenantGeneratedPostgresTest {
     void repositoryExtensionsRetainScopeAcrossPooledConcurrencyAndCanonicalWrites() throws Exception {database("extensionPool",false);}
     @Test @EnabledIfEnvironmentVariable(named="VERNAC_PG_TEST_URL",matches=".+")
     void repositoryExtensionCapabilityIsAvailableThroughJdkRepositoryProxiesWithoutAnAmbientTransaction() throws Exception {database("extensionProxy",false);}
+    @Test @EnabledIfEnvironmentVariable(named="VERNAC_PG_TEST_URL", matches=".+")
+    void generatedRelatedQueriesAndReferencesRemainTenantScoped() throws Exception { database("relatedQueries", false); }
+
     private void evolve(DataSource owner, SchemaModel schema) throws Exception {
         var tables=schema.tables().stream().map(t->{
             if(!t.name().equals("Invoice"))return t;

@@ -27,6 +27,12 @@ example applications and generated Java out of the initial context. If a discrep
 remains, use a compiler diagnostic to choose one matching contract section or ask the
 application owner about the domain rule.
 
+A harness can assign a Vernac MCP role when it launches each agent. Use
+a policy file to map your own role names to write areas and a tool allowlist.
+The agent receives a smaller tool list and immediate feedback on edits outside
+its assignment. Keep working-tree gates in the harness. See the
+[role configuration](../ai-tools-reference.md#define-harness-roles).
+
 ## Copy this prompt into your agent
 
 ~~~text

@@ -7,6 +7,7 @@ import com.palantir.javapoet.*;
 import org.jspecify.annotations.NullMarked;
 import org.vernac.compiler.ast.*;
 import org.vernac.compiler.inbound.*;
+import org.vernac.compiler.mapping.ResolvedMapping;
 import org.vernac.compiler.pipeline.ResolvedProject;
 
 import java.util.*;
@@ -58,10 +59,28 @@ public final class InboundMvcGenerator {
                             Objects.class,
                             dependency.field().name());
         }
+        if (plan.endpoints().stream().anyMatch(endpoint -> endpoint.upload() != null || endpoint.source().view()
+                .map(InboundHttpAdapterNode.View::binary).orElse(false))) {
+            var storage = ClassName.get("org.vernac.runtime.http.inbound", "AttachmentStorage");
+            type.addField(storage, "__attachmentStorage", Modifier.PRIVATE, Modifier.FINAL);
+            constructor.addParameter(storage, "__attachmentStorage")
+                    .addStatement("this.__attachmentStorage = $T.requireNonNull(__attachmentStorage)", Objects.class);
+        }
+        if (plan.endpoints().stream().anyMatch(endpoint -> endpoint.upload() != null)) {
+            var exclusion = ClassName.get("org.vernac.runtime.http.inbound", "AttachmentUpload", "Exclusion");
+            type.addField(FieldSpec.builder(exclusion, "__uploadExclusion", Modifier.PRIVATE)
+                    .initializer("tenant -> () -> {}").build());
+            type.addMethod(MethodSpec.methodBuilder("__configureUploadExclusion")
+                    .addAnnotation(AnnotationSpec.builder(ClassName.get(
+                            "org.springframework.beans.factory.annotation", "Autowired"))
+                            .addMember("required", "false").build())
+                    .addParameter(exclusion, "exclusion")
+                    .addStatement("this.__uploadExclusion = exclusion").build());
+        }
         type.addMethod(constructor.build());
         for (var endpoint : plan.endpoints()) {
-            type.addMethod(entry(adapter, endpoint.source()));
-            type.addMethod(loader(endpoint, mappings));
+            type.addMethod(entry(adapter, endpoint));
+            type.addMethod(loader(adapter.name(), endpoint, mappings));
         }
         for (var endpoint : adapter.endpoints()) {
             if (!endpoint.dependency().isEmpty()) continue;
@@ -179,21 +198,24 @@ public final class InboundMvcGenerator {
     }
 
     private MethodSpec entry(
-            InboundHttpAdapterNode adapter, InboundHttpAdapterNode.Endpoint source) {
+            InboundHttpAdapterNode adapter, ResolvedInbound.Endpoint endpoint) {
+        var source = endpoint.source();
         var mapping =
                 AnnotationSpec.builder(annotation("RequestMapping"))
                         .addMember(
                                 "path", "$S", InboundResolver.join(adapter.base(), source.route()))
                         .addMember("method", "$T.$L", annotation("RequestMethod"), source.verb())
-                        .addMember("produces", "$S", source.view().flatMap(InboundHttpAdapterNode.View::attachment).isPresent()
-                                ? "text/plain" : "text/html");
-        if (source.bindings().stream().anyMatch(b -> b.kind().equals("form")))
+                        .addMember("produces", "$S", source.view().map(InboundHttpAdapterNode.View::fileResponse).orElse(false)
+                                ? (source.view().orElseThrow().binary() ? "application/octet-stream" : "text/plain") : "text/html");
+        if (endpoint.upload() != null)
+            mapping.addMember("consumes", "$S", "multipart/form-data");
+        else if (source.bindings().stream().anyMatch(b -> b.kind().equals("form")))
             mapping.addMember("consumes", "$S", "application/x-www-form-urlencoded");
         var contract = AnnotationSpec.builder(ClassName.get("org.vernac.runtime.http.inbound", "MvcFormContract"));
         for (var binding : source.bindings()) {
             if (binding.kind().equals("form") || binding.kind().equals("query"))
                 contract.addMember(binding.kind(), "$S", binding.externalName());
-            if (source.view().flatMap(InboundHttpAdapterNode.View::attachment).isPresent()
+            if (source.view().map(InboundHttpAdapterNode.View::fileResponse).orElse(false)
                     && binding.kind().equals("form") && binding.type().name().equals("UUID"))
                 contract.addMember("canonicalUuids", "$S", binding.externalName());
         }
@@ -207,7 +229,7 @@ public final class InboundMvcGenerator {
         InboundAccessGenerator.requireAuthentication(adapter, method);
         method.addStatement("var inputs = $T.empty()", INPUTS)
                         .beginControlFlow("try");
-        method.addStatement("inputs = $T.capture(request, $L)", INPUTS, bindings(source.bindings()))
+        method.addStatement("inputs = $T.capture(request, $L)", INPUTS, bindings(source.bindings(), endpoint.rows(), adapter.name() + "." + source.name()))
                 .addStatement("return __$N(inputs, request)", source.name())
                 .nextControlFlow("catch ($T error)", Exception.class)
                 .addStatement("return __failure($S, inputs, error, request)", source.name())
@@ -215,7 +237,7 @@ public final class InboundMvcGenerator {
         return method.build();
     }
 
-    private MethodSpec loader(ResolvedInbound.Endpoint endpoint, ClassName mappings) {
+    private MethodSpec loader(String adapterName, ResolvedInbound.Endpoint endpoint, ClassName mappings) {
         var source = endpoint.source();
         var view = source.view().orElseThrow();
         var method =
@@ -224,44 +246,64 @@ public final class InboundMvcGenerator {
                         .returns(VIEW)
                         .addParameter(INPUTS, "inputs")
                         .addParameter(REQUEST, "request")
-                        .addStatement("inputs.check()");
+                        .addStatement("var __validation = inputs.validation()");
         Map<String, String> variables = new HashMap<>();
+        if (endpoint.upload() != null) {
+            method.addException(java.io.IOException.class).addException(ClassName.get("jakarta.servlet", "ServletException"));
+            variables.put("upload.version", "__uploadedVersion");
+        }
         int index = 0;
         for (var b : source.bindings()) {
+            variables.put(b.kind() + "." + b.name(), "__wire" + index);
+            if (b.structured()) {
+                index++;
+                continue;
+            }
             var scalar =
                     org.vernac.compiler.symbols.BuiltinTypes.find(b.type().name()).orElseThrow();
             var java = TypeName.get(scalar);
-            variables.put(b.kind() + "." + b.name(), "__wire" + index);
             String key = b.kind() + "." + b.externalName();
+            var wireValues = ClassName.get("org.vernac.runtime.http.inbound", "WireValues");
+            CodeBlock parsed;
             if (b.repeated())
-                method.addStatement("var __wire$L = inputs.repeated($S).stream().map(value -> ($T) $T.parse($S, value)).toList()",
-                        index, key, java.box(), ClassName.get("org.vernac.runtime.http.inbound", "WireValues"), b.type().name());
+                parsed = CodeBlock.of("inputs.repeated($S).stream().map(value -> ($T) $T.parse($S, value)).toList()",
+                        key, java.box(), wireValues, b.type().name());
             else if (b.type().isOptional())
-                method.addStatement(
-                        "$T<$T> __wire$L = inputs.optional($S).map(value -> ($T) $T.parse($S,"
-                            + " value))",
-                        Optional.class,
-                        java.box(),
-                        index,
-                        key,
-                        java.box(),
-                        ClassName.get("org.vernac.runtime.http.inbound", "WireValues"),
-                        b.type().name());
+                parsed = CodeBlock.of("inputs.optional($S).map(value -> ($T) $T.parse($S, value))",
+                        key, java.box(), wireValues, b.type().name());
             else
-                method.addStatement(
-                        "$T __wire$L = ($T) $T.parse($S, inputs.required($S, $L))",
-                        java,
-                        index,
-                        java.box(),
-                        ClassName.get("org.vernac.runtime.http.inbound", "WireValues"),
-                        b.type().name(),
-                        key,
-                        b.defaultValue()
-                                .map(s -> CodeBlock.of("$S", s))
-                                .orElse(CodeBlock.of("null")));
+                parsed = CodeBlock.of("($T) $T.parse($S, inputs.required($S, $L))",
+                        java.box(), wireValues, b.type().name(), key,
+                        b.defaultValue().map(s -> CodeBlock.of("$S", s)).orElse(CodeBlock.of("null")));
+            var field = b.kind().equals("form")
+                    ? CodeBlock.of("$S", adapterName + "." + source.name() + "." + b.name())
+                    : CodeBlock.of("null");
+            method.addStatement("var __captured$L = __validation.read($S, $L, () -> $L)",
+                    index++, key, field, parsed);
+        }
+        method.addStatement("__validation.check()");
+        index = 0;
+        for (var binding : source.bindings()) {
+            if (binding.structured()) {
+                var row = endpoint.rows().get(binding.name());
+                String fieldScope = adapterName + "." + source.name() + "." + binding.name();
+                method.addStatement("var __wire$L = inputs.rows($S).construct($S, row -> $L)",
+                        index, fieldScope, fieldScope, constructRow(row, ""));
+            } else if (binding.repeated() || binding.type().isOptional())
+                method.addStatement("var __wire$L = $T.requireNonNull(__captured$L)", index, Objects.class, index);
+            else
+                method.addStatement("$T __wire$L = $T.requireNonNull(__captured$L)",
+                        TypeName.get(org.vernac.compiler.symbols.BuiltinTypes.find(binding.type().name()).orElseThrow()),
+                        index, Objects.class, index);
             index++;
         }
         var arguments = new ArrayList<CodeBlock>();
+        var remainingConversions = new ArrayList<CodeBlock>();
+        var uploadConversions = new ArrayList<CodeBlock>();
+        boolean collectDomainErrors = source.errorRules().stream().anyMatch(rule ->
+                rule.selector().equals("validation") && rule.view().flatMap(InboundHttpAdapterNode.ErrorView::reload).isPresent());
+        if (collectDomainErrors)
+            method.addStatement("var __domainInputs = new $T()", INPUTS.nestedClass("DomainInputs"));
         index = 0;
         var renderer = new MappingGenerator();
         for (var a : endpoint.arguments()) {
@@ -269,34 +311,48 @@ public final class InboundMvcGenerator {
                 arguments.add(CodeBlock.of("null"));
                 continue;
             }
-            CodeBlock input = InboundHttpGenerator.input(a.source(), variables);
-            CodeBlock converted =
-                    a.source().optional()
-                            ? CodeBlock.of(
-                                    "$L.map(value -> $L).orElse(null)",
-                                    input,
-                                    renderer.convert(
-                                            a.conversion(),
-                                            CodeBlock.of("value"),
-                                            mappings,
-                                            source.name(),
-                                            CodeBlock.of("$S", a.target().name()),
-                                            0))
-                            : renderer.convert(
-                                    a.conversion(),
-                                    input,
-                                    mappings,
-                                    source.name(),
-                                    CodeBlock.of("$S", a.target().name()),
-                                    0);
-            method.addStatement("var __arg$L = $L", index, converted);
-            arguments.add(CodeBlock.of("__arg$L", index++));
+            CodeBlock converted = argumentValue(a, variables, renderer, mappings, source.name());
+            var fields = a.source().fields();
+            boolean collect = collectDomainErrors && fields.size() == 2 && fields.getFirst().name().equals("form")
+                    && a.conversion() instanceof ResolvedMapping.Wrap wrap
+                    && wrap.next() instanceof ResolvedMapping.Identity;
+            if (collect) {
+                method.addStatement("var __arg$L = __domainInputs.read($S, () -> $L)",
+                        index, adapterName + "." + source.name() + "." + fields.getLast().name(), converted);
+            } else {
+                var conversions = fields.getFirst().name().equals("upload") ? uploadConversions : remainingConversions;
+                conversions.add(CodeBlock.of("var __arg$L = $L", index, converted));
+            }
+            arguments.add(collect && !a.source().optional()
+                    ? CodeBlock.of("$T.requireNonNull(__arg$L)", Objects.class, index)
+                    : CodeBlock.of("__arg$L", index));
+            index++;
         }
+        if (collectDomainErrors) method.addStatement("__domainInputs.check()");
+        for (var conversion : remainingConversions) method.addStatement("$L", conversion);
         var call =
                 CodeBlock.of(
                         "this.$N.execute($L)",
                         endpoint.dependency().field().name(),
                         CodeBlock.join(arguments, ", "));
+        if (endpoint.upload() != null) {
+            var upload = source.upload().orElseThrow();
+            var attached = ClassName.get("org.vernac.runtime.http.inbound", "AttachmentUpload");
+            var reservationArgs = endpoint.upload().arguments().stream()
+                    .map(a -> argumentValue(a, variables, renderer, mappings, source.name())).toList();
+            var submission = CodeBlock.builder()
+                    .add("$T.submit($T.requiredPart(request, $S), $L, this.__attachmentStorage, this.__uploadExclusion, ",
+                            attached, attached, upload.part(), upload.maximumBytes())
+                    .add("() -> this.$N.execute($L).$N(), __uploadedVersion -> {\n",
+                            endpoint.upload().reservation().field().name(), CodeBlock.join(reservationArgs, ", "),
+                            upload.versionField())
+                    .indent();
+            for (var conversion : uploadConversions) submission.add("$L;\n", conversion);
+            if (endpoint.result() == null)
+                submission.add("$L;\nreturn $T.TRUE;\n", call, Boolean.class);
+            else submission.add("return $L;\n", call);
+            call = submission.unindent().add("})").build();
+        }
         boolean optional =
                 endpoint.dependency()
                         .usecase()
@@ -320,7 +376,14 @@ public final class InboundMvcGenerator {
                 : optional ? CodeBlock.of("__result.orElseThrow()") : CodeBlock.of("__result");
         if (endpoint.response() != null)
             model = CodeBlock.of("$T.$N($L)", mappings, endpoint.response().source().name(), model);
-        if (view.attachment().isPresent())
+        if (view.binary()) {
+            CodeBlock resultModel = model;
+            CodeBlock filename = view.attachmentName()
+                    .map(name -> CodeBlock.of("$L.$N()", resultModel, name))
+                    .orElseGet(() -> CodeBlock.of("$S", view.attachment().orElseThrow()));
+            method.addStatement("return $T.approvedAttachment(this.__attachmentStorage, () -> $T.of(new $T.ApprovedVersion($L.$N(), $L))).orElseThrow()",
+                    RESPONSES, Optional.class, RESPONSES, model, view.contentField().orElseThrow(), filename);
+        } else if (view.attachment().isPresent())
             method.addStatement("return $T.attachment($S, $L.$N())", RESPONSES, view.attachment().get(),
                     optional ? "__result.orElseThrow()" : "__result", view.contentField().orElseThrow());
         else if (endpoint.redirect() != null) {
@@ -346,6 +409,17 @@ public final class InboundMvcGenerator {
                     view.modelName().map(s -> CodeBlock.of("$S", s)).orElse(CodeBlock.of("null")),
                     model);
         return method.build();
+    }
+
+    private CodeBlock argumentValue(ResolvedInbound.Argument argument, Map<String, String> variables,
+            MappingGenerator renderer, ClassName mappings, String operation) {
+        if (argument.source() == null) return CodeBlock.of("null");
+        var input = InboundHttpGenerator.input(argument.source(), variables);
+        var location = CodeBlock.of("$S", argument.target().name());
+        if (!argument.source().optional())
+            return renderer.convert(argument.conversion(), input, mappings, operation, location, 0);
+        return CodeBlock.of("$L.map(value -> $L).orElse(null)", input,
+                renderer.convert(argument.conversion(), CodeBlock.of("value"), mappings, operation, location, 0));
     }
 
     private CodeBlock redirectPath(ResolvedInbound.Redirect redirect, String operation, Map<String, String> variables,
@@ -400,6 +474,10 @@ public final class InboundMvcGenerator {
         for (var endpoint : adapter.endpoints())
             if (!endpoint.errorRules().isEmpty() || endpoint.errorImplementation().isPresent()) {
                 method.beginControlFlow("if (endpoint.equals($S))", endpoint.name());
+                var rowBindings = rowErrorBindings(adapter, endpoint, project);
+                if (!rowBindings.isEmpty())
+                    method.addStatement("error = inputs.mapRowRejection(error, $T.ofEntries($L))",
+                            Map.class, CodeBlock.join(rowBindings, ", "));
                 rules(method, adapter, endpoint.errorRules(), project);
                 endpoint.errorImplementation()
                         .ifPresent(
@@ -438,6 +516,25 @@ public final class InboundMvcGenerator {
         return method.build();
     }
 
+    private List<CodeBlock> rowErrorBindings(InboundHttpAdapterNode adapter,
+                                            InboundHttpAdapterNode.Endpoint endpoint, ResolvedProject project) {
+        var resolved = project.inboundAdapters().get(adapter).endpoints().stream()
+                .filter(candidate -> candidate.source() == endpoint).findFirst().orElse(null);
+        if (resolved == null || resolved.rows().isEmpty()) return List.of();
+        var entries = new ArrayList<CodeBlock>();
+        for (var argument : resolved.arguments()) {
+            if (argument.source() == null || !(argument.conversion() instanceof ResolvedMapping.Elements conversion)
+                    || conversion.target().set() || !(conversion.element() instanceof ResolvedMapping.Identity)) continue;
+            var path = argument.source().fields();
+            if (path.size() != 2 || !path.getFirst().name().equals("form")) continue;
+            String name = path.getLast().name();
+            if (resolved.rows().containsKey(name))
+                entries.add(CodeBlock.of("$T.entry($S, $S)", Map.class, argument.target().name(),
+                        adapter.name() + "." + endpoint.name() + "." + name));
+        }
+        return entries;
+    }
+
     private void rules(
             MethodSpec.Builder method,
             InboundHttpAdapterNode adapter,
@@ -461,14 +558,24 @@ public final class InboundMvcGenerator {
                                 .filter(e -> e.name().equals(reload.get()))
                                 .findFirst()
                                 .orElseThrow();
-                method.addStatement(
-                        "return $T.redisplay(() -> __$N(inputs.forLoader($L), request), $L, inputs,"
-                            + " $S, error)",
-                        RESPONSES,
-                        reload.get(),
-                        bindings(target.bindings()),
-                        reply,
-                        adapter.errorView().orElseThrow());
+                var fields = rule.view().orElseThrow().fields();
+                if (fields.isEmpty()) {
+                    method.addStatement(
+                            "return $T.redisplay(() -> __$N(inputs.forLoader($L), request), $L, inputs, $S, error)",
+                            RESPONSES, reload.get(), bindings(target.bindings(), Map.of(), ""), reply,
+                            adapter.errorView().orElseThrow());
+                } else {
+                    var source = adapter.endpoints().stream()
+                            .filter(endpoint -> endpoint.errorRules().contains(rule)).findFirst().orElseThrow();
+                    var feedback = fields.stream()
+                            .map(name -> CodeBlock.of("$S", adapter.name() + "." + source.name() + "." + name))
+                            .toList();
+                    method.addStatement(
+                            "return $T.redisplayFields(() -> __$N(inputs.forLoader($L), request), $L, inputs,"
+                                    + " $S, error, $T.of($L))",
+                            RESPONSES, reload.get(), bindings(target.bindings(), Map.of(), ""), reply,
+                            adapter.errorView().orElseThrow(), List.class, CodeBlock.join(feedback, ", "));
+                }
             } else
                 method.addStatement(
                         "return $T.error($S, $L, inputs, error)",
@@ -481,12 +588,41 @@ public final class InboundMvcGenerator {
         }
     }
 
-    private CodeBlock bindings(List<InboundHttpAdapterNode.Binding> bindings) {
+    private CodeBlock constructRow(ResolvedInbound.FormRow row, String prefix) {
+        var cells = new ArrayList<CodeBlock>();
+        for (var field : row.fields()) {
+            String path = prefix + field.name();
+            var group = row.groups().get(field.name());
+            if (group == null) {
+                cells.add(CodeBlock.of("($T) row.$L($S)", field.type().javaType().box(),
+                        field.optional() ? "optional" : "required", path));
+            } else {
+                var value = constructRow(group, path + ".");
+                cells.add(field.optional() ? CodeBlock.of("row.hasGroup($S) ? $L : null", path, value) : value);
+            }
+        }
+        return CodeBlock.of("$T.of($L)", row.valueType().javaType(), CodeBlock.join(cells, ", "));
+    }
+
+    private CodeBlock bindings(List<InboundHttpAdapterNode.Binding> bindings, Map<String, ResolvedInbound.FormRow> rows, String scope) {
         return CodeBlock.of(
                 "$T.of($L)",
                 List.class,
                 CodeBlock.join(
                         bindings.stream().map(binding -> {
+                            if (binding.structured()) {
+                                var columnType = ClassName.get("org.vernac.runtime.http.inbound", "MvcFormRows").nestedClass("Column");
+                                var columns = rows.get(binding.name()).columns().stream().map(column -> {
+                                    String java = column.leaf().type().javaType().box().toString();
+                                    var groups = column.optionalGroups().stream().map(group -> CodeBlock.of("$S", group)).toList();
+                                    return CodeBlock.of("new $T($S, $S, $L, $T.of($L))", columnType, column.name(),
+                                            java.substring(java.lastIndexOf('.') + 1), column.leaf().optional(),
+                                            List.class, CodeBlock.join(groups, ", "));
+                                }).toList();
+                                return CodeBlock.of("new $T($S, $S, $S, false, false, $L, $T.of($L), $S)",
+                                        INPUTS.nestedClass("Binding"), binding.kind(), binding.name(), binding.externalName(),
+                                        binding.maximum(), List.class, CodeBlock.join(columns, ", "), scope + "." + binding.name());
+                            }
                             if (!binding.blankAbsent() && !binding.repeated())
                                 return CodeBlock.of("new $T($S, $S, $S, $L)", INPUTS.nestedClass("Binding"),
                                         binding.kind(), binding.name(), binding.externalName(), binding.sensitive());

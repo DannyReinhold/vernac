@@ -60,7 +60,7 @@ Start with the [short model inspection guide](ai/inspect-model.md). The saved-so
 warm daemon and write JSON. The same reads are available as `list_symbols`, `describe_symbol`
 and `find_relationships` over MCP, including private overlays.
 
-## Connect the 0.7 development CLI over MCP
+## Connect the development CLI over MCP
 
 Configure a local stdio MCP client to launch the installed CLI. The second argument is the
 workspace and the optional third argument selects the test profile (`domain`, `mvc` or
@@ -69,6 +69,83 @@ workspace and the optional third argument selects the test profile (`domain`, `m
 ```json
 {"command":"vernac","args":["mcp","/work/project","domain"]}
 ```
+
+Starting with Vernac 0.8, the harness can choose one role per MCP process. For example:
+
+```json
+{"command":"vernac","args":["mcp","/work/project","domain","--agent-role","tester"]}
+```
+
+| Role | MCP overlay edits | Model-edit previews |
+| --- | --- | --- |
+| `full` (default) | Main and test sources | Available |
+| `coder` | `src/main/vernac` | Available |
+| `tester` | `src/test/vernac` | Hidden |
+| `reviewer` | None | Hidden |
+
+The presets retain model inspection, documentation and scenario tools.
+
+### Define harness roles
+
+Pass a harness-owned JSON file and the role name as process arguments. The name
+is an exact key in `roles`; it can use your harness's own vocabulary.
+
+```json
+{
+  "roles": {
+    "ux-designer": {
+      "write": ["views"],
+      "tools": ["workspace_revision", "open_overlay", "close_overlay", "list_symbols",
+                "describe_symbol", "apply_checked", "check_overlay", "search_docs"]
+    },
+    "architect": {
+      "write": ["domain", "application"]
+    },
+    "design-reviewer": {
+      "write": [],
+      "tools": ["list_symbols", "describe_symbol", "find_relationships", "search_docs"]
+    }
+  }
+}
+```
+
+```sh
+vernac mcp /work/project domain --agent-role ux-designer --agent-policy /harness/vernac-roles.json
+```
+
+| Write area | Editable Vernac sources |
+| --- | --- |
+| `views` | View and component declarations, including their layout and theme references |
+| `mvc` | Inbound MVC adapters, including routes and their usecase bindings |
+| `domain` | IDs, values, events, entities, aggregates, repositories and domain services |
+| `application` | Usecases and listeners |
+| `integrations` | Ports, outbound adapters and inbound HTTP adapters |
+| `authorization` | Permission and role declarations |
+| `vocabulary` | Terms |
+| `tests` | Files under `src/test/vernac` |
+| `main` | All editable sources under `src/main/vernac`, including the areas above except tests |
+
+Every role in the example declares a `write` array. An empty array allows
+inspection only. The optional `tools` array is an allowlist of exact MCP tool
+names. Omitting it keeps the role-compatible catalog. Domain-edit previews
+require `domain` or `main`, even when the allowlist includes them. MCP
+documentation resources remain available. Invalid selected roles fail startup.
+
+For granular main-source roles, Vernac parses the original and proposed source.
+A designer can edit a view in a file that also declares a value object. The
+protected declaration text and the shared namespace and imports must stay the
+same. A file containing only writable declarations can change its namespace
+and imports. Granular main-source edits require syntactically valid production
+source. Separate CSS and assets live outside the Vernac overlay.
+
+The selected role is fixed for the process. The server filters `tools/list`
+and returns `agent_role_denied` on a denied direct call or edit. Both ends of a
+move are checked and a denied edit leaves the overlay revision unchanged.
+Store the policy in the harness configuration and retain static gates on the
+actual working-tree changes. Permissions cover MCP tools and overlay writes.
+An allowed inspection tool can still return information across write areas.
+
+### Work with revisions and tools
 
 - Use `workspace_revision`, then `check_saved` or `test_affected_saved` with that revision.
   The first test request establishes the comparison baseline. Send the returned revision next.

@@ -144,9 +144,8 @@ public final class NativeValidationCompiler {
 
     private static void emitUseCase(MethodSpec.Builder implementation, TypeSpec.Builder companion, ClassName receiver,
                                     UseCaseNode useCase, ResolvedProject project, Editor editor) {
-        if (useCase.resultType().map(TypeNode::isOptional).orElse(false)
-                || useCase.parameters().stream().anyMatch(parameter -> parameter.type().isOptional())) {
-            throw error(useCase.location(), "Native execute currently requires non-optional inputs and result");
+        if (useCase.resultType().map(TypeNode::isOptional).orElse(false)) {
+            throw error(useCase.location(), "Native execute currently requires a non-optional result");
         }
         var result = useCase.resultType().map(project::typeOf).orElseGet(ResolvedType.VoidReturn::new);
         var owner = ClassName.get(receiver.packageName().substring(0, receiver.packageName().lastIndexOf('.')), useCase.name());
@@ -174,8 +173,10 @@ public final class NativeValidationCompiler {
                         BEHAVIOR_FORMAT_VERSION, bodyProgram.localCount(), List.class,
                         CodeBlock.join(bodyProgram.instructions(), ",\n"), implementationClass, index)
                 .build());
-        var arguments = parameters.stream().map(FieldNode::name).collect(java.util.stream.Collectors.joining(", "));
-        var execute = CodeBlock.of("$N.execute(self, $T.of($L), $T.class, $L)", name, List.class, arguments,
+        var arguments = parameters.stream().map(parameter -> parameter.type().isOptional()
+                ? CodeBlock.of("$T.ofNullable($N)", java.util.Optional.class, parameter.name())
+                : CodeBlock.of("$N", parameter.name())).toList();
+        var execute = CodeBlock.of("$N.execute(self, $T.of($L), $T.class, $L)", name, List.class, CodeBlock.join(arguments, ", "),
                 implementationClass, index);
         if (returnsValue) {
             TypeName resultType = compoundResult != null ? compoundResult : ResolvedJavaTypes.javaType(returns);
@@ -335,6 +336,17 @@ public final class NativeValidationCompiler {
                                 message.selector().equals("isBlank") ? BOOL : INT, false);
                     }
                 }
+                if (owner instanceof UseCaseNode && computedReceiver(message.receiver()))
+                    yield computedField(message);
+                if (owner instanceof UseCaseNode && message.selector().equals("persistedVersion")) {
+                    var target = readTarget(message);
+                    if (target.definition() instanceof AggregateNode aggregate
+                            && aggregate.fields().stream().noneMatch(field -> field.name().equals(message.selector()))) {
+                        reference(message.location(), message.selector(), aggregate.location());
+                        yield new Typed(CodeBlock.of("$T.access(context -> $L.persistenceState().version())",
+                                NativeValidation.class, target.code()), new ResolvedType.Builtin(long.class), false);
+                    }
+                }
                 var read = read(message);
                 yield new Typed(CodeBlock.of("$T.access(context -> $L)", NativeValidation.class, read.code()),
                         project.typeOf(read.field().type()), read.field().type().isOptional());
@@ -485,9 +497,9 @@ public final class NativeValidationCompiler {
             throw error(message.parts().getLast().argument(), "A page projection requires a list target");
         if (element == null || projected.optional() || !element.equals(projected.type()))
             throw error(block.body(), "Page projection must return a non-optional element of the target collection");
-        if (receiver.optional() || page.kind() != TypeNode.PageKind.COUNTED_OFFSET)
-            throw error(message, "Native page projection requires a counted offset page");
-        var code = CodeBlock.of("$T.mapCountedPage($L, $L, $T::of, $T.class)",
+        if (receiver.optional())
+            throw error(message, "Native page projection requires a non-optional page");
+        var code = CodeBlock.of("$T.mapPage($L, $L, $T::of, $T.class)",
                 NativeValidation.class, receiver.program(), projected.program(),
                 ResolvedJavaTypes.javaType(output), ResolvedJavaTypes.javaType(element));
         return new Typed(code, new ResolvedType.Page(page.kind(), output, element), false);
@@ -575,7 +587,7 @@ public final class NativeValidationCompiler {
             var parameter = parameters.get(index);
             if (parameter.name().equals(name.name())) {
                 return new Local(CodeBlock.of("$L.arguments().get($L)", context(bindings.size()), index),
-                        project.typeOf(parameter.type()), false);
+                        project.typeOf(parameter.type()), parameter.type().isOptional());
             }
         }
         for (int index = 0; index < locals.size(); index++) {
@@ -622,7 +634,41 @@ public final class NativeValidationCompiler {
                 optional.program(), present.program(), absent.program()), present.type(), present.optional());
     }
 
+    private ResolvedType.Declared rowListParameter(KeywordExpression receiver) {
+        if (!(owner instanceof UseCaseNode) || !(receiver instanceof KeywordExpression.Name name)) return null;
+        var parameter = parameters.stream().filter(field -> field.name().equals(name.name())).findFirst().orElse(null);
+        if (parameter == null || parameter.type().isOptional()
+                || !(project.typeOf(parameter.type()) instanceof ResolvedType.Declared list)
+                || list.symbol().kind() != TypeSymbol.Kind.COLLECTION) return null;
+        return NativeKeywordMessages.collectionDeclaration(project, list).definition().kind()
+                == CollectionDefinitionNode.Kind.LIST ? list : null;
+    }
+
+    private Typed rejectRows(KeywordExpression.Message message, ResolvedType.Declared list) {
+        var name = (KeywordExpression.Name) message.receiver();
+        var receiver = resolve(name);
+        var block = NativeKeywordMessages.requireBlock(message.parts().getFirst().argument());
+        var element = NativeKeywordMessages.collectionElement(project, list);
+        checkBindingName(block.binding());
+        var nested = new java.util.ArrayList<>(bindings);
+        nested.add(new Binding(block.binding().name(), element));
+        var predicate = new NativeValidationCompiler(owner, project, parameters, nested, locals, invocation, editor)
+                .resolve(block.body());
+        require(block.body(), predicate, BOOL);
+        return new Typed(CodeBlock.of("new $T<>($S, $L, $L)", NativeValidation.RejectRows.class,
+                name.name(), receiver.program(), predicate.program()), new ResolvedType.VoidReturn(), false);
+    }
+
     private Typed call(KeywordExpression.Message message, MethodNode.Mode effect) {
+        if (effect == MethodNode.Mode.MODIFY) {
+            var rows = rowListParameter(message.receiver());
+            if (rows != null && atCursor(message.parts().getFirst().location()))
+                offer(new Completion("rejectRowsWhere", List.of("predicate"), true));
+            if (message.selector().equals("rejectRowsWhere:")) {
+                if (rows == null) throw error(message.receiver(), "rejectRowsWhere: requires a non-optional usecase list parameter");
+                return rejectRows(message, rows);
+            }
+        }
         if (owner instanceof UseCaseNode useCase) return applicationCall(useCase, message, effect);
         if (message.receiver() instanceof KeywordExpression.Name name && name.name().equals("self"))
             return domainCall(owner, self(), message, effect);
@@ -764,9 +810,13 @@ public final class NativeValidationCompiler {
                                  MethodNode.Mode effect, RepositoryNode repository) {
         completeRepository(message, effect);
         String selector = message.selector();
-        if (effect == MethodNode.Mode.READ && selector.endsWith("Page:size:"))
+        if (effect == MethodNode.Mode.READ && message.parts().size() >= 2
+                && (message.parts().getFirst().name().endsWith("Page") || message.parts().getFirst().name().endsWith("After"))
+                && message.parts().get(1).name().equals("size"))
             return repositoryPage(name, message, repository);
-        if (!Set.of("byId:", "save:", "delete:").contains(selector))
+        boolean checkVersion = selector.equals("byId:expectedVersion:");
+        if (!Set.of("byId:", "save:", "delete:").contains(selector)
+                && !(checkVersion && effect == MethodNode.Mode.READ))
             throw error(message, "Unknown native repository selector '" + selector + "'");
         var scope = scopeFor(repository);
         var type = scope.resolve(repository.aggregateName(), repository.location()).type().orElse(null);
@@ -778,36 +828,94 @@ public final class NativeValidationCompiler {
             throw error(message, "Repository deletion must be a statement");
         referencePart(message.parts().getFirst(), repository.location());
         relation("calls", repository.location(), message);
-        if (effect == MethodNode.Mode.MODIFY && !selector.equals("byId:"))
+        boolean load = selector.equals("byId:") || checkVersion;
+        if (effect == MethodNode.Mode.MODIFY && !load)
             relation("writes", aggregate.location(), message);
-        var expected = selector.equals("byId:") ? project.typeOf(aggregate.idDefinition().type()) : aggregateType;
+        var expected = load ? project.typeOf(aggregate.idDefinition().type()) : aggregateType;
         var parameter = compileValue(message.parts().getFirst().argument(), expected);
         var send = CodeBlock.of("$L.$N().$N(($T) values.get(0))", self(), name.name(),
                 message.parts().getFirst().name(), ResolvedJavaTypes.javaType(expected));
+        if (checkVersion) {
+            var part = message.parts().getLast();
+            referencePart(part, repository.location());
+            var version = compileValue(part.argument(), new ResolvedType.Builtin(long.class));
+            return callProgram(List.of(parameter, version), CodeBlock.of(
+                    "{ var aggregate = $L; aggregate.persistenceState().requireVersion((long) values.get(1)); return aggregate; }",
+                    send), aggregateType, false);
+        }
         if (delete) send = CodeBlock.of("{ $L; return true; }", send);
         return callProgram(List.of(parameter), send,
                 delete ? new ResolvedType.VoidReturn() : aggregateType, false);
     }
 
-    private static boolean supportsNativePage(RepositoryMethodNode method) {
-        return method.offset() && method.counting() && method.parameters().isEmpty();
+    private static String nativePageSelector(RepositoryMethodNode method) {
+        return method.name() + (method.cursor() ? "After" : "Page");
     }
 
     private Typed repositoryPage(KeywordExpression.Name receiver, KeywordExpression.Message message,
                                  RepositoryNode repository) {
-        var query = repository.methods().stream()
-                .filter(NativeValidationCompiler::supportsNativePage)
-                .filter(method -> message.selector().equals(method.name() + "Page:size:"))
-                .findFirst().orElseThrow(() -> error(message, "Expected a parameterless counted offset repository query"));
+        var parts = message.parts();
+        var query = repository.methods().stream().filter(RepositoryMethodNode::paginated)
+                .filter(method -> parts.getFirst().name().equals(nativePageSelector(method))
+                        && parts.subList(2, parts.size()).stream().map(KeywordExpression.KeywordPart::name).toList()
+                                .equals(method.parameters().stream().map(FieldNode::name).toList()))
+                .findFirst().orElseThrow(() -> error(message, "Expected a paginated query and its declared filter arguments"));
         var collection = (ResolvedType.Declared) project.typeOf(query.returnType());
         var element = NativeKeywordMessages.collectionElement(project, collection);
         if (element == null) throw error(message, "Expected a repository query returning a collection");
-        referencePart(message.parts().getFirst(), query.location());
+        referencePart(parts.getFirst(), query.location());
         relation("calls", repository.location(), message);
-        var values = message.parts().stream().map(part -> compileValue(part.argument(), INT)).toList();
-        return callProgram(values, CodeBlock.of("$L.$N().$N().page($T.ofPage((int) values.get(0), (int) values.get(1)))",
-                self(), receiver.name(), query.name(), org.vernac.runtime.pagination.OffsetRequest.class),
-                new ResolvedType.Page(TypeNode.PageKind.COUNTED_OFFSET, collection, element), false);
+        var values = new java.util.ArrayList<CodeBlock>();
+        CodeBlock request;
+        if (query.cursor()) {
+            var token = resolve(parts.getFirst().argument());
+            values.add(token.program());
+            var value = cursorToken(parts.getFirst().argument(), token);
+            request = CodeBlock.of("$T.fromToken($L, (int) values.get(1))",
+                    org.vernac.runtime.pagination.CursorRequest.class, value);
+        } else {
+            values.add(compileValue(parts.getFirst().argument(), INT));
+            request = CodeBlock.of("$T.ofPage((int) values.get(0), (int) values.get(1))",
+                    org.vernac.runtime.pagination.OffsetRequest.class);
+        }
+        values.add(compileValue(parts.get(1).argument(), INT));
+        var filters = new java.util.ArrayList<CodeBlock>();
+        for (int i = 0; i < query.parameters().size(); i++) {
+            var parameter = query.parameters().get(i);
+            var part = parts.get(i + 2);
+            var argument = resolve(part.argument());
+            var type = project.typeOf(parameter.type());
+            if (!argument.type().equals(type) || argument.optional() && !parameter.type().isOptional())
+                throw error(part.argument(), "The filter argument must match the declared query parameter");
+            referencePart(part, parameter.location());
+            values.add(argument.program());
+            var wire = argument.optional() ? CodeBlock.of("(($T<?>) values.get($L)).orElse(null)", java.util.Optional.class, i + 2)
+                    : CodeBlock.of("values.get($L)", i + 2);
+            filters.add(CodeBlock.of("($T) $L", ResolvedJavaTypes.javaType(type), wire));
+        }
+        var kind = query.cursor() ? TypeNode.PageKind.CURSOR
+                : query.counting() ? TypeNode.PageKind.COUNTED_OFFSET : TypeNode.PageKind.OFFSET;
+        return callProgram(values, CodeBlock.of("$L.$N().$N($L).page($L)",
+                self(), receiver.name(), query.name(), CodeBlock.join(filters, ", "), request),
+                new ResolvedType.Page(kind, collection, element), false);
+    }
+
+    private CodeBlock cursorToken(KeywordExpression expression, Typed token) {
+        var string = new ResolvedType.Builtin(String.class);
+        CodeBlock value = token.optional() ? CodeBlock.of("(($T<?>) values.get(0)).orElse(null)", java.util.Optional.class)
+                : CodeBlock.of("values.get(0)");
+        if (token.type().equals(string)) return CodeBlock.of("($T) $L", String.class, value);
+        var declaration = readValueType(expression, token.type());
+        if (!(declaration instanceof ValueObjectNode wrapper) || wrapper.fields().size() != 1
+                || wrapper.fields().getFirst().type().isOptional()
+                || !string.equals(project.typeOf(wrapper.fields().getFirst().type())))
+            throw error(expression, "A cursor argument must be a String or a String-backed value");
+        String accessor = wrapper.fields().getFirst().name();
+        var type = ResolvedJavaTypes.javaType(token.type());
+        return token.optional()
+                ? CodeBlock.of("(($T<?>) values.get(0)).map(item -> (($T) item).$N()).orElse(null)",
+                        java.util.Optional.class, type, accessor)
+                : CodeBlock.of("(($T) $L).$N()", type, value, accessor);
     }
 
     private org.vernac.compiler.symbols.FileTypeScope scopeFor(TopLevelDefinition definition) {
@@ -852,6 +960,8 @@ public final class NativeValidationCompiler {
     }
 
     private void completeReceiver(KeywordExpression receiver, MethodNode.Mode effect) {
+        if (effect == MethodNode.Mode.MODIFY && rowListParameter(receiver) != null)
+            offer(new Completion("rejectRowsWhere", List.of("predicate"), true));
         if (receiver instanceof KeywordExpression.Name name) {
             if (owner instanceof UseCaseNode useCase) {
                 if (hasBinding(name.name())) {
@@ -862,7 +972,10 @@ public final class NativeValidationCompiler {
                         if (effect == MethodNode.Mode.MODIFY) domainMethods(aggregate, effect).stream()
                                 .filter(method -> method.parameters().isEmpty())
                                 .forEach(method -> offer(new Completion(method.name(), List.of(), false)));
-                        else offer(new Completion("id", List.of(), false));
+                        else {
+                            offer(new Completion("id", List.of(), false));
+                            offer(new Completion("persistedVersion", List.of(), false));
+                        }
                     }
                 } else {
                     var dependency = useCase.injections().stream().filter(field -> field.name().equals(name.name()))
@@ -873,9 +986,15 @@ public final class NativeValidationCompiler {
                                     .forEach(method -> offerMethod(method.name(), method.parameters()));
                             case RepositoryNode repository -> {
                                 repositorySelectors(effect).forEach(selector -> offer(new Completion(selector, List.of("value"), true)));
+                                if (effect == MethodNode.Mode.READ)
+                                    offer(new Completion("byId", List.of("id", "expectedVersion"), true));
                                 if (effect == MethodNode.Mode.READ) repository.methods().stream()
-                                        .filter(NativeValidationCompiler::supportsNativePage)
-                                        .forEach(method -> offer(new Completion(method.name() + "Page", List.of("number", "size"), true)));
+                                        .filter(RepositoryMethodNode::paginated)
+                                        .forEach(method -> {
+                                            var names = new java.util.ArrayList<>(List.of(method.cursor() ? "cursor" : "number", "size"));
+                                            method.parameters().forEach(parameter -> names.add(parameter.name()));
+                                            offer(new Completion(nativePageSelector(method), names, true));
+                                        });
                             }
                             case null, default -> { }
                         }
@@ -914,7 +1033,11 @@ public final class NativeValidationCompiler {
         if (effect == MethodNode.Mode.MODIFY) return;
         try {
             var probe = new KeywordExpression.UnaryMessage(editor.cursor(), receiver, "");
-            fields(readTarget(probe).definition()).forEach(field -> offer(new Completion(field.name(), List.of(), false)));
+            var declaration = owner instanceof UseCaseNode && computedReceiver(receiver)
+                    ? computedReadDefinition(receiver, resolve(receiver)) : readTarget(probe).definition();
+            fields(declaration).forEach(field -> offer(new Completion(field.name(), List.of(), false)));
+            if (declaration instanceof AggregateNode)
+                offer(new Completion("id", List.of(), false));
         } catch (SemanticValidationException ignored) {
             // Ports, scalar receivers and optional values have no readable field path.
         }
@@ -1044,10 +1167,34 @@ public final class NativeValidationCompiler {
         return type.equals(DECIMAL) ? DECIMAL : INT;
     }
 
+    private static boolean computedReceiver(KeywordExpression expression) {
+        return expression instanceof KeywordExpression.Message || expression instanceof KeywordExpression.Match
+                || expression instanceof KeywordExpression.UnaryMessage unary && computedReceiver(unary.receiver());
+    }
+
+    private Typed computedField(KeywordExpression.UnaryMessage message) {
+        var receiver = resolve(message.receiver());
+        var definition = computedReadDefinition(message.receiver(), receiver);
+        var read = readField(message, new ReadTarget(
+                CodeBlock.of("(($T) values.get(0))", ResolvedJavaTypes.javaType(receiver.type())), definition));
+        return callProgram(List.of(receiver.program()), read.code(), project.typeOf(read.field().type()),
+                read.field().type().isOptional());
+    }
+
+    private TopLevelDefinition computedReadDefinition(KeywordExpression expression, Typed receiver) {
+        if (receiver.optional()) throw error(expression, "Match an optional value before reading its fields");
+        if (receiver.type() instanceof ResolvedType.Declared declared
+                && definition(declared) instanceof AggregateNode aggregate) return aggregate;
+        return readValueType(expression, receiver.type());
+    }
+
     private record ReadTarget(CodeBlock code, TopLevelDefinition definition) { }
 
     private Read read(KeywordExpression.UnaryMessage expression) {
-        var target = readTarget(expression);
+        return readField(expression, readTarget(expression));
+    }
+
+    private Read readField(KeywordExpression.UnaryMessage expression, ReadTarget target) {
         if (expression.selector().equals("id") && target.definition() instanceof AggregateNode aggregate) {
             var id = aggregate.idDefinition();
             reference(expression.location(), expression.selector(), id.location());

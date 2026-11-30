@@ -57,12 +57,25 @@ public record SchemaModel(int formatVersion, int mappingVersion, List<Table> tab
                 throw new IllegalArgumentException("Tenant foreign key requires a known owned target: " + source.identity());
             for (Table target : targets) {
                 var from = source.tenantIsolation(); var to = target.tenantIsolation();
-                if ((from != null || to != null) && (from == null || to == null || !from.aggregate().equals(to.aggregate())))
+                if ((from != null || to != null) && (from == null || to == null
+                        || !from.aggregate().equals(to.aggregate()) && !tenantRootReference(source, target, c)))
                     throw new IllegalArgumentException("Foreign key crosses tenant graph boundary: " + source.identity());
             }
         }
         EventSchema.validateGraph(tables);
     }
+    private static boolean tenantRootReference(Table source, Table target, Constraint constraint) {
+        String prefix = "@fk:reference:";
+        if (!source.tenantIsolation().root() || !target.tenantIsolation().root()
+                || !constraint.name().startsWith(prefix)) return false;
+        String field = constraint.name().substring(prefix.length());
+        if (field.equals("id") || field.equals(TenantSchema.COLUMN)
+                || source.columns().stream().noneMatch(column -> column.name().equals(field)
+                        && column.sqlType().equals("UUID"))) return false;
+        return constraint.equals(TenantSchema.foreignKey(constraint.name(), List.of(field),
+                target.namespace(), target.name(), List.of("id"), false));
+    }
+
     public static SchemaModel empty() { return new SchemaModel(1, 1, List.of(), Map.of()); }
     public String json() {
         try { return JSON.writeValueAsString(this) + "\n"; }

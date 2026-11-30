@@ -228,42 +228,53 @@ webViewDefinition
     ;
 webViewParameter : modelType=pageType name=variableName ;
 webViewElement
-    : 'include' componentName=typeName '(' path=qualifiedName ')' ';'
+    : 'include' componentName=typeName '(' path=qualifiedName ')' (';' | '{' webSlotFill+ '}')
+    | slot='slot' slotName=variableName (';' | webViewGroup)
     | 'group' tag=variableName 'style' style=variableName webViewGroup
     | 'copy' tag=variableName 'style' style=variableName (literal=STRING_LITERAL | path=qualifiedName) ';'
     | 'count' path=qualifiedName 'style' style=variableName ';'
     | 'heading' literal=STRING_LITERAL ';'
     | 'text' (literal=STRING_LITERAL | path=qualifiedName) ';'
     | 'list' path=qualifiedName 'as' item=variableName ('style' style=variableName)? webViewGroup ('empty' webViewGroup)?
-    | conditional='when' path=qualifiedName 'is' constant=typeName webViewGroup
-    | pagination='pagination' path=qualifiedName 'at' route=STRING_LITERAL ('style' style=variableName)? ';'
-    | link='link' literal=STRING_LITERAL 'to' route=STRING_LITERAL ('style' style=variableName)? ';'
+    | conditional='when' path=qualifiedName 'is' (constant=typeName | booleanValue=('true' | 'false')) webViewGroup ('otherwise' webViewGroup)?
+    | pagination='pagination' path=qualifiedName 'at'
+      (route=STRING_LITERAL ('style' style=variableName)? ';'
+      | adapter=typeName '.' endpoint=methodName 'using' pageBinding=variableName
+         ('style' style=variableName)? ('{' webPathBinding* webQueryBinding* '}' | ';'))
+    | link='link' literal=STRING_LITERAL 'to'
+      (route=STRING_LITERAL ('style' style=variableName)? ';'
+      | adapter=typeName '.' endpoint=methodName ('style' style=variableName)?
+        ('{' webPathBinding* webQueryBinding* '}' | ';'))
     | 'form' 'submit' adapter=typeName '.' endpoint=methodName ('style' style=variableName)? '{' webPathBinding* webQueryBinding* webFormElement* '}'
     ;
+webSlotFill : 'fill' name=variableName webViewGroup ;
 webPathBinding : 'path' field=variableName '<-' value=qualifiedName ';' ;
 webQueryBinding : 'query' field=variableName '<-' value=qualifiedName ';' ;
 webViewGroup : '{' webViewElement* '}' ;
 webFormElement
-    : kind=('textField' | 'textarea' | 'inputField') field=variableName
+    : kind='rows' field=variableName 'label' literal=STRING_LITERAL ('initial' initial=qualifiedName)? '{' webRowColumn+ '}'
+    | kind=('textField' | 'textarea' | 'inputField') field=variableName
       ('as' inputType=variableName)? 'label' literal=STRING_LITERAL
       ('placeholder' placeholder=STRING_LITERAL)? ('maxLength' maxLength=INT_LITERAL)?
       ('rows' rows=INT_LITERAL)? ('initial' initial=qualifiedName)? ';'
+    | kind='fileField' filePart=STRING_LITERAL 'label' literal=STRING_LITERAL ';'
     | kind='checkbox' field=variableName 'label' literal=STRING_LITERAL ('initial' initial=qualifiedName)? ';'
     | kind='hiddenField' field=variableName 'initial' initial=qualifiedName ';'
     | kind=('selectField' | 'radioGroup' | 'multiSelect' | 'checkboxGroup') field=variableName 'label' literal=STRING_LITERAL
       ('initial' initial=qualifiedName)? '{'
       (webFormOption+ | 'options' choices=qualifiedName 'value' optionValue=qualifiedName 'label' optionLabel=qualifiedName ';')
       '}'
-    | kind='button' literal=STRING_LITERAL ('variant' variant=variableName)? ';'
+    | kind='button' literal=STRING_LITERAL ('variant' variant=variableName)? ('send' field=variableName 'value' submitValue=STRING_LITERAL)? ';'
     ;
+webRowColumn : 'field' name=qualifiedName 'label' literal=STRING_LITERAL ';' ;
 webFormOption : 'option' wire=STRING_LITERAL 'label' literal=STRING_LITERAL ';' ;
 
 inboundEndpoint
     : name=methodName '{' verb=('GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') route=STRING_LITERAL ';'
-      inboundBinding* ('body' bodyType=type ';')?
+      inboundBinding* ('body' bodyType=type ';')? inboundUpload?
       ('execute' dependency=variableName '{' executeArguments+=mappingAssignment* '}')?
       ('respond' status=INT_LITERAL (responseType=type 'using' responseMapping=methodName)? ';'
-       | 'export' attachment=STRING_LITERAL 'from' contentField=variableName ';'
+       | 'export' (attachment=STRING_LITERAL | attachmentName=variableName) 'from' contentField=variableName (binary='binary')? ';'
        | 'render' (view=STRING_LITERAL | generatedView=typeName) ('model' modelName=variableName ('as' viewModelType=type 'using' viewModelMapping=methodName)?)? ('status' renderStatus=INT_LITERAL)? ';'
        | 'redirect' (redirect=STRING_LITERAL
            | ('when' redirectCondition=qualifiedName 'equals' redirectValue=STRING_LITERAL 'then')?
@@ -271,6 +282,10 @@ inboundEndpoint
              ('otherwise' redirectFallback=qualifiedName ('{' fallbackArguments+=mappingAssignment+ '}')?)?) (htmx='htmx')? ('message' notice=STRING_LITERAL)? ';')
       ('on' 'absent' ('respond' absentStatus=INT_LITERAL
        | 'render' absentView=STRING_LITERAL 'status' absentStatus=INT_LITERAL) ';')? inboundErrorPolicy? '}'
+    ;
+inboundUpload
+    : 'upload' part=STRING_LITERAL 'maxBytes' maximum=INT_LITERAL
+      'reserve' dependency=variableName '{' mappingAssignment* '}' 'version' field=variableName ';'
     ;
 inboundErrorPolicy
     : 'errors' ('implemented' 'by' implementation=qualifiedName ';'
@@ -280,7 +295,7 @@ inboundErrorRule
     : 'when' inboundErrorSelector 'then'
       ('respond' status=INT_LITERAL | 'render' (view=STRING_LITERAL | generatedView=typeName) 'status' status=INT_LITERAL
        | 'redisplay' reload=methodName 'status' status=INT_LITERAL)
-      (code=STRING_LITERAL message=STRING_LITERAL)? ';'
+      (code=STRING_LITERAL message=STRING_LITERAL)? ('field' errorFields+=variableName)* ';'
     ;
 inboundErrorSelector
     : 'rejection' rejectionCode=qualifiedName
@@ -292,7 +307,7 @@ inboundErrorSelector
     | 'domain' 'rejection'
     ;
 inboundBinding
-    : sensitive='sensitive'? kind=('path' | 'query' | 'header' | 'form') ('many' maximum=INT_LITERAL)? valueType=type name=variableName?
+    : sensitive='sensitive'? kind=('path' | 'query' | 'header' | 'form') (('many' | rows='rows') maximum=INT_LITERAL)? valueType=type name=variableName?
       ('named' externalName=STRING_LITERAL)? ('default' defaultValue=STRING_LITERAL)? (blankAbsent='blank' 'absent')? ';'
     ;
 
@@ -375,6 +390,7 @@ repositoryDefinition
 
 repositoryFindMethod
     : 'find' pagination=('offset' | 'cursor')? returnType=type name=qualifiedNameSegment '(' parameterList? ')'
+      ('select' selectedFields+=qualifiedName (',' selectedFields+=qualifiedName)*)?
       ('where' repositoryExpression)?
       ('order' 'by' repositoryOrder (',' repositoryOrder)*)? counting='counting'? ';'
     ;
@@ -383,11 +399,11 @@ repositoryExpression : repositoryAnd ('or' repositoryAnd)* ;
 repositoryAnd : repositoryNot ('and' repositoryNot)* ;
 repositoryNot : 'not' repositoryNot | '(' repositoryExpression ')' | repositoryPredicate ;
 repositoryPredicate
-    : field=qualifiedNameSegment ((operator=('=' | '!=' | '<' | '<=' | '>' | '>=' | 'like' | 'contains') | operator=('starts' | 'ends') 'with') ':' parameterName=variableName
+    : field=qualifiedName ((operator=('=' | '!=' | '<' | '<=' | '>' | '>=' | 'like' | 'contains') | operator=('starts' | 'ends') 'with') ':' parameterName=variableName (guarded='when' 'present')?
         | 'is' presence=('absent' | 'present'))
     ;
 repositoryOrder
-    : field=qualifiedNameSegment direction=('asc' | 'desc')?
+    : field=qualifiedName direction=('asc' | 'desc')?
     ;
 
 // ==========================================
@@ -613,8 +629,9 @@ typeName
 
 uiName
     : 'group' | 'style' | 'copy' | 'placeholder' | 'maxLength'
-    | 'textarea' | 'inputField' | 'rows' | 'initial' | 'checkbox' | 'hiddenField'
-    | 'selectField' | 'radioGroup' | 'option' | 'options' | 'blank' | 'many' | 'multiSelect' | 'checkboxGroup'
+    | 'select' | 'textarea' | 'inputField' | 'rows' | 'initial' | 'checkbox' | 'hiddenField'
+    | 'selectField' | 'radioGroup' | 'option' | 'options' | 'blank' | 'many' | 'multiSelect' | 'checkboxGroup' | 'slot' | 'fill'
+    | 'send' | 'field' | 'binary' | 'fileField' | 'upload' | 'maxBytes' | 'reserve' | 'version'
     ;
 
 methodName

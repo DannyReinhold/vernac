@@ -63,8 +63,14 @@ public final class ScalarQuery {
         return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
     public static String order(String scalar,List<String> columns,boolean descending) {
+        return order(scalar, columns, descending, java.util.function.UnaryOperator.identity());
+    }
+
+    /** Applies the compiler-resolved expression to each quoted ordering column. */
+    public static String order(String scalar, List<String> columns, boolean descending,
+                               java.util.function.UnaryOperator<String> expression) {
         List<String> keys=scalar.equals("BigDecimal") ? columns.subList(0,1) : columns;
-        return String.join(", ",keys.stream().map(c->q(c)+(scalar.equals("String")?" COLLATE \"C\"":"")
+        return String.join(", ",keys.stream().map(c->expression.apply(q(c))+(scalar.equals("String")?" COLLATE \"C\"":"")
                 +(descending?" DESC":" ASC")+" NULLS LAST").toList());
     }
     public static String presence(String column,boolean present) { return q(column)+(present?" IS NOT NULL":" IS NULL"); }

@@ -88,3 +88,45 @@ comes from that running application.
 The reactor passed with PostgreSQL enabled. The documentation link checker found
 no broken local links. The SVG assets parse as XML and the site renders tutorial
 diagrams from static SVG, with the original Mermaid sources available for editing.
+
+## Attachment boundaries
+
+The generated MVC integration test exercises an authenticated multipart POST,
+a Vernac file control, missing and oversized parts, reservation before staging,
+and registration of the staged version. Its download test exercises the
+authenticated binary response and a model-supplied Unicode filename.
+The tenant worker integration test uses PostgreSQL for the generated event
+and delivery job. It exercises rollback after promotion, retry in a new
+worker, authorized streaming and idempotent deletion, with the same version
+UUID present under another tenant. These fixtures cover the boundary
+contracts. The document workspace now contains the reservation, scan,
+release and retirement usecases and the ClamAV adapter. The Attachment
+workflow CI job runs the component proofs with PostgreSQL, MinIO and ClamAV
+and verifies that its real-service cases were executed. The single
+application-level run from multipart submission through deletion remains open.
+The single-host example schedules automatic abandonment and cleanup for the
+configured tenants. A tenant file lock covers upload staging and both
+application transactions so the sweep skips active writers.
+
+## DDD consistency review
+
+- **Domain state and persistence.** Factory and reconstitution checks precede
+  returning a root. Generated modification stages graph writes, membership and
+  event intents until the outer command validates. Save and delivery use an
+  independent transaction boundary. A failed database commit does not restore
+  application-held Java objects or undo external effects. Reload in a new
+  transaction before retrying persistence.
+- **Ownership and reporting.** Contained members belong to their aggregate.
+  A cross-root relationship uses a typed ID and a declared reference. Reports
+  project values within the usecase transaction. Those values carry neither
+  aggregate identity-map membership nor write authority. SQL projection
+  applies tenant correlation and uses the source root's page and order.
+  Composition over several repositories is still one lookup per projected row
+  when the usecase explicitly requests it.
+- **File lifecycle.** The attachment model owns the document association,
+  reservation and availability. A scan, promotion or cleanup carries an
+  immutable version and runs under the verified delivery tenant. The provider
+  owns physical keys and bytes. Safe recovery must exclude active writers
+  before abandoning a reservation. The single-host example coordinates the
+  sweep and uploads through an operating-system file lock. Multi-host
+  recovery requires a deployment-specific fencing strategy.

@@ -15,7 +15,7 @@ entity Stop[StopId](mut Title) validates {
 } behavior {
     modify void rename(Title title) { self.title(title); }
 } list Stops;
-aggregate Tour[TourId](Title title, Title? reference, Price price, Status status, mut Stops stops) behavior {
+global aggregate Tour[TourId](Title title, Title? reference, Price price, Status status, mut Stops stops) behavior {
     modify void renameStop(StopId id, Title title) { self.stops().by(id).orElseThrow().rename(title); }
     modify void renameAndAnnounce(StopId id, Title title) {
         self.emit(StopRenamed.create(Title.of("First")));
@@ -44,6 +44,10 @@ repository TourRepository for Tour {
     find Tours beginning(String text) where title starts with :text order by title;
     find Tours ending(String text) where title ends with :text order by title;
     find Tours all() order by title;
+    find cursor Tours filteredCursor(Title? title, Status? status)
+        where title = :title when present and status = :status when present order by title, id;
+    find offset Tours filtered(Title? title, Status? status)
+        where title = :title when present and status = :status when present order by title, id counting;
     find Tours titled(Title title) where title = :title order by title;
     find Tours other(Title title) where reference != :title order by title;
     find Tour? unique(Title title) where title = :title;
@@ -66,5 +70,91 @@ uses TourRepository, RenameNotice behavior {
         self.tourRepository().save(firstTour);
         self.tourRepository().save(secondTour);
         self.renameNotice().publish(title);
+    }
+}
+
+value EditVersion(long);
+
+usecase ReadEditVersion(TourId) returns EditVersion uses TourRepository behavior {
+    execute vernac {
+        let tour = tourRepository byId: tourId.
+        return EditVersion longValue: (tour persistedVersion).
+    }
+}
+
+usecase RenameChecked(TourId, StopId, Title, EditVersion) uses TourRepository behavior {
+    execute vernac {
+        let tour = tourRepository byId: tourId expectedVersion: (editVersion longValue).
+        tour renameStop: stopId title: title.
+        tourRepository save: tour.
+    }
+}
+
+value FilterCard(TourId, Title) list FilterCards;
+usecase BrowseTours(Title? title, Status? status) returns counted offset FilterCards uses TourRepository behavior {
+    execute vernac {
+        let page = tourRepository filteredPage: 1 size: 20 title: title status: status.
+        return page collect: [tour | FilterCard tourId: (tour id) title: (tour title)] into: FilterCards.
+    }
+}
+
+value PageToken(String);
+usecase BrowseCursor(PageToken? after, Title? title, Status? status) returns cursor FilterCards uses TourRepository behavior {
+    execute vernac {
+        let page = tourRepository filteredCursorAfter: after size: 1 title: title status: status.
+        return page collect: [tour | FilterCard tourId: (tour id) title: (tour title)] into: FilterCards.
+    }
+}
+
+id BookingId;
+global aggregate Booking[BookingId](TourId tour references Tour, Title label, TourId? alternative references Tour) list Bookings;
+repository BookingRepository for Booking {
+    find offset Bookings byTourTitle(Title? title)
+        where tour.title = :title when present order by id counting;
+    find cursor Bookings withTourReference()
+        where tour.reference is absent order by id;
+    find cursor Bookings cursorTourTitle(Title label)
+        where label = :label order by tour.title asc, id;
+    find cursor Bookings cursorTourTitleDescending(Title label)
+        where label = :label order by tour.title desc, id;
+    find cursor Bookings cursorTourTime(Title label)
+        where label = :label order by tour.createdAt asc, id;
+    find offset BookingCards projected(Title label)
+        select id, tour.title where label = :label order by tour.title, id counting;
+    find cursor BookingCards projectedCursor(Title label)
+        select id, tour.title where label = :label order by tour.title, tour.createdAt, id;
+    find offset BookingDetails projectedDetails(Title label)
+        select id, alternative.title, tour.status, tour.createdAt
+        where label = :label order by alternative.title, id;
+    find Bookings sortedTours(Title label)
+        where label = :label order by tour.title desc;
+    find offset Bookings sortedTourPage(Title label)
+        where label = :label order by alternative.title asc, id;
+    find offset Bookings countedTourPage(Title label)
+        where label = :label order by alternative.title asc, id counting;
+    find offset Bookings forLabel(Title label)
+        where label = :label order by id counting;
+}
+
+value BookingCard(BookingId booking, Title tourTitle) list BookingCards;
+usecase BookingReport(Title label) returns counted offset BookingCards
+uses BookingRepository, TourRepository behavior {
+    execute vernac {
+        let page = bookingRepository forLabelPage: 1 size: 2 label: label.
+        return page collect: [booking | BookingCard booking: (booking id)
+            tourTitle: ((tourRepository byId: (booking tour)) title)] into: BookingCards.
+    }
+}
+
+value BookingDetail(BookingId booking, Title? alternative, Status tourStatus, Instant createdAt) list BookingDetails;
+usecase DatabaseBookingReport(Title label) returns counted offset BookingCards uses BookingRepository behavior {
+    execute vernac {
+        return bookingRepository projectedPage: 1 size: 2 label: label.
+    }
+}
+
+usecase CursorBookingReport(PageToken? after, Title label) returns cursor BookingCards uses BookingRepository behavior {
+    execute vernac {
+        return bookingRepository projectedCursorAfter: after size: 1 label: label.
     }
 }

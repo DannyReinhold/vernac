@@ -43,7 +43,10 @@ String are distinct. Write `form UUID? owner blank absent;` or
 `query String? search blank absent;` to opt into treating blank input as absent.
 The modifier requires an optional query or form binding without a default.
 Redisplay keeps the original permitted text. Optional domain values remain governed by ordinary Vernac
-contracts. File uploads, multipart bodies and arbitrary Java request objects
+contracts. A multipart POST can declare a single bounded file upload next to
+ordinary form bindings. Use `fileField "file" label "Document";` in its
+generated view. See [multipart uploads](inbound-http.md#declare-a-multipart-upload)
+for the reservation and registration contract. Arbitrary Java request objects
 require an application-owned adapter.
 
 A repeated binding has an explicit element count bound, for example
@@ -171,11 +174,51 @@ explicit policies, for example remote TIMEOUT → 503. Technical failures are lo
 the boundary itself MUST NOT log input maps. Custom exceptions/logging remain the
 application author's responsibility.
 
-Every error view receives `error` (safe code/message) and `inputs` (allowed raw
-strings). This first version supports a form-wide public message; it MUST NOT
-pretend to know which form field caused an arbitrary domain exception. Structured
-field errors may be added later. Escaping is the template author's responsibility;
-the supplied Thymeleaf starter uses escaped text/values, never `th:utext` for input.
+Error views receive a safe code and message in `error` and permitted raw strings
+in `inputs`. On `when invalid request then redisplay ...`, MVC validates all
+declared wire bindings before calling the usecase. Missing or malformed values,
+duplicate scalars and over-limit selections can produce separate messages in
+the same response. Generated form controls link to their own message using
+`aria-describedby`. Custom templates can read `vernacFieldErrors`, keyed by
+`Adapter.endpoint.field`. Messages contain no submitted text.
+
+With `when validation then redisplay ...`, direct scalar-to-value-object bindings
+also report independent domain constraints together after wire validation.
+The usecase runs after both stages succeed. Form controls show a safe default
+for these constraint failures. Use a `field` clause to supply the policy message
+for a specific control. Repeat the clause, as in `field startsOn field endsOn`,
+to associate a cross-field failure from the usecase with each participating
+control. Targets must be distinct form bindings on the submitting endpoint.
+A failure constructing a directly bound value object only highlights the
+controls with failed constructions. The supplied Thymeleaf
+views escape submitted text and field messages.
+
+A `form rows N RowType rows` binding accepts indexed parameters such as
+`rows[0].quantity`. The maximum is between 1 and 1000. The endpoint binds
+the list in ascending index order. Sparse indices are accepted, and an empty
+submission produces an empty list. Indices outside the declared bound,
+undeclared columns and duplicate cells produce input errors. Each row must
+provide all required scalar fields. Blank optional scalar fields are absent.
+The adapter constructs the value objects before executing the usecase.
+
+Custom templates can inspect `vernacFormRows`, keyed by
+`Adapter.endpoint.binding`, then by submitted integer index and column name.
+The matching error keys are `Adapter.endpoint.binding[index].column` for a
+cell and `Adapter.endpoint.binding[index]` for a value-object failure.
+Separate structured bindings during the same request are processed in declaration
+order. Row transport supports acyclic nested value objects with scalar leaves.
+For example, `rows[0].address.city` supplies the `city` field of a nested
+address. An optional object is absent when all its submitted descendants are
+blank or omitted. Once a descendant has a value, Vernac requires the mandatory
+cells of the active group. Each nested optional object applies the same rule.
+
+For a native usecase list argument bound directly from a structured form,
+`rejectRowsWhere:` evaluates a boolean block for all rows. MVC maps rejected
+list positions back to their submitted indices and uses the validation rule's
+public message. The mapping requires an order-preserving direct binding.
+Other callers receive a domain validation error containing the argument name
+and zero-based list positions. Each rejection statement reports all matches
+of its own predicate before the usecase stops.
 
 Routing/content negotiation failures and security filters may reject a request
 before the controller is selected. They keep the framework's HTTP behavior; MVC
@@ -228,3 +271,13 @@ The browser receives an attachment response instead of a rendered view.
 
 IntelliJ completes the logical template names and opens their HTML files from a
 `render` declaration.
+
+## Binary downloads
+
+Authenticated GET routes can also return an approved binary attachment with
+`export "document.pdf" from version binary;`. The usecase returns the
+authorized, available version in a non-optional UUID field. For a
+model-supplied display name, use `export filename from version binary;` with
+a non-optional String field. The application
+selects an `AttachmentStorage` provider and establishes the verified tenant
+context. See the [attachment storage contract](inbound-http.md#serve-an-approved-binary-attachment).

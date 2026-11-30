@@ -14,6 +14,13 @@ Flyway migrations, real usecases and a small test suite. It contains one aggrega
 
 *Small wins rendered from the Vernac view declarations with sample tasks.*
 
+## Spring Boot requirement
+
+The wizard and `org.vernac:vernac-jdbc-spring-boot-starter` use Spring Boot 4.
+For an existing Boot 3.5 application, see the
+[0.7.0 migration note](../maintainers/releases/0.7.0.md#spring-boot-compatibility).
+Verify the upgraded application by starting its Spring context.
+
 ## Start with a small win
 
 Install the matching plugin and Maven artifacts, or build the 0.8.0 candidate from source, as

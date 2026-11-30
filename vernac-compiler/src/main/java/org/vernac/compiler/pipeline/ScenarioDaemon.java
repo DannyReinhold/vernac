@@ -69,14 +69,20 @@ public final class ScenarioDaemon implements AutoCloseable {
         }
     }
 
-    synchronized Reply execute(JsonNode request) {
+    Reply execute(JsonNode request) {
+        return execute(request, McpAgentRole.FULL);
+    }
+
+    synchronized Reply execute(JsonNode request, McpAgentRole role) {
         JsonNode id = null;
         try {
             if (request == null || !request.isObject()) throw new IllegalArgumentException("Expected a request object");
             id = request.get("id");
             if (id == null || !(id.isString() || id.isIntegralNumber()))
                 throw new IllegalArgumentException("Expected a string or integer request ID");
-            return new Reply(id, dispatch(request), null);
+            return new Reply(id, dispatch(request, role), null);
+        } catch (McpAgentRole.Denied denied) {
+            return error(id, "agent_role_denied", denied.getMessage(), null);
         } catch (VersionedSources.Conflict conflict) {
             return error(id, "stale_revision", conflict.getMessage(), Map.of("currentRevision", conflict.currentRevision()));
         } catch (SemanticValidationException failure) {
@@ -88,7 +94,7 @@ public final class ScenarioDaemon implements AutoCloseable {
         }
     }
 
-    private Object dispatch(JsonNode request) throws IOException {
+    private Object dispatch(JsonNode request, McpAgentRole role) throws IOException {
         return switch (requiredText(request, "op")) {
             case "hello" -> Map.of("protocolVersion", 1, "revision", shared.revision());
             case "sharedRevision" -> Map.of("revision", shared.revision());
@@ -108,8 +114,8 @@ public final class ScenarioDaemon implements AutoCloseable {
                 yield Map.of("client", client, "baseRevision", overlay.baseRevision(),
                         "revision", overlay.workspace().revision());
             }
-            case "apply" -> edit(request, false);
-            case "applyChecked" -> edit(request, true);
+            case "apply" -> edit(request, false, role);
+            case "applyChecked" -> edit(request, true, role);
             case "listSymbols", "describeSymbol", "findRelationships" ->
                 workspace(request).inspect(revision(request), requiredText(request, "op"), request);
             case "describeType" -> workspace(request).describeType(revision(request), requiredText(request, "type"));
@@ -145,7 +151,7 @@ public final class ScenarioDaemon implements AutoCloseable {
         };
     }
 
-    private Object edit(JsonNode input, boolean checked) throws IOException {
+    private Object edit(JsonNode input, boolean checked, McpAgentRole role) throws IOException {
         var workspace = workspace(input);
         var request = new EditRequest(revision(input), checked, List.copyOf(edits(input)));
         String key = requestKey(input);
@@ -157,6 +163,7 @@ public final class ScenarioDaemon implements AutoCloseable {
             }
             return previous.result();
         }
+        if (role != McpAgentRole.FULL) workspace.checkAgentEdits(role, request.revision(), request.edits());
         var result = checked ? workspace.applyChecked(request.revision(), request.edits())
                 : Map.of("revision", workspace.apply(request.revision(), request.edits()));
         if (receipt != null) {

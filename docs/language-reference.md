@@ -889,10 +889,16 @@ does not retry the POST and ends at a safe 500 fallback if its loader fails.
 Generated MVC controllers remain in `.adapter.inbound.http` and own no transaction.
 Templates receive typed usecase results, safe `error.code()/message()` and only
 allowed raw `inputs` entries such as `inputs['form.title']`. No exception text or
-arbitrary request map is exposed automatically. The initial scope is scalar
-URL-encoded GET/POST forms, not multipart uploads, repeated collection fields,
-dynamic redirects or template fragments. See the [contract](contracts/inbound-mvc.md)
-and [complete tutorial](tutorials/inbound-mvc.md).
+arbitrary request map is exposed automatically. URL-encoded forms support
+scalar fields and bounded repeated values and rows. Named redirects can bind
+path and query arguments. Binary attachments can use
+`export "document.pdf" from version binary;` in an authenticated GET route.
+Use `export filename from version binary;` for a name supplied by the usecase.
+Authenticated multipart POSTs use a bounded `upload` declaration with a
+reservation usecase and a registration usecase. A view uses `fileField`
+for the declared part.
+See the [contract](contracts/inbound-mvc.md) and
+[complete tutorial](tutorials/inbound-mvc.md).
 
 ### Shared Java implementation rules (0.5.0)
 

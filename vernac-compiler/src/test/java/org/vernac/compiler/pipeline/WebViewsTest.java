@@ -187,6 +187,78 @@ class WebViewsTest {
     }
 
     @Test
+    void composesSlotsAndChecksNamedLinks() throws IOException {
+        var source = """
+                namespace house;
+                id RoomId;
+                value Card(RoomId, String filter, boolean editable);
+                usecase Details(RoomId) returns Card behavior {
+                    execute { return Card.of(roomId, "active", true); }
+                }
+                adapter House inbound mvc uses Details {
+                    base "/rooms";
+                    error view "problem";
+                    detail { GET "/{id}"; path UUID id; query String? filter;
+                        execute details { roomId <- path.id; } render Detail model card; }
+                }
+                component Shell(Card frame) {
+                    slot toolbar { text "Default toolbar"; }
+                    group section style content { slot main; }
+                }
+                view Detail(Card card) {
+                    page "Details" {
+                        include Shell(card) {
+                            fill main {
+                                when card.editable is true { text "Editable"; } otherwise { text "Read only"; }
+                                link "Open" to House.detail {
+                                    path id <- card.roomId.value;
+                                    query filter <- card.filter;
+                                }
+                            }
+                        }
+                    }
+                }
+                """;
+        var file = directory.resolve("house/views.vernac");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, source);
+        var compiler = new VernacCompiler();
+        String html = compiler.analyzeProject(directory).webTemplates().get("vernac-generated/house/Detail.html");
+        assertTrue(html.contains("Default toolbar"));
+        assertTrue(html.contains("th:unless=\"${card.editable() == true}\""));
+        assertTrue(html.contains("@{/rooms/{id}(id=${card.roomId().value()},filter=${card.filter()})}"));
+        assertThrows(SemanticValidationException.class, () -> compiler.compileSource(source.replace("fill main", "fill missing")));
+        assertThrows(SemanticValidationException.class, () -> compiler.compileSource(source.replace("path id <- card.roomId.value;", "")));
+    }
+
+    @Test
+    void generatesAStaleEditCheckBeforeSaving() {
+        var source = """
+                namespace house;
+                id RoomId;
+                value Title(String);
+                value EditVersion(long);
+                aggregate Room[RoomId](mut Title);
+                repository Rooms for Room {}
+                usecase ReadVersion(RoomId) returns EditVersion uses Rooms behavior {
+                    execute vernac {
+                        let room = rooms byId: roomId.
+                        return EditVersion longValue: (room persistedVersion).
+                    }
+                }
+                usecase ConfirmEdit(RoomId, EditVersion) uses Rooms behavior {
+                    execute vernac {
+                        let room = rooms byId: roomId expectedVersion: (editVersion longValue).
+                        rooms save: room.
+                    }
+                }
+                """;
+        var generated = new VernacCompiler().compileSource(source).generatedFiles().toString();
+        assertTrue(generated.contains("persistenceState().version()"), generated);
+        assertTrue(generated.contains("persistenceState().requireVersion"), generated);
+    }
+
+    @Test
     void rejectsAggregateModelsAndUnknownFieldAndActionBindings() {
         var compiler = new VernacCompiler();
         for (String invalid : new String[] {

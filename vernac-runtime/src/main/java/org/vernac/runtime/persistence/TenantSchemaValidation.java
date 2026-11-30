@@ -46,9 +46,21 @@ final class TenantSchemaValidation {
                 throw new IllegalArgumentException("Tenant foreign key requires a known owned target: " + source.identity());
             for (var target : targets) {
                 var from = source.tenantIsolation(); var to = target.tenantIsolation();
-                if ((from != null || to != null) && (from == null || to == null || !from.aggregate().equals(to.aggregate())))
+                if ((from != null || to != null) && (from == null || to == null
+                        || !from.aggregate().equals(to.aggregate()) && !rootReference(source, target, constraint)))
                     throw new IllegalArgumentException("Foreign key crosses tenant graph boundary: " + source.identity());
             }
         }
+    }
+    private static boolean rootReference(Table source, Table target, Constraint constraint) {
+        String prefix = "@fk:reference:";
+        if (!source.tenantIsolation().root() || !target.tenantIsolation().root()
+                || !constraint.name().startsWith(prefix)) return false;
+        String field = constraint.name().substring(prefix.length());
+        if (field.equals("id") || field.equals("@tenantId")
+                || source.columns().stream().noneMatch(column -> column.name().equals(field)
+                        && column.sqlType().equals("UUID"))) return false;
+        return constraint.clause().equals("FOREIGN KEY (" + name("@tenantId") + ", " + name(field)
+                + ") REFERENCES " + target.sqlName() + " (" + name("@tenantId") + ", " + name("id") + ")");
     }
 }

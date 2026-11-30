@@ -101,17 +101,25 @@ final class VernacMcpServer {
                     Map.of("query", TEXT), "query"))
             .stream().collect(Collectors.toUnmodifiableMap(Tool::name, Function.identity()));
 
+    static Set<String> toolNames() { return TOOLS.keySet(); }
+
     private final ScenarioDaemon daemon;
     private final Path workspace;
     private final String profile;
+    private final McpAgentRole role;
     private final VernacMcpDocumentation docs;
     private boolean negotiated;
     private boolean initialized;
 
     VernacMcpServer(ScenarioDaemon daemon, Path workspace, String profile) throws IOException {
+        this(daemon, workspace, profile, McpAgentRole.FULL);
+    }
+
+    VernacMcpServer(ScenarioDaemon daemon, Path workspace, String profile, McpAgentRole role) throws IOException {
         this.daemon = daemon;
         this.workspace = workspace;
         this.profile = profile;
+        this.role = role;
         docs = new VernacMcpDocumentation();
     }
 
@@ -157,6 +165,7 @@ final class VernacMcpServer {
             if (!initialized) return error(id, -32000, "MCP session is not initialized");
             return switch (method) {
                 case "tools/list" -> success(id, Map.of("tools", TOOLS.values().stream()
+                        .filter(tool -> role.allows(tool.name(), tool.operation()))
                         .sorted(Comparator.comparing(Tool::name)).map(Tool::advertised).toList()));
                 case "tools/call" -> success(id, call(params, id));
                 case "resources/list" -> success(id, docs.list());
@@ -179,13 +188,15 @@ final class VernacMcpServer {
         return Map.of("protocolVersion", PROTOCOLS.contains(version) ? version : PROTOCOL,
                 "serverInfo", Map.of("name", "vernac", "version", docs.version()),
                 "capabilities", Map.of("tools", Map.of(), "resources", Map.of()),
-                "instructions", "Use saved revisions or private overlays for edits and tests. Read bundled language help with resources or search_docs.");
+                "instructions", role.instructions() + " Use saved revisions or private overlays for edits and tests. Read bundled language help with resources or search_docs.");
     }
 
     private Map<String, ?> call(JsonNode params, JsonNode id) {
         String name = requiredText(params, "name");
         var tool = TOOLS.get(name);
         if (tool == null) throw new IllegalArgumentException("Unknown Vernac tool: " + name);
+        if (!role.allows(tool.name(), tool.operation()))
+            return denied(role.denial(name));
         var input = params.path("arguments");
         if (!input.isMissingNode() && !input.isObject()) {
             throw new IllegalArgumentException("Expected object arguments for " + name);
@@ -243,8 +254,12 @@ final class VernacMcpServer {
         }
         request.set("id", id);
         request.put("op", tool.operation());
-        var reply = daemon.execute(request);
+        var reply = daemon.execute(request, role);
         return reply.error() == null ? toolResult(reply.result(), false) : toolResult(reply.error(), true);
+    }
+
+    private static Map<String, ?> denied(String message) {
+        return toolResult(new ScenarioDaemon.Problem("agent_role_denied", message, null), true);
     }
 
     private static Map<String, ?> toolResult(Object result, boolean failure) {

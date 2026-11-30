@@ -5,15 +5,22 @@ package org.vernac.runtime.http.inbound;
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.jspecify.annotations.*;
+import org.vernac.runtime.DomainValidationException;
 import org.springframework.web.servlet.HandlerMapping;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 /** Declared input values only. Never exposes the servlet request, headers or sensitive fields. */
 @NullMarked
 public final class MvcInputs {
     public record Binding(String kind, String name, String externalName, boolean sensitive,
-                          boolean blankAbsent, int maximum) {
+                          boolean blankAbsent, int maximum, List<MvcFormRows.Column> columns, String rowScope) {
+        public Binding { columns = List.copyOf(columns); }
+        public Binding(String kind, String name, String externalName, boolean sensitive,
+                       boolean blankAbsent, int maximum) {
+            this(kind, name, externalName, sensitive, blankAbsent, maximum, List.of(), "");
+        }
         public Binding(String kind, String name, String externalName, boolean sensitive) {
             this(kind, name, externalName, sensitive, false, 0);
         }
@@ -26,11 +33,12 @@ public final class MvcInputs {
     private final Set<String> duplicates;
     private final Set<String> excessive;
     private final Set<String> publicFields;
+    private final Map<String, MvcFormRows> formRows;
 
     private MvcInputs(
             Map<String, String> values, Map<String, String> publicValues,
             Map<String, List<String>> repeated, Map<String, List<String>> publicSelections,
-            Set<String> duplicates, Set<String> excessive, Set<String> publicFields) {
+            Set<String> duplicates, Set<String> excessive, Set<String> publicFields, Map<String, MvcFormRows> formRows) {
         this.values = Map.copyOf(values);
         this.publicValues = Map.copyOf(publicValues);
         this.repeated = Map.copyOf(repeated);
@@ -38,18 +46,24 @@ public final class MvcInputs {
         this.duplicates = Set.copyOf(duplicates);
         this.excessive = Set.copyOf(excessive);
         this.publicFields = Set.copyOf(publicFields);
+        this.formRows = Map.copyOf(formRows);
     }
 
     public static MvcInputs empty() {
-        return new MvcInputs(Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(), Set.of());
+        return new MvcInputs(Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(), Set.of(), Map.of());
     }
 
     public static MvcInputs capture(HttpServletRequest request, List<Binding> bindings) {
         Map<String, String> values = new LinkedHashMap<>(), publicValues = new LinkedHashMap<>();
         Map<String, List<String>> repeated = new LinkedHashMap<>(), publicSelections = new LinkedHashMap<>();
         Set<String> duplicates = new HashSet<>(), excessive = new HashSet<>(), publicFields = new HashSet<>();
+        var rows = new LinkedHashMap<String, MvcFormRows>();
         Object paths = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         for (var binding : bindings) {
+            if (!binding.columns().isEmpty()) {
+                rows.put(binding.rowScope(), MvcFormRows.capture(request, binding));
+                continue;
+            }
             List<String> candidates;
             if (binding.kind().equals("path")) {
                 Object value =
@@ -84,7 +98,7 @@ public final class MvcInputs {
             if (!binding.sensitive() && !binding.kind().equals("header"))
                 publicValues.put(binding.kind() + "." + binding.name(), value);
         }
-        return new MvcInputs(values, publicValues, repeated, publicSelections, duplicates, excessive, publicFields);
+        return new MvcInputs(values, publicValues, repeated, publicSelections, duplicates, excessive, publicFields, rows);
     }
 
     /** A page loader validates only its declared inputs, never the failed form's other fields. */
@@ -104,7 +118,75 @@ public final class MvcInputs {
                 else excessiveKeys.add(key);
             }
         }
-        return new MvcInputs(selected, Map.of(), selectedRepeated, Map.of(), duplicateKeys, excessiveKeys, Set.of());
+        return new MvcInputs(selected, Map.of(), selectedRepeated, Map.of(), duplicateKeys, excessiveKeys, Set.of(), Map.of());
+    }
+
+    /** Collect independent binding failures before a generated endpoint invokes its usecase. */
+    public Validation validation() {
+        return new Validation();
+    }
+
+    public final class Validation {
+        private final Map<String, String> fieldErrors = new LinkedHashMap<>();
+        private boolean invalid;
+
+        private Validation() {}
+
+        public <T> @Nullable T read(
+                String key, @Nullable String field, Supplier<T> binding) {
+            String normalized = normalize(key);
+            if (duplicates.contains(normalized)) {
+                reject(field, "Submit only one value.");
+            } else if (excessive.contains(normalized)) {
+                reject(field, "Choose fewer values.");
+            } else {
+                try {
+                    return binding.get();
+                } catch (WireValueException error) {
+                    reject(field, "Enter a valid value.");
+                }
+            }
+            return null;
+        }
+
+        private void reject(@Nullable String field, String message) {
+            invalid = true;
+            if (field != null) fieldErrors.put(field, message);
+        }
+
+        public void check() {
+            if (invalid) throw WireValueException.invalidInputs(fieldErrors);
+        }
+    }
+
+    public static final class DomainInputs {
+        private final Map<String, String> fieldErrors = new LinkedHashMap<>();
+
+        public <T extends @Nullable Object> @Nullable T read(String field, Supplier<T> conversion) {
+            try {
+                return conversion.get();
+            } catch (DomainValidationException error) {
+                fieldErrors.put(field, "The value does not meet the field requirements.");
+                return null;
+            }
+        }
+
+        public void check() {
+            if (!fieldErrors.isEmpty()) throw new RejectedFormValues(fieldErrors);
+        }
+    }
+
+    static final class RejectedFormValues extends DomainValidationException {
+        private final Map<String, String> fieldErrors;
+
+        RejectedFormValues(Map<String, String> fieldErrors) {
+            super("Invalid declared MVC form values");
+            this.fieldErrors = Map.copyOf(fieldErrors);
+        }
+
+        Map<String, String> fieldErrors() {
+            return fieldErrors;
+        }
     }
 
     public void check() {
@@ -133,6 +215,42 @@ public final class MvcInputs {
 
     public Set<String> publicFields() {
         return publicFields;
+    }
+
+    public Exception mapRowRejection(Exception error, Map<String, String> formBindings) {
+        if (!(error instanceof org.vernac.runtime.NativeValidation.RowRejection rejected)) return error;
+        String scope = formBindings.get(rejected.parameter());
+        if (scope == null) return error;
+        var rows = formRows.get(scope);
+        if (rows == null) return error;
+        var indices = List.copyOf(rows.submitted().keySet());
+        var keys = new ArrayList<String>();
+        for (int position : rejected.positions()) {
+            if (position < 0 || position >= indices.size()) return error;
+            keys.add(scope + "[" + indices.get(position) + "]");
+        }
+        return new RejectedRows(keys);
+    }
+
+    static final class RejectedRows extends DomainValidationException {
+        private final List<String> keys;
+
+        private RejectedRows(List<String> keys) {
+            super("One or more submitted rows were rejected.");
+            this.keys = List.copyOf(keys);
+        }
+
+        List<String> keys() { return keys; }
+    }
+
+    public MvcFormRows rows(String binding) {
+        return Objects.requireNonNull(formRows.get(binding));
+    }
+
+    public Map<String, Map<Integer, Map<String, String>>> publicRows() {
+        var rows = new LinkedHashMap<String, Map<Integer, Map<String, String>>>();
+        formRows.forEach((name, values) -> rows.put(name, values.submitted()));
+        return Map.copyOf(rows);
     }
 
     private static String normalize(String key) {

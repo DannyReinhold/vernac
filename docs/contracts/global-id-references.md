@@ -1,12 +1,12 @@
 ---
-title: Explicit global aggregate ID references
+title: Explicit aggregate ID references
 ---
-# Global ID references
+# Aggregate ID references
 
 The field suffix `references Target` declares an immutable nominal ID reference
-between two explicitly global, repository-backed aggregates in the same compilation
-artifact. It is needed for global access metadata such as an AccountMember pointing
-to Account and Identity, independently of product tenant graphs.
+between explicitly scoped, repository-backed aggregates in the same compilation
+artifact. Both roots must be global or both tenant-scoped. A tenant reference stays
+within the source tenant.
 
 ```vernac
 namespace example.access;
@@ -21,11 +21,14 @@ repository Members for Member {}
 Normal omitted field naming also applies, for example `AccountId references Account`.
 The target resolves through the ordinary type scope; its exact nominal ID type must
 match the field. Required/optional nominal IDs are supported. Mutable, non-ID,
-transient, tenant, cross-artifact and non-root uses fail at shared analysis. This is
+transient, mixed-scope, cross-artifact and non-root uses fail at shared analysis. This is
 not aggregate containment, cascading deletion or tenant selection. The target remains
 a separately loaded aggregate. The field's generated Java API is the ordinary ID API.
 
-Generated PostgreSQL schema adds an immediate, non-cascading foreign key to target id.
+Generated PostgreSQL schema adds an immediate, non-cascading foreign key to
+the target ID. Tenant references include the tenant discriminator on both sides
+of the foreign key. A query that traverses such a reference correlates both
+tenant and ID in addition to the existing row-level security policies.
 Migration candidates, snapshots, module packaging, startup/schema-check inspection and
 drift detection all use that same expected constraint. Adding a reference can fail on
 existing orphans and lock/scan tables; review deployment data and ordering explicitly.

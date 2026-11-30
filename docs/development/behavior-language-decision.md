@@ -96,9 +96,10 @@ execute vernac {
 ```
 
 A compound result uses the generated `Result` contract. Its keyword parts must name the
-declared fields in order. Native execute currently requires non-optional inputs and accepts
-void, a non-optional single result, or a compound result with supplied field values.
-Custom repository queries are outside the initial native repository interface.
+declared fields in order. Native execute accepts optional inputs and supports void,
+a non-optional single result, or a compound result with supplied field values.
+Offset and cursor repository queries can receive typed filter arguments. See
+[repository queries](../contracts/repository-queries.md) for optional filters.
 
 ## Calculation coverage
 

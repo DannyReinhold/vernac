@@ -58,6 +58,21 @@ public final class ScenarioCli {
             String scenario = null;
             boolean opaqueChange = warm && test && args.length - next == 1 && args[next].equals("--opaque-change");
             if (opaqueChange) next++;
+            McpAgentRole agentRole = McpAgentRole.FULL;
+            if (args[0].equals("mcp")) {
+                String name = null;
+                Path policy = null;
+                while (next < args.length) {
+                    if (args.length - next < 2) return usage(output);
+                    String option = args[next++];
+                    String value = args[next++];
+                    if (option.equals("--agent-role") && name == null && !value.isBlank()) name = value;
+                    else if (option.equals("--agent-policy") && policy == null && !value.isBlank()) policy = Path.of(value);
+                    else return usage(output);
+                }
+                if (policy != null && name == null) return usage(output);
+                if (name != null) agentRole = policy == null ? McpAgentRole.parse(name) : McpAgentRole.load(policy, name);
+            }
             if (next < args.length) {
                 if (!test || args.length - next != 2 || !args[next].equals("--scenario") || args[next + 1].isBlank()) {
                     return usage(output);
@@ -66,7 +81,7 @@ public final class ScenarioCli {
             }
             if (args[0].equals("mcp")) {
                 try (var daemon = ScenarioDaemonLauncher.daemon(root, profile)) {
-                    new VernacMcpServer(daemon, root, profile).serve(
+                    new VernacMcpServer(daemon, root, profile, agentRole).serve(
                             new InputStreamReader(System.in, StandardCharsets.UTF_8),
                             new OutputStreamWriter(output, StandardCharsets.UTF_8));
                     return 0;
@@ -199,7 +214,7 @@ public final class ScenarioCli {
     private static int usage(PrintStream output) {
         write(output, Map.of("error", "usage", "message",
                 "Usage: vernac <check [--warm]|test [--warm]|daemon|mcp> [workspace [domain|mvc|postgres]]"
-                        + " [--scenario <id> | --opaque-change (warm affected tests only)] or vernac build [--dev] [workspace]"
+                        + " [--scenario <id> | --opaque-change (warm affected tests only) | --agent-role <name> [--agent-policy <file>] (MCP only)] or vernac build [--dev] [workspace]"
                         + " or vernac model <list|describe|relationships> [--workspace <path>] [--profile <profile>] [--symbol <id>] [filters]"));
         return 2;
     }

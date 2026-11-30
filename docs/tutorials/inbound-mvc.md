@@ -301,3 +301,113 @@ field-level validation metadata remain explicit future work.
 
 The 0.6.0 development branch also supports [declarative views](declarative-views.md)
 with typed models and generated templates.
+
+
+## Edit structured rows
+
+Declare a value object and a list in the domain, bind a bounded group in the
+POST endpoint, and list its columns in the view.
+
+```vernac
+value Line(String description, int quantity, String? note) list Lines;
+```
+
+```vernac
+save {
+    POST "/lines";
+    form rows 20 Line lines;
+    execute saveLines { lines <- form.lines; }
+    redirect editPage;
+    errors {
+        when invalid request then redisplay editPage status 400 "INVALID_ROWS" "Check the rows.";
+        when validation then redisplay editPage status 422 "INVALID_LINE" "Check the line values.";
+    }
+}
+```
+
+```vernac
+form submit LinePages.save {
+    rows lines label "Lines" {
+        field description label "Description";
+        field quantity label "Quantity";
+        field note label "Note";
+    }
+    button "Save lines";
+}
+```
+
+Add or remove rows in the generated editor. Use `initial draft.lines` after
+the label to load a typed list on the initial GET. On redisplay, the submitted
+rows take precedence over initial values. Malformed cells are marked individually.
+A value-object validation failure that concerns a whole line appears at that row.
+For nested fields, declare dotted column paths such as
+`field address.city label "City";`. If `address` is optional, leave all its
+cells blank to omit it. Filling one of its cells activates the group and
+Vernac validates that group's required fields on submission.
+The generated editor's add and remove buttons require browser JavaScript.
+
+Use `rejectRowsWhere:` in a native usecase to reject every matching row in
+one pass. The receiver is a required list parameter.
+
+```vernac
+usecase SaveLines(Lines lines) behavior {
+    execute vernac {
+        lines rejectRowsWhere: [line | (line quantity) > 100].
+    }
+}
+```
+
+Map the list directly from the form binding. A validation redisplay rule
+shows its public message at every rejected row. Place validation before
+commands or external calls in the usecase.
+
+## Compose views and carry edit context
+
+Components can declare `slot main;` or a fallback such as
+`slot toolbar { text "Overview"; }`. Use `include Shell(ticket) { fill main { ... } }`
+to supply content from the caller's view model. A boolean field can drive
+`when ticket.editable is true { ... } otherwise { ... }`.
+
+A named link targets a local MVC GET endpoint. Bind required path and query
+arguments from the view model.
+
+```vernac
+link "Edit" to TicketPages.edit {
+    path id <- ticket.ticketId.value;
+    query filter <- ticket.filter;
+}
+```
+
+`pagination board.tickets at TicketPages.board using after { ... }` supplies the
+continuation or page number through the declared query binding. Additional path
+and query bindings preserve scope and filters.
+
+Declare a scalar form binding for submit intent, then use
+`button "Save and close" send intent value "close";`. An endpoint-level
+4xx redisplay rule can append `field title` to associate the safe message
+with that control. To show several independent input errors on the same
+form submission, declare an invalid-request redisplay rule:
+
+```vernac
+when invalid request then redisplay editPage status 400 "INVALID_INPUT" "Check the submitted fields.";
+```
+
+For example, an invalid number and an over-limit selection are shown next
+to their respective controls. Valid inputs are kept and the usecase only runs
+once all input checks pass. With a `when validation then redisplay ...` rule,
+independent value-object constraints on directly mapped form fields are also
+shown together. When a business rule relates several fields, associate a single
+safe message with each participating control. For example, in an endpoint that
+declares both date bindings and handles a typed rejection:
+
+```vernac
+when rejection BookingProblem.INVALID_DATE_RANGE then redisplay editPage
+    status 422 "INVALID_DATE_RANGE" "The end date must follow the start date."
+    field startsOn field endsOn;
+```
+
+Read an aggregate's `persistedVersion` in a native usecase and project it in a
+value wrapping `long`. Submit it as a hidden edit token. The native
+`repository byId: id expectedVersion: (revision longValue)` message checks
+that token before modification. Generated JDBC saves still check for competing
+writes after the load.

@@ -1,0 +1,81 @@
+name: Attachment workflow
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  attachment-boundaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: vernac
+          POSTGRES_PASSWORD: ephemeral-attachments-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vernac -d postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      VERNAC_PG_TEST_URL: jdbc:postgresql://127.0.0.1:5432/postgres
+      VERNAC_PG_TEST_USER: vernac
+      VERNAC_PG_TEST_PASSWORD: ephemeral-attachments-only
+      VERNAC_CLAMAV_TEST_HOST: 127.0.0.1
+      VERNAC_S3_TEST_ENDPOINT: http://127.0.0.1:9000
+      VERNAC_S3_TEST_ACCESS_KEY: vernac-test
+      VERNAC_S3_TEST_SECRET_KEY: ephemeral-s3-fixture-only
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Start ClamAV and MinIO
+        working-directory: examples/document-workspace-scenarios
+        run: |
+          cat > "$RUNNER_TEMP/clamav-ci.yaml" <<'YAML'
+          services:
+            clamav:
+              ports:
+                - "127.0.0.1:3310:3310"
+          YAML
+          GOBIN="$RUNNER_TEMP" go install github.com/minio/minio@RELEASE.2025-02-07T23-21-09Z
+          MINIO_ROOT_USER="$VERNAC_S3_TEST_ACCESS_KEY" MINIO_ROOT_PASSWORD="$VERNAC_S3_TEST_SECRET_KEY" \
+            "$RUNNER_TEMP/minio" server "$RUNNER_TEMP/minio-data" --address 127.0.0.1:9000 \
+            > "$RUNNER_TEMP/minio.log" 2>&1 &
+          docker compose -f compose.clamav.yaml -f "$RUNNER_TEMP/clamav-ci.yaml" up -d --wait --wait-timeout 360
+          curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors \
+            "$VERNAC_S3_TEST_ENDPOINT/minio/health/ready"
+      - name: Exercise generated HTTP, providers and deferred delivery
+        run: >-
+          mvn -B -ntp -pl examples/document-workspace-scenarios,vernac-runtime-http -am
+          -Dtest=VernacScenariosTest,AttachmentLifecycleHttpTest,AttachmentDownloadTest,AbandonedAttachmentSweepTest,ConfiguredAttachmentFileEffectsTest,ClamAvAttachmentScannerTest,ClamAvServiceIT,S3AttachmentStorageTest,S3AttachmentStorageServiceIT,MultipartUploadTest,TenantEventWorkerPostgresTest,InboundMvcExecutionTest
+          -Dsurefire.failIfNoSpecifiedTests=false test
+      - name: Require real service tests
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          expected = {
+              'realDaemonAcceptsCleanBytesAndRejectsTheHarmlessEicarSample',
+              'implementsTheLifecycleAgainstAnActualS3CompatibleService',
+              'attachmentPromotionSurvivesDeliveryRollbackAndWorkerRestart',
+          }
+          for report in Path('.').glob('**/surefire-reports/TEST-*.xml'):
+              for case in ET.parse(report).getroot().findall('testcase'):
+                  if not any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped')):
+                      expected.discard(case.attrib['name'].partition('(')[0])
+          assert not expected, f'Missing real service results: {sorted(expected)}'
+          PY
+      - name: Service diagnostics
+        if: failure()
+        working-directory: examples/document-workspace-scenarios
+        run: |
+          docker compose -f compose.clamav.yaml -f "$RUNNER_TEMP/clamav-ci.yaml" logs clamav || true
+          cat "$RUNNER_TEMP/minio.log" || true

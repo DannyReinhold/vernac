@@ -17,12 +17,16 @@ public final class QueryResolver {
             "long","Long","char","Character","String","BigInteger","BigDecimal","Year","LocalDate",
             "LocalTime","LocalDateTime","Instant","Duration","YearMonth","MonthDay");
     private final Map<String,TopLevelDefinition> definitions = new HashMap<>();
+    private final Map<AggregateNode, Path> aggregateFiles = new IdentityHashMap<>();
     private final Map<TypeNode,ResolvedType> types;
     private final List<CompilerDiagnostic> diagnostics;
     public QueryResolver(VernacProject project, Map<TypeNode,ResolvedType> types, List<CompilerDiagnostic> diagnostics) {
         this.types=types; this.diagnostics=diagnostics;
         for(var source:project.sources()) for(var d:source.unit().definitions()) {
-            if(d instanceof AggregateNode a) definitions.put(source.unit().namespace()+"."+a.name(),a);
+            if(d instanceof AggregateNode a) {
+                definitions.put(source.unit().namespace()+"."+a.name(),a);
+                aggregateFiles.put(a, source.path());
+            }
             if(d instanceof ValueObjectNode v) definitions.put(source.unit().namespace()+"."+v.name(),v);
         }
     }
@@ -52,6 +56,11 @@ public final class QueryResolver {
                 ResolvedType returns=resolveType(scope,method.returnType());
                 boolean singleton=method.returnType().isOptional();
                 boolean list=false;
+                boolean projected = !method.projection().isEmpty();
+                ResolvedType element = target;
+                var projection = new ArrayList<ResolvedQuery.Field>();
+                if (projected && (!method.paginated() || singleton))
+                    error(method.location(), "SQL report projections require a paginated query returning a value list.");
                 if(singleton) {
                     if(!target.equals(returns)) error(method.location(),"Optional query result must be the repository aggregate: "+aggregate.name()+"?");
                     if(!method.orders().isEmpty()) error(method.location(),"Optional singleton queries cannot use order by; multiple matches are an error.");
@@ -59,10 +68,33 @@ public final class QueryResolver {
                     var collection = returns instanceof ResolvedType.Declared rt
                             && rt.symbol().kind() == TypeSymbol.Kind.COLLECTION
                             ? CollectionTypes.find(project, rt.symbol().identity()) : Optional.<CollectionDeclaration>empty();
-                    if (collection.isEmpty() || !((ResolvedType.Declared) returns).symbol().identity().namespace().equals(target.symbol().identity().namespace())
-                            || !collection.get().elementName().equals(aggregate.name()))
-                        error(method.location(),"Query result requires an explicitly declared list or set of "+aggregate.name()+". Declare it on the aggregate, or use "+aggregate.name()+"?.");
                     list = collection.isPresent() && collection.get().definition().kind() == CollectionDefinitionNode.Kind.LIST;
+                    if (projected && list) {
+                        var identity = ((ResolvedType.Declared) returns).symbol().identity();
+                        var rowName = identity.namespace() + "." + collection.orElseThrow().elementName();
+                        var row = definitions.get(rowName);
+                        var rowType = scope.resolve(rowName, method.location()).type().orElse(null);
+                        if (!(row instanceof ValueObjectNode value) || !(rowType instanceof ResolvedType.Declared rowDeclaration)
+                                || rowDeclaration.symbol().kind() != TypeSymbol.Kind.VALUE_OBJECT
+                                || value.fields().size() != method.projection().size()) {
+                            error(method.location(), "Projection paths must match the report value fields in declaration order.");
+                        } else {
+                            element = rowType;
+                            for (int i = 0; i < value.fields().size(); i++) {
+                                var field = predicateField(aggregate, method.projection().get(i), method.location(), scopes);
+                                var output = value.fields().get(i);
+                                if (field == null) continue;
+                                if (!field.type().equals(types.get(output.type()))
+                                        || field.optional() && !output.type().isOptional())
+                                    error(method.location(), "Projection path must match the type and optionality of " + output.name());
+                                projection.add(field);
+                            }
+                        }
+                    } else if (collection.isEmpty() || projected
+                            || !((ResolvedType.Declared) returns).symbol().identity().namespace().equals(target.symbol().identity().namespace())
+                            || !collection.orElseThrow().elementName().equals(aggregate.name())) {
+                        error(method.location(),"Query result requires an explicitly declared list or set of "+aggregate.name()+". Declare it on the aggregate, or use "+aggregate.name()+"?.");
+                    }
                     if(!list && !method.orders().isEmpty()) error(method.location(),"A set result cannot preserve order by; use a list result.");
                     if(list && method.orders().isEmpty()) diagnostics.add(CompilerDiagnostic.warning(method.location(),"List query has no order by; result order is unspecified."));
                 }
@@ -78,12 +110,15 @@ public final class QueryResolver {
                     resolveType(scope,p.type());
                     if(p.name().startsWith("__vernac") || !p.hasExplicitName() || !SourceVersion.isIdentifier(p.name()) || SourceVersion.isKeyword(p.name()) || params.putIfAbsent(p.name(),p)!=null)
                         error(p.location(),"Query parameters require explicit, valid and unique names.");
-                    if(p.type().isOptional() || p.isMutable()) error(p.location(),"Query parameters must be non-optional and immutable.");
+                    if (p.isMutable() || p.type().isOptional() && types.get(p.type()) instanceof ResolvedType.Builtin builtin
+                            && builtin.javaType().isPrimitive())
+                        error(p.location(), "Query parameters must be immutable and optional scalars must use boxed types.");
                 }
+                validateGuardPlacement(method.condition(), true);
                 List<ResolvedQuery.Predicate> predicates=new ArrayList<>();
                 Set<String> used=new HashSet<>();
                 for(var p:method.predicates()) {
-                    var f=field(aggregate,p.field(),p.location());
+                    var f=predicateField(aggregate,p.field(),p.location(),scopes);
                     if(f==null) continue;
                     FieldNode param=null;
                     if(p.operator().equals("absent") || p.operator().equals("present")) {
@@ -98,6 +133,8 @@ public final class QueryResolver {
                                 error(p.location(),"Text search requires a String parameter, not a domain value object.");
                         }
                         else if(!Objects.equals(f.type(),types.get(param.type()))) error(p.location(),"Query field and parameter must have the same Vernac type: "+p.field()+" and :"+p.parameter());
+                        if (param != null && param.type().isOptional() != p.guarded())
+                            error(p.location(), "Use when present exactly on comparisons with optional query parameters.");
                         if(!Set.of("=","!=","like","contains","starts","ends").contains(p.operator()) && !ORDERED.contains(f.scalar()))
                             error(p.location(),"Range comparison is not supported for "+p.field()+" ("+f.scalar()+").");
                     }
@@ -107,7 +144,7 @@ public final class QueryResolver {
                 List<ResolvedQuery.Order> orders=new ArrayList<>();
                 Set<String> sorted=new HashSet<>();
                 for(var o:method.orders()) {
-                    var f=field(aggregate,o.field(),o.location());
+                    var f=predicateField(aggregate,o.field(),o.location(),scopes);
                     if(f==null) continue;
                     if(!ORDERED.contains(f.scalar()) && !(method.paginated() && o.field().equals("id"))) error(o.location(),"Ordering is not supported for "+o.field()+" ("+f.scalar()+").");
                     if(method.cursor() && f.optional()) error(o.location(), "Cursor sort fields must be required: " + o.field());
@@ -115,7 +152,7 @@ public final class QueryResolver {
                     orders.add(new ResolvedQuery.Order(f,o.descending()));
                 }
                 if(returns!=null && diagnostics.subList(before,diagnostics.size()).stream().noneMatch(x->x.severity()==CompilerDiagnostic.Severity.ERROR))
-                    result.put(method,new ResolvedQuery(method,returns,singleton,List.copyOf(predicates),List.copyOf(orders)));
+                    result.put(method,new ResolvedQuery(method,returns,singleton,List.copyOf(predicates),List.copyOf(orders),List.copyOf(projection),element));
             }
         }
         return result;
@@ -126,6 +163,31 @@ public final class QueryResolver {
         lookup.type().ifPresent(v->types.put(t,v));
         return lookup.type().orElse(null);
     }
+    private ResolvedQuery.Field predicateField(AggregateNode owner, String name, SourceLocation location,
+                                                Map<Path, FileTypeScope> scopes) {
+        if (!name.contains(".")) return field(owner, name, location);
+        var parts = name.split("\\.", -1);
+        var reference = owner.fields().stream().filter(candidate -> candidate.name().equals(parts[0]))
+                .findFirst().orElse(null);
+        if (parts.length != 2 || !(owner.global() || owner.tenant()) || reference == null || reference.referenceTarget() == null) {
+            error(location, "Related query filters require one declared aggregate reference and a target field: " + name);
+            return null;
+        }
+        var resolved = scopes.get(aggregateFiles.get(owner)).resolve(reference.referenceTarget(), reference.location())
+                .type().orElse(null);
+        if (!(resolved instanceof ResolvedType.Declared target)
+                || !(definitions.get(target.symbol().identity().qualifiedName()) instanceof AggregateNode aggregate)
+                || aggregate.classification() != owner.classification()) {
+            error(location, "Related query filters require a persisted target of the same scope: " + name);
+            return null;
+        }
+        var leaf = field(aggregate, parts[1], location);
+        if (leaf == null) return null;
+        return new ResolvedQuery.Field(leaf.name(), leaf.type(), reference.type().isOptional() || leaf.optional(),
+                leaf.scalar(), leaf.accessor(), new ResolvedQuery.Reference(reference.name(),
+                        target.symbol().identity().qualifiedName()));
+    }
+
     private ResolvedQuery.Field field(AggregateNode a,String name,SourceLocation location) {
         if(name.equals("createdAt") || name.equals("updatedAt")) return new ResolvedQuery.Field(name,new ResolvedType.Builtin(Instant.class),false,"Instant","");
         if(name.equals("id")) return new ResolvedQuery.Field(name,types.get(a.idDefinition().type()),false,"UUID","value");
@@ -145,5 +207,20 @@ public final class QueryResolver {
         error(location,"Query field requires an ID, enum or single-value object with one required built-in scalar: "+name);
         return null;
     }
+    private void validateGuardPlacement(RepositoryMethodNode.Expression expression, boolean allowed) {
+        switch (expression) {
+            case null -> { }
+            case RepositoryMethodNode.Predicate predicate -> {
+                if (predicate.guarded() && !allowed)
+                    error(predicate.location(), "An optional query filter cannot appear within OR or NOT.");
+            }
+            case RepositoryMethodNode.Negation negation -> validateGuardPlacement(negation.child(), false);
+            case RepositoryMethodNode.Junction group -> {
+                boolean childrenAllowed = allowed && (group.children().size() == 1 || group.operator().equals("and"));
+                group.children().forEach(child -> validateGuardPlacement(child, childrenAllowed));
+            }
+        }
+    }
+
     private void error(SourceLocation at,String message) { diagnostics.add(CompilerDiagnostic.error(at,message)); }
 }
