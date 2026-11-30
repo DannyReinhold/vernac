@@ -993,6 +993,27 @@ class InboundMvcExecutionTest {
     }
 
     @Test
+    void missingFormContentTypeUsesTheDeclaredRequestPolicy() throws Exception {
+        try (var f = fixture()) {
+            var missing = f.web.perform(post("/submit").content("title=ignored").param("title", "ignored"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(view().name("board"))
+                    .andReturn();
+            assertEquals("FORM_INPUT", error(missing).code());
+            assertEquals(Map.of(), missing.getModelAndView().getModel().get("inputs"));
+            for (String mediaType : List.of("application/octet-stream", "application/json")) {
+                f.web.perform(post("/submit").contentType(mediaType).content("title=invalid"))
+                        .andExpect(status().isUnsupportedMediaType());
+            }
+            f.web.perform(post("/custom").content("title=ignored"))
+                    .andExpect(status().isUnsupportedMediaType());
+            assertEquals(0, f.count("submits"));
+            assertEquals(0, f.count("policies"));
+            assertEquals(1, f.count("loads"));
+        }
+    }
+
+    @Test
     void redisplayPreservesOnlyDeclaredNonSensitiveInputsAndDoesNotRepeatThePost()
             throws Exception {
         try (var f = fixture()) {

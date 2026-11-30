@@ -104,6 +104,11 @@ public final class MvcResponses {
                 approved.filename(), () -> storage.openApproved(tenant, approved.version())));
     }
 
+    public static ModelAndView unsupportedMediaType() {
+        return new ModelAndView((org.springframework.web.servlet.View) (model, request, response) ->
+                response.sendError(415));
+    }
+
     public static ModelAndView absent(String template, int status, MvcInputs inputs) {
         var response = view(template, status, null, null, inputs);
         response.addObject(
