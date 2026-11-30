@@ -66,7 +66,7 @@ public final class InboundHttpGenerator {
         return List.copyOf(files);
     }
     private void addRules(MethodSpec.Builder method,List<InboundHttpAdapterNode.ErrorRule> rules,ResolvedProject project) {
-        for (var rule : rules) {
+        for (var rule : InboundErrorConditions.ordered(rules)) {
             CodeBlock condition = InboundErrorConditions.condition(rule,project);
             method.beginControlFlow("if ($L)",condition);
             if (rule.code().isPresent()) method.addStatement("return new $T($L, $S, $S)",ERRORS.nestedClass("Reply"),rule.status(),rule.code().get(),rule.message().orElseThrow());

@@ -62,6 +62,12 @@ public final class InboundHttpErrors {
     public static boolean rejection(Exception error,Enum<?> code) {
         return policyError(error) instanceof PortRejectedException rejected && rejected.code()==code;
     }
+    public static boolean errorCode(Exception error, String code) {
+        var actual = policyError(error);
+        if (actual instanceof NativeValidation.Rejection rejection) return code.equals(rejection.code());
+        return actual instanceof IllegalStateException && code.equals(actual.getMessage());
+    }
+
     public static boolean integration(Exception error,String responsibility,IntegrationCategory category) {
         if (!(policyError(error) instanceof PortInvocationException failure) || failure.category()!=category) return false;
         String actual=failure instanceof LocalIntegrationException ? "local" : failure instanceof RemoteIntegrationException ? "remote" : "unknown";

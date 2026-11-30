@@ -140,6 +140,12 @@ Endpoint rules precede adapter rules, followed by safe defaults. Rules use exist
 selectors: invalid request/cursor, validation, not found, optimistic conflict,
 domain rejection, typed rejection code, and integration responsibility/category.
 Codes remain typed enum constants where the existing HTTP contract requires them.
+Use `when is error "BUDGET_EXHAUSTED" then ...` to match a native
+rejection code or the complete message of a legacy `IllegalStateException`.
+Exact-code rules run before category rules within the same policy.
+Endpoint policies retain precedence over adapter policies. The separate
+rule response code and message determine the public feedback.
+
 Only the public code/message selected by a rule or safe defaults are exposed.
 Exception messages, causes, stack traces and infrastructure names are not exposed
 implicitly. `errors implemented by` retains the HTTP static Reply contract and uses

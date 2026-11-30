@@ -299,6 +299,7 @@ inboundErrorRule
     ;
 inboundErrorSelector
     : 'rejection' rejectionCode=qualifiedName
+    | 'is' 'error' exactCode=STRING_LITERAL
     | 'integration' responsibility=('local' | 'remote' | 'unknown') category=variableName
     | 'invalid' ('request' | 'cursor')
     | 'validation'

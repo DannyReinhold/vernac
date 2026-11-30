@@ -478,10 +478,13 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
             var selector = rule.inboundErrorSelector();
             String code = selector.rejectionCode == null ? "" : selector.rejectionCode.getText();
             int dot = code.lastIndexOf('.');
-            return new InboundHttpAdapterNode.ErrorRule(toLocation(rule),
-                selector.rejectionCode != null ? "rejection" : selector.responsibility != null ? "integration" : selector.getText(),
+            String kind = selector.rejectionCode != null ? "rejection"
+                    : selector.responsibility != null ? "integration"
+                    : selector.exactCode != null ? "errorcode" : selector.getText();
+            return new InboundHttpAdapterNode.ErrorRule(toLocation(rule), kind,
                 dot < 0 ? Optional.empty() : Optional.of(new TypeNode(toLocation(selector.rejectionCode), code.substring(0,dot))),
-                dot < 0 ? code : code.substring(dot+1),
+                selector.exactCode != null ? errorString(selector.exactCode.getText(), toLocation(selector))
+                        : dot < 0 ? code : code.substring(dot+1),
                 selector.responsibility == null ? "" : selector.responsibility.getText(),
                 selector.category == null ? "" : selector.category.getText(), httpStatus(rule.status.getText()),
                 Optional.ofNullable(rule.code).map(t -> errorString(t.getText(), toLocation(rule))),

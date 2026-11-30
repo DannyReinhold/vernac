@@ -252,6 +252,7 @@ class InboundMvcExecutionTest {
                     errors {
                         when invalid request then redisplay board status 400 "FORM_INPUT" "Check the submitted fields.";
                         when validation then redisplay board status 422 "FORM_VALIDATION" "Choose valid values.";
+                        when is error "BUDGET_EXHAUSTED" then redisplay board status 409 "BUDGET_EXHAUSTED" "No planning budget remains.";
                         when rejection Reason.CLOSED then render "conflict" status 409 "ALREADY_CLOSED" "Already closed.";
                         when integration remote TIMEOUT then render "problem" status 503 "DEPENDENCY_DOWN" "Try later.";
                     }
@@ -343,6 +344,9 @@ class InboundMvcExecutionTest {
                         case "auth-denied" -> throw new org.vernac.runtime.authorization.AuthorizationException(org.vernac.runtime.authorization.AuthorizationException.Code.ACCESS_DENIED);
                         case "auth-unavailable" -> throw new org.vernac.runtime.authorization.AuthorizationException(org.vernac.runtime.authorization.AuthorizationException.Code.AUTHORIZATION_UNAVAILABLE);
                         case "invalid" -> throw new org.vernac.runtime.DomainValidationException("PRIVATE_DOMAIN_DETAIL");
+                        case "budget" -> throw new IllegalStateException("BUDGET_EXHAUSTED");
+                        case "native-budget" -> throw new org.vernac.runtime.NativeValidation.Rejection("BUDGET_EXHAUSTED");
+                        case "budget-detail" -> throw new IllegalStateException("BUDGET_EXHAUSTED PRIVATE_DETAIL");
                         case "bug" -> throw new IllegalStateException("PRIVATE_INTERNAL_DETAIL");
                         case "conflict" -> throw new org.springframework.dao.OptimisticLockingFailureException("PRIVATE_LOCK_DETAIL");
                         case "stale" -> throw new org.vernac.runtime.StaleAggregateVersionException();
@@ -990,6 +994,26 @@ class InboundMvcExecutionTest {
             f.web.perform(get("/").param("page", "abc")).andExpect(status().isBadRequest());
             f.web.perform(get("/").param("page", "0")).andExpect(status().isConflict());
             assertEquals(1, f.count("submits"));
+        }
+    }
+
+    @Test
+    void exactErrorCodeSelectsPublicFeedbackBeforeGenericValidation() throws Exception {
+        try (var f = fixture()) {
+            for (String input : List.of("budget", "native-budget")) {
+                var result = f.web.perform(submit(input))
+                        .andExpect(status().isConflict())
+                        .andExpect(view().name("board"))
+                        .andReturn();
+                assertEquals("BUDGET_EXHAUSTED", error(result).code());
+                assertEquals("No planning budget remains.", error(result).message());
+                assertEquals(Map.of("form.title", input), result.getModelAndView().getModel().get("inputs"));
+            }
+            var unknown = f.web.perform(submit("budget-detail"))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(view().name("problem"))
+                    .andReturn();
+            assertFalse(error(unknown).message().contains("PRIVATE_DETAIL"));
         }
     }
 
