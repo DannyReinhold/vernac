@@ -35,6 +35,10 @@ public final class InboundResolver {
             if (rule.code().map(String::isBlank).orElse(false) || rule.message().map(String::isBlank).orElse(false))
                 error(rule.location(), "Public error code and message must not be blank.");
             String key = rule.selector()+":"+rule.responsibility()+":"+rule.category();
+            if (rule.selector().equals("errorcode")) {
+                if (rule.constant().isBlank()) error(rule.location(), "Inbound error selector code must not be blank.");
+                key += ":" + rule.constant();
+            }
             if (rule.selector().equals("integration")) {
                 try { org.vernac.runtime.ports.IntegrationCategory.valueOf(rule.category()); }
                 catch (IllegalArgumentException e) { error(rule.location(), "Unknown integration category: "+rule.category()); }

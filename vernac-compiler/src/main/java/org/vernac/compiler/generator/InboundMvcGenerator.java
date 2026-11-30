@@ -562,7 +562,7 @@ public final class InboundMvcGenerator {
             InboundHttpAdapterNode adapter,
             List<InboundHttpAdapterNode.ErrorRule> rules,
             ResolvedProject project) {
-        for (var rule : rules) {
+        for (var rule : InboundErrorConditions.ordered(rules)) {
             method.beginControlFlow("if ($L)", InboundErrorConditions.condition(rule, project));
             CodeBlock reply =
                     rule.code().isPresent()
