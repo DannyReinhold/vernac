@@ -185,6 +185,13 @@ explicit policies, for example remote TIMEOUT → 503. Technical failures are lo
 the boundary itself MUST NOT log input maps. Custom exceptions/logging remain the
 application author's responsibility.
 
+For URL-encoded form endpoints with an applicable `when invalid request` rule,
+a missing Content-Type triggers that rule before form capture or usecase
+execution. Redisplay can still use the declared loader bindings. Explicitly
+unsupported media types return 415, as do missing Content-Type headers on
+form endpoints without such a rule. Multipart uploads retain their own
+media-type contract.
+
 Error views receive a safe code and message in `error` and permitted raw strings
 in `inputs`. On `when invalid request then redisplay ...`, MVC validates all
 declared wire bindings before calling the usecase. Missing or malformed values,

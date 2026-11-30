@@ -324,6 +324,7 @@ class InboundMvcExecutionTest {
                     var controller = new mvc.adapter.inbound.http.Page(new mvc.usecase.Read(events),
                         new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events), new mvc.usecase.EditData(events), new mvc.usecase.SubmitRows(events), new mvc.usecase.ValidateRows(events));
                     var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/submit");
+                    request.setContentType("application/x-www-form-urlencoded");
                     request.addParameter("title", "parcel");
                     request.setAttribute(org.springframework.web.servlet.DispatcherServlet.OUTPUT_FLASH_MAP_ATTRIBUTE,
                         new org.springframework.web.servlet.FlashMap());
@@ -989,6 +990,27 @@ class InboundMvcExecutionTest {
             f.web.perform(get("/").param("page", "abc")).andExpect(status().isBadRequest());
             f.web.perform(get("/").param("page", "0")).andExpect(status().isConflict());
             assertEquals(1, f.count("submits"));
+        }
+    }
+
+    @Test
+    void missingFormContentTypeUsesTheDeclaredRequestPolicy() throws Exception {
+        try (var f = fixture()) {
+            var missing = f.web.perform(post("/submit").content("title=ignored").param("title", "ignored"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(view().name("board"))
+                    .andReturn();
+            assertEquals("FORM_INPUT", error(missing).code());
+            assertEquals(Map.of(), missing.getModelAndView().getModel().get("inputs"));
+            for (String mediaType : List.of("application/octet-stream", "application/json")) {
+                f.web.perform(post("/submit").contentType(mediaType).content("title=invalid"))
+                        .andExpect(status().isUnsupportedMediaType());
+            }
+            f.web.perform(post("/custom").content("title=ignored"))
+                    .andExpect(status().isUnsupportedMediaType());
+            assertEquals(0, f.count("submits"));
+            assertEquals(0, f.count("policies"));
+            assertEquals(1, f.count("loads"));
         }
     }
 

@@ -205,10 +205,19 @@ public final class InboundMvcGenerator {
                         .addMember("method", "$T.$L", annotation("RequestMethod"), source.verb())
                         .addMember("produces", "$S", source.view().map(InboundHttpAdapterNode.View::fileResponse).orElse(false)
                                 ? (source.view().orElseThrow().binary() ? "application/octet-stream" : "text/plain") : "text/html");
+        boolean urlEncodedForm = endpoint.upload() == null
+                && source.bindings().stream().anyMatch(b -> b.kind().equals("form"));
+        boolean handlesMissingContentType = urlEncodedForm
+                && (source.errorRules().stream().anyMatch(rule -> rule.selector().equals("invalidrequest"))
+                    || source.errorImplementation().isEmpty()
+                        && adapter.errorRules().stream().anyMatch(rule -> rule.selector().equals("invalidrequest")));
         if (endpoint.upload() != null)
             mapping.addMember("consumes", "$S", "multipart/form-data");
-        else if (source.bindings().stream().anyMatch(b -> b.kind().equals("form")))
+        else if (urlEncodedForm) {
             mapping.addMember("consumes", "$S", "application/x-www-form-urlencoded");
+            if (handlesMissingContentType)
+                mapping.addMember("consumes", "$S", "application/octet-stream");
+        }
         var contract = AnnotationSpec.builder(ClassName.get("org.vernac.runtime.http.inbound", "MvcFormContract"));
         for (var binding : source.bindings()) {
             if (binding.kind().equals("form") || binding.kind().equals("query"))
@@ -227,6 +236,21 @@ public final class InboundMvcGenerator {
         InboundAccessGenerator.requireAuthentication(adapter, method);
         method.addStatement("var inputs = $T.empty()", INPUTS)
                         .beginControlFlow("try");
+        if (handlesMissingContentType) {
+            // Spring matches a missing Content-Type as application/octet-stream.
+            var nonFormBindings = source.bindings().stream().filter(b -> !b.kind().equals("form")).toList();
+            method.addStatement("var contentType = request.getContentType()")
+                    .beginControlFlow("if (contentType == null)")
+                    .addStatement("inputs = $T.capture(request, $L)", INPUTS,
+                            bindings(nonFormBindings, Map.of(), adapter.name() + "." + source.name()))
+                    .addStatement("throw new $T($S)",
+                            ClassName.get("org.vernac.runtime.http.inbound", "WireValueException"), "Content-Type")
+                    .endControlFlow()
+                    .beginControlFlow("if ($1T.APPLICATION_OCTET_STREAM.includes($1T.parseMediaType(contentType)))",
+                            ClassName.get("org.springframework.http", "MediaType"))
+                    .addStatement("return $T.unsupportedMediaType()", RESPONSES)
+                    .endControlFlow();
+        }
         method.addStatement("inputs = $T.capture(request, $L)", INPUTS, bindings(source.bindings(), endpoint.rows(), adapter.name() + "." + source.name()))
                 .addStatement("return __$N(inputs, request)", source.name())
                 .nextControlFlow("catch ($T error)", Exception.class)
