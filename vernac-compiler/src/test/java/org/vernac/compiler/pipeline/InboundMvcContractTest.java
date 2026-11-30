@@ -43,6 +43,7 @@ class InboundMvcContractTest {
                 """;
         var generated = compiler.compileSource(source).generatedFiles().toString();
         assertTrue(generated.contains("HttpMethod.GET"));
+        assertTrue(generated.contains("MvcResponses.view(\"home\", 200, null, null, MvcInputs.empty())"));
         assertTrue(generated.contains("permitAll()"));
         var protectedPage = compiler.compileSource(source.replace("access public", "access authenticated"))
                 .generatedFiles().toString();
@@ -244,6 +245,33 @@ class InboundMvcContractTest {
                 endpoints.replace("path UUID id;", "path UUID id; query int page;"))) {
             assertThrows(SemanticValidationException.class, () -> compiler.compileSource(adapter(altered)), altered);
         }
+    }
+
+    @Test
+    void explainsHowToBindAFormValueObject() {
+        var failure = assertThrows(SemanticValidationException.class, () -> compiler.compileSource(
+                adapter("""
+                        save { POST "/"; form Text title;
+                            execute write { text <- form.title; } redirect "/";
+                        }
+                        """)));
+        assertTrue(failure.getMessage().contains("Form binding 'title' has unsupported wire type 'Text'"));
+        assertTrue(failure.getMessage().contains("form String title"));
+        assertTrue(failure.getMessage().contains("value object's factory"));
+    }
+
+    @Test
+    void identifiesTheSourceAndBranchOfAnInvalidRedirectArgument() {
+        var failure = assertThrows(SemanticValidationException.class, () -> compiler.compileSource(
+                adapter("""
+                        item { GET "/items/{id}"; path UUID id; execute read {} render "item" model page; }
+                        save { POST "/items"; form String title; execute write { text <- form.title; }
+                            redirect when form.title equals "new" then item { id <- result; }
+                                otherwise item { id <- form.title; };
+                        }
+                        """)));
+        assertTrue(failure.getMessage().contains(
+                "Invalid source 'form.title' for parameter 'id' in otherwise branch of redirect to item"));
     }
 
     @Test

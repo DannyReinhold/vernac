@@ -130,7 +130,15 @@ public final class InboundResolver {
                     continue;
                 }
                 if(!b.structured() && (lookup.isEmpty() || b.type().name().equals("EventId") || !b.type().typeArguments().isEmpty())) {
-                    error(b.location(),"HTTP bindings require an approved wire scalar, not a domain type or collection.");continue;
+                    if (b.kind().equals("form")) {
+                        error(b.location(), "Form binding '" + b.name() + "' has unsupported wire type '"
+                                + b.type().name() + "'. Use 'form String " + b.name()
+                                + "' and convert the submitted value with the value object's factory"
+                                + " in an adapter mapping when binding a domain value.");
+                    } else {
+                        error(b.location(), "HTTP bindings require an approved wire scalar, not a domain type or collection.");
+                    }
+                    continue;
                 }
                 if(!VernacNames.isIdentifier(b.name()) || b.name().startsWith("__"))error(b.location(),"Invalid binding name: "+b.name());
                 if(b.externalName().isBlank() || b.externalName().codePoints().anyMatch(c->Character.isISOControl(c)))error(b.location(),"Invalid external binding name.");
@@ -345,7 +353,8 @@ public final class InboundResolver {
             return new ResolvedInbound.Redirect(redirect.path(), redirect.htmx(), List.of());
 
         var primary = namedRedirect(adapter, endpoint, resolver, requestFields, result, scope,
-                redirect.endpoint().orElseThrow(), redirect.arguments(), redirect.htmx());
+                redirect.endpoint().orElseThrow(), redirect.arguments(), redirect.htmx(),
+                redirect.choice().isPresent() ? "then branch" : null);
         if (redirect.choice().isEmpty() || primary == null) return primary;
         var choice = redirect.choice().orElseThrow();
         var binding = endpoint.bindings().stream()
@@ -358,7 +367,7 @@ public final class InboundResolver {
             return null;
         }
         var fallback = namedRedirect(adapter, endpoint, resolver, requestFields, result, scope,
-                choice.fallback(), choice.arguments(), redirect.htmx());
+                choice.fallback(), choice.arguments(), redirect.htmx(), "otherwise branch");
         if (fallback == null) return null;
         return new ResolvedInbound.Redirect(primary.path(), primary.htmx(), primary.arguments(),
                 new ResolvedInbound.Choice(binding.kind() + "." + binding.externalName(), choice.value(),
@@ -367,7 +376,8 @@ public final class InboundResolver {
 
     private ResolvedInbound.Redirect namedRedirect(InboundHttpAdapterNode adapter,
             InboundHttpAdapterNode.Endpoint endpoint, MappingResolver resolver, List<Field> requestFields,
-            Type result, FileTypeScope scope, String qualified, List<MappingAssignmentNode> arguments, boolean htmx) {
+            Type result, FileTypeScope scope, String qualified, List<MappingAssignmentNode> arguments, boolean htmx,
+            String branch) {
         int split = qualified.lastIndexOf('.');
         var targetAdapter = split < 0 ? adapter : redirectAdapter(qualified.substring(0, split), endpoint.location(), scope);
         String endpointName = qualified.substring(split + 1);
@@ -396,6 +406,15 @@ public final class InboundResolver {
             var binding = candidates.getFirst();
             if (binding.repeated()) {
                 error(argument.location(), "Named redirects require scalar target arguments.");
+                continue;
+            }
+            if (!argument.path().isEmpty()
+                    && !Set.of("path", "query", "result").contains(argument.path().getFirst())) {
+                String destination = branch == null ? "redirect to " + qualified
+                        : branch + " of redirect to " + qualified;
+                error(argument.location(), "Invalid source '" + String.join(".", argument.path())
+                        + "' for parameter '" + argument.target() + "' in " + destination
+                        + ". Allowed sources are path, query and result.");
                 continue;
             }
             var parts = new ArrayList<String>();

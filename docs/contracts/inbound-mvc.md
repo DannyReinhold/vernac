@@ -159,8 +159,19 @@ or have a loader default. No implicit usecase input is
 invented. Redisplay is endpoint-specific and MUST NOT be declared as an adapter-wide
 rule. It cannot recursively redisplay or rerun the failed POST usecase.
 
-A loader uses its declared inputs/defaults; original allowed form values are then
-restored into the public `inputs` model. Sensitive/header values are not restored.
+A loader uses its declared inputs/defaults. Its returned value is exposed under
+the name from `render ... model`, for example `page` when declared as
+`render "board" model page;`. On redisplay, the original allowed submitted
+values are restored into the separate public `inputs` model. Sensitive and
+header values are excluded.
+
+Generated render responses expose `inputs` as an immutable map keyed by binding
+kind and declared name. A normal GET has no previous form values. It can still
+have entries such as `query.page` when the request supplies a public loader
+binding. For Thymeleaf use index access, for example
+`${inputs['form.title']}`. For templates shared with handwritten controllers or
+0.8.0 template-only routes that may omit the map, use
+`${inputs?.get('form.title')}`.
 The original POST's HTTP status is replaced with the rule's error status. If the
 loader fails, the operation MUST end at the safe fallback error view with status
 500; no recursive policy or optimistic retry is attempted. The original transaction

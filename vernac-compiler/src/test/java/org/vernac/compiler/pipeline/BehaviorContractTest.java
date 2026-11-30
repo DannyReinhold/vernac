@@ -42,6 +42,24 @@ public class BehaviorContractTest {
         assertFalse(java.lang.reflect.Modifier.isPublic(helper.getModifiers()));
     }
 
+    @Test void explicitJavaBodiesUseTheExistingExecutionPaths() throws Exception {
+        var output = compile("""
+                value Name(String) behavior {
+                    public String textValue() java { return self.string(); }
+                };
+                service Names behavior {
+                    public String textValue(Name name) java { return name.textValue(); }
+                };
+                usecase ReadName(Name) returns Name behavior {
+                    execute java { return identity(name); }
+                    private Name identity(Name name) java { return name; }
+                };
+                """);
+        var name = output.loadClass("behavior.tests.domain.Name");
+        var instance = name.getMethod("of", String.class).invoke(null, "Ada");
+        assertEquals("Ada", name.getMethod("textValue").invoke(instance));
+    }
+
     @Test void inlineCodeCannotReadPrivateStateOrBypassTheConstructor() {
         for (String expression : new String[]{"self.string", "new PersonName(\"Hans\").string()"}) {
             var output = InMemoryJavaCompiler.compile(generate(

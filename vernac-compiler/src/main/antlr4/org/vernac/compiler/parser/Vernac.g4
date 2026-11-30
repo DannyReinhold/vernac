@@ -142,7 +142,7 @@ javaImports
 
 behaviorMethod
     : (visibility=('public' | 'private') | effect=('read' | 'modify')) returnType=type name=methodName '(' parameterList? ')'
-      ( '{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody )
+      ( 'java'? '{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody )
     ;
 
 nativeBehaviorBody : 'vernac' '{' nativeBehaviorStatement+ '}' ;
@@ -433,7 +433,7 @@ usecaseDefinition
       'behavior' '{' javaImports? usecaseBehaviorMember* '}' ';'?
     ;
 usecaseBehaviorMember
-    : 'execute' ('{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody)
+    : 'execute' ('java'? '{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody)
     | behaviorMethod
     ;
 
@@ -449,7 +449,7 @@ domainServiceDefinition
 serviceMethod
     : visibility=('public' | 'private') returnType=type name=methodName '(' parameterList? ')'
       ('validates' validationBlock)?
-      ('{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';')
+      ('java'? '{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';')
     ;
 
 // ==========================================

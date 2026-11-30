@@ -92,10 +92,8 @@ public final class InboundMvcGenerator {
                             .build())
                     .returns(VIEW);
             InboundAccessGenerator.requireAuthentication(adapter, page);
-            type.addMethod(page.addStatement("var view = new $T($S)", VIEW, endpoint.view().orElseThrow().template())
-                    .addStatement("view.setStatus($T.valueOf($L))",
-                            ClassName.get("org.springframework.http", "HttpStatusCode"), endpoint.status())
-                    .addStatement("return view")
+            type.addMethod(page.addStatement("return $T.view($S, $L, null, null, $T.empty())",
+                            RESPONSES, endpoint.view().orElseThrow().template(), endpoint.status(), INPUTS)
                     .build());
         }
         if (plan.endpoints().isEmpty()) {
