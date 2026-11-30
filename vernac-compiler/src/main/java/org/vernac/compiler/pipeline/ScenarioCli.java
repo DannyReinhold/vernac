@@ -44,6 +44,13 @@ public final class ScenarioCli {
                     return 2;
                 }
             }
+            if (args[0].equals("migrate-java-bodies")) {
+                if (args.length != 2) return usage(output);
+                var file = Path.of(args[1]);
+                output.print(new JavaBodyMigration().rewrite(file.toString(), Files.readString(file)));
+                output.flush();
+                return 0;
+            }
             if (args[0].equals("model")) return model(args, output);
             if (args[0].equals("build")) return build(args, output);
             if (!Set.of("check", "test", "daemon", "mcp").contains(args[0])) return usage(output);
@@ -215,7 +222,8 @@ public final class ScenarioCli {
         write(output, Map.of("error", "usage", "message",
                 "Usage: vernac <check [--warm]|test [--warm]|daemon|mcp> [workspace [domain|mvc|postgres]]"
                         + " [--scenario <id> | --opaque-change (warm affected tests only) | --agent-role <name> [--agent-policy <file>] (MCP only)] or vernac build [--dev] [workspace]"
-                        + " or vernac model <list|describe|relationships> [--workspace <path>] [--profile <profile>] [--symbol <id>] [filters]"));
+                        + " or vernac model <list|describe|relationships> [--workspace <path>] [--profile <profile>] [--symbol <id>] [filters]"
+                        + " or vernac migrate-java-bodies <source.vernac>"));
         return 2;
     }
 

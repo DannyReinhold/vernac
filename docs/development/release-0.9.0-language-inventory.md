@@ -33,6 +33,19 @@ bodies and service/adapter methods. This lets the migration writer emit
 the target spelling before the release switches unmarked bodies to Vernac.
 The compiler still accepts the 0.8.0 unmarked spelling during this transition.
 
+To preview the Java body migration for one file, run:
+
+```sh
+vernac migrate-java-bodies source.vernac > source.migrated.vernac
+```
+
+The command parses the file using the transitional grammar and writes the
+candidate source to standard output. It qualifies legacy Java method and
+execute bodies, preserves already qualified bodies and delegates, and reports
+syntax errors with source locations. Keep the output path separate from the
+input path. Project-wide application and migration of legacy validation
+expressions remain part of M1.
+
 ## MVC baseline correction
 
 Generated GET handlers with a use case already call
