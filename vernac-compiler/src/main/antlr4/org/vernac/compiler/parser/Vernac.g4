@@ -154,7 +154,7 @@ nativeBehaviorStatement
     | 'require' predicate=keywordExpression 'else' rejection=typeName '.'
     | 'return' result=keywordExpression '.'
     | 'if' condition=keywordExpression onTrue=nativeStatementBlock ('else' onFalse=nativeStatementBlock)?
-    | receiver=variableName target=variableName '=' assigned=keywordExpression '.'
+    | receiver=variableName target=variableName '=' (cleared='absent' | assigned=keywordExpression) '.'
     | send=keywordExpression '.'
     ;
 

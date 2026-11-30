@@ -110,6 +110,58 @@ public class BehaviorContractTest {
         assertSame(five, booking.getMethod("finish").invoke(instance));
     }
 
+    @Test void nativeCommandsWriteCopyAndClearOptionalFieldsThroughInvariantStaging() throws Exception {
+        var output = compile("""
+                id BookingId;
+                value Day(int);
+                aggregate Booking[BookingId](mut Day? finish, Day? suggested) validates {
+                    require (match (self finish) { present day => day intValue >= 0, absent => true })
+                        else InvalidFinish.
+                } behavior {
+                    modify void finishOn(Day day) vernac { self finish = day. }
+                    modify void copyFinish(Day? day) vernac { self finish = day. }
+                    modify void useSuggested() vernac { self finish = self suggested. }
+                    modify void clearFinish() vernac { self finish = absent. }
+                    modify void forwardFinish(Day? day) vernac { self copyFinish: day. }
+                };
+                """);
+        var day = output.loadClass("behavior.tests.domain.Day");
+        var booking = output.loadClass("behavior.tests.domain.Booking");
+        var good = day.getMethod("of", int.class).invoke(null, 2);
+        var bad = day.getMethod("of", int.class).invoke(null, -1);
+        var instance = booking.getMethod("create", day, day).invoke(null, null, good);
+        var finish = booking.getMethod("finish");
+        var copy = booking.getMethod("copyFinish", day);
+
+        assertEquals(Optional.empty(), finish.invoke(instance));
+        booking.getMethod("finishOn", day).invoke(instance, good);
+        assertEquals(Optional.of(good), finish.invoke(instance));
+        var rejected = assertThrows(InvocationTargetException.class, () -> copy.invoke(instance, bad));
+        assertEquals("InvalidFinish",
+                assertInstanceOf(org.vernac.runtime.NativeValidation.Rejection.class, rejected.getCause()).code());
+        assertEquals(Optional.of(good), finish.invoke(instance));
+        booking.getMethod("forwardFinish", day).invoke(instance, new Object[]{null});
+        assertEquals(Optional.empty(), finish.invoke(instance));
+        booking.getMethod("useSuggested").invoke(instance);
+        assertEquals(Optional.of(good), finish.invoke(instance));
+        booking.getMethod("clearFinish").invoke(instance);
+        assertEquals(Optional.empty(), finish.invoke(instance));
+    }
+
+    @Test void nativeCommandsRejectClearingOrCopyingAbsenceIntoRequiredFields() {
+        for (String assigned : java.util.List.of("absent", "day")) {
+            var failure = assertThrows(SemanticValidationException.class, () -> generate("""
+                    id BookingId;
+                    value Day(int);
+                    aggregate Booking[BookingId](mut Day finish) behavior {
+                        modify void change(Day? day) vernac { self finish = %s. }
+                    };
+                    """.formatted(assigned)));
+            assertTrue(failure.getMessage().contains(assigned.equals("absent")
+                    ? "Only optional fields can be cleared" : "Expression does not match the declared field type"));
+        }
+    }
+
     @Test void nativeValidationRejectsUnknownFieldsAndNonBooleanPredicates() {
         for (var predicate : java.util.List.of("self missing == 0", "self intValue + 1",
                 "self change: 1")) {
