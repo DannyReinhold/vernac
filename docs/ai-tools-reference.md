@@ -161,6 +161,12 @@ An allowed inspection tool can still return information across write areas.
   use the last successful affected run in the same daemon. The first run selects the
   full profile. Set `opaqueChange: true` or pass `--opaque-change` after changes outside
   the tracked source and precompiled output roots.
+- In MCP `tools/list`, the three shared warm tools advertise
+  `"_meta": {"vernac.org/modelCalls": false}`. This means that Vernac
+  itself makes no model calls, including when invoked through the equivalent
+  warm CLI commands. A harness can check for the boolean `false` explicitly
+  for model budgeting. It still applies workspace execution permissions:
+  project tests can perform their own I/O or make their own model calls.
 - For unsaved edits, use `open_overlay`. Send its `client` and `revision` to
   `check_overlay`, `test_affected_overlay`, or `test_scenario`. Use `close_overlay` when done.
 - To run affected tests in the background, use `start_affected_saved` or
