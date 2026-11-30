@@ -16,6 +16,7 @@ import org.vernac.runtime.NativeValidation;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -221,10 +222,19 @@ public final class NativeValidationCompiler {
                             .findFirst().orElseThrow(() -> error(at, "Unknown mutable field '" + assignment.field() + "'"));
                     reference(at, assignment.field(), field.location());
                     var type = project.typeOf(field.type());
-                    if (field.type().isOptional()) throw error(at, "Native assignments require a non-optional field");
-                    yield CodeBlock.of("new $T<>($L, (target, value) -> target.$N(($T) value))",
-                            NativeBehavior.Assign.class, compileValue(assignment.value(), type),
-                            field.name(), ResolvedJavaTypes.javaType(type));
+                    var value = assignment.value().map(this::resolve);
+                    if (value.isEmpty() && !field.type().isOptional())
+                        throw error(at, "Only optional fields can be cleared");
+                    if (value.isPresent() && (!value.get().type().equals(type)
+                            || value.get().optional() && !field.type().isOptional()))
+                        throw error(assignment.value().orElseThrow(), "Expression does not match the declared field type");
+                    var program = value.map(Typed::program).orElseGet(() ->
+                            CodeBlock.of("$T.literal($T.empty())", NativeValidation.class, Optional.class));
+                    var setterValue = value.isEmpty() || value.get().optional()
+                            ? unwrapOptional(CodeBlock.of("value")) : CodeBlock.of("value");
+                    yield CodeBlock.of("new $T<>($L, (target, value) -> target.$N(($T) $L))",
+                            NativeBehavior.Assign.class, program, field.name(),
+                            ResolvedJavaTypes.javaType(type), setterValue);
                 }
                 case NativeStatement.Send send -> {
                     if (!canModify)
@@ -269,8 +279,8 @@ public final class NativeValidationCompiler {
     private static void checkNativeMethod(TopLevelDefinition owner, MethodNode method) {
         if (!(owner instanceof EntityNode || owner instanceof AggregateNode) || method.mode() == MethodNode.Mode.DEFAULT)
             throw error(method.location(), "Native behavior currently requires an entity or aggregate read or modify method");
-        if (method.returnType().isOptional() || method.parameters().stream().anyMatch(p -> p.type().isOptional()))
-            throw error(method.location(), "Native behavior currently requires non-optional parameters and result");
+        if (method.returnType().isOptional())
+            throw error(method.location(), "Native behavior currently requires a non-optional result");
     }
 
     private CodeBlock compileResult(KeywordExpression result, UseCaseNode useCase, ClassName resultType) {
@@ -1111,11 +1121,22 @@ public final class NativeValidationCompiler {
         var programs = new java.util.ArrayList<CodeBlock>();
         var values = new java.util.ArrayList<CodeBlock>();
         for (int index = 0; index < parameters.size(); index++) {
-            var expected = project.typeOf(parameters.get(index).type());
-            programs.add(compileValue(message.parts().get(index).argument(), expected));
-            values.add(CodeBlock.of("($T) values.get($L)", ResolvedJavaTypes.javaType(expected), index));
+            var parameter = parameters.get(index);
+            var expected = project.typeOf(parameter.type());
+            var expression = message.parts().get(index).argument();
+            var argument = resolve(expression);
+            if (!argument.type().equals(expected) || argument.optional() && !parameter.type().isOptional())
+                throw error(expression, "Expression does not match the declared parameter type");
+            programs.add(argument.program());
+            var value = CodeBlock.of("values.get($L)", index);
+            values.add(CodeBlock.of("($T) $L", ResolvedJavaTypes.javaType(expected),
+                    argument.optional() ? unwrapOptional(value) : value));
         }
         return new Arguments(programs, CodeBlock.join(values, ", "));
+    }
+
+    private static CodeBlock unwrapOptional(CodeBlock value) {
+        return CodeBlock.of("(($T<?>) $L).orElse(null)", Optional.class, value);
     }
 
     private static Typed callProgram(List<CodeBlock> programs, CodeBlock invocation, ResolvedType type, boolean optional) {

@@ -53,6 +53,25 @@ from the application root. The scenario proves that a rejected modification
 retains the previously accepted title. For a Spring usecase with fixtures, see
 [test a usecase with a fixture bean](test-usecase-fixtures.md).
 
+## Set or clear an optional field
+
+Within a `modify` behavior, assign a value or an optional expression of the
+field's element type. An optional expression preserves presence or absence.
+Use `= absent.` to clear the field explicitly.
+
+```vernac
+modify void setDueDate(DueDate? date) vernac {
+    self dueDate = date.
+}
+modify void clearDueDate() vernac {
+    self dueDate = absent.
+}
+```
+
+Here `dueDate` is declared as `mut DueDate?`. Use `match` to handle absence
+explicitly before assigning an optional value to a required field. These
+changes participate in the same invariant validation as other assignments.
+
 ## Change a contained entity
 
 In an aggregate command, send a modifying message to a required child field or to a

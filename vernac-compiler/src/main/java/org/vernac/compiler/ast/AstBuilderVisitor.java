@@ -269,7 +269,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                                     "Native assignments must target a mutable self field")));
                 }
                 statements.add(new NativeStatement.Assign(toLocation(statement.target), statement.target.getText(),
-                        keyword(statement.assigned)));
+                        Optional.ofNullable(statement.assigned).map(this::keyword)));
             }
         }
         return List.copyOf(statements);

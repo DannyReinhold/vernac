@@ -134,7 +134,8 @@ public final class NativeBehaviorSourceMaps {
                     bindings.put(let.name().name(), new NativeBehaviorExpression.Local(nextLocal++));
                 }
                 case NativeStatement.Require require -> steps.add(new Instruction(Kind.REQUIRE, operand(require.predicate(), bindings, literals)));
-                case NativeStatement.Assign assign -> steps.add(new Instruction(Kind.ASSIGN, operand(assign.value(), bindings, literals)));
+                case NativeStatement.Assign assign -> steps.add(new Instruction(Kind.ASSIGN,
+                        assign.value().map(value -> operand(value, bindings, literals)).orElse(null)));
                 case NativeStatement.Send ignored -> steps.add(new Instruction(Kind.SEND));
                 case NativeStatement.Return result -> steps.add(new Instruction(Kind.RETURN, operand(result.value(), bindings, literals)));
                 case NativeStatement.Branch branch -> steps.add(new Instruction(Kind.BRANCH,
