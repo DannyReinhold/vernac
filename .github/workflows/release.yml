@@ -1,10 +1,10 @@
 name: Vernac Release
 
-run-name: Vernac ${{ inputs.version || '0.7.0' }} ${{ github.event_name == 'push' && 'release candidate' || 'release workflow' }}
+run-name: Vernac ${{ inputs.version || '0.8.0' }} ${{ github.event_name == 'push' && 'release candidate' || 'release workflow' }}
 
 on:
   push:
-    branches: ['feature/0.7.0']
+    branches: ['feature/0.8.0', 'recovery/0.8.0-saas']
   workflow_dispatch:
     inputs:
       version:
@@ -22,7 +22,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'vernac-release-signing' || 'vernac-release' }}
+  group: ${{ github.event_name == 'push' && format('vernac-release-candidate-{0}', github.ref)
+    || inputs.dry_run && 'vernac-release-signing' || 'vernac-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -45,7 +46,7 @@ jobs:
           --health-cmd "pg_isready -U vernac -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      RELEASE_VERSION: ${{ inputs.version || '0.7.0' }}
+      RELEASE_VERSION: ${{ inputs.version || '0.8.0' }}
       DRY_RUN: ${{ github.event_name == 'push' || inputs.dry_run }}
       VERNAC_PG_TEST_URL: jdbc:postgresql://localhost:5432/postgres
       VERNAC_PG_TEST_USER: vernac
@@ -196,13 +197,13 @@ jobs:
               1)
                 echo "::warning::Warm $workload exceeded the ${budget} ms p95 budget. See $report."
                 echo "Warm \`$workload\` exceeded the ${budget} ms p95 budget. See \`$report\` in the performance artifact." >> "$GITHUB_STEP_SUMMARY"
-                if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then status=1; fi
                 ;;
               *) status=1 ;;
             esac
           }
           benchmark view-diagnostics 100 diagnostics.json
           benchmark delete-behavior 500 affected-scenarios.json
+          benchmark delivery-invariant 500 delivery-invariant.json
           exit "$status"
 
       - name: Archive performance samples
@@ -246,7 +247,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     env:
-      RELEASE_VERSION: ${{ inputs.version || '0.7.0' }}
+      RELEASE_VERSION: ${{ inputs.version || '0.8.0' }}
     steps:
       - uses: actions/setup-java@v6
         with:

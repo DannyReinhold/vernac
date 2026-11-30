@@ -10,7 +10,7 @@ Create `src/main/vernac/example/catalog/catalog.vernac`:
 namespace example.catalog;
 
 value ProductName(String) validates {
-    require(!self.string().isBlank(), "Product name must not be blank");
+    require !(self string isBlank) else BlankText.
 };
 value Quantity(int);
 value Item(ProductName, Quantity) list Items;

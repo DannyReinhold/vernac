@@ -1,0 +1,290 @@
+namespace example.documents.attachments;
+
+id WorkspaceDocumentId;
+id AttachmentId;
+id UploadVersion;
+value AttachmentName(String text) validates {
+    require !(self text isBlank) else BlankAttachmentName.
+};
+value AttachmentPhase = RESERVED | QUARANTINED | CLEAN | AVAILABLE | REJECTED | ABANDONED | RETIRED;
+
+tenant aggregate WorkspaceDocument[WorkspaceDocumentId]();
+
+tenant aggregate DocumentAttachment[AttachmentId](
+    WorkspaceDocumentId document references WorkspaceDocument,
+    unique UploadVersion uploadVersion,
+    AttachmentName name,
+    mut AttachmentPhase phase
+) behavior {
+    modify void register(UploadVersion staged) vernac {
+        require self uploadVersion == staged else WrongUploadVersion.
+        require self phase == AttachmentPhase RESERVED else ReservationClosed.
+        self phase = AttachmentPhase QUARANTINED.
+    }
+
+    modify void recordCleanScan(UploadVersion scanned) vernac {
+        require self uploadVersion == scanned else WrongUploadVersion.
+        require self phase == AttachmentPhase QUARANTINED else NotAwaitingScan.
+        self phase = AttachmentPhase CLEAN.
+    }
+
+    modify void recordRejectedScan(UploadVersion scanned) vernac {
+        require self uploadVersion == scanned else WrongUploadVersion.
+        require self phase == AttachmentPhase QUARANTINED else NotAwaitingScan.
+        self phase = AttachmentPhase REJECTED.
+    }
+
+    modify void markAvailable() vernac {
+        require self phase == AttachmentPhase CLEAN else ScanClearanceRequired.
+        self phase = AttachmentPhase AVAILABLE.
+    }
+
+    modify void abandon() vernac {
+        require self phase == AttachmentPhase RESERVED else ReservationClosed.
+        self phase = AttachmentPhase ABANDONED.
+    }
+
+    modify void retire() vernac {
+        require self phase == AttachmentPhase AVAILABLE else NotAvailable.
+        self phase = AttachmentPhase RETIRED.
+    }
+} list DocumentAttachmentList;
+
+repository WorkspaceDocuments for WorkspaceDocument {}
+repository DocumentAttachments for DocumentAttachment {
+    find offset DocumentAttachmentList reservations(AttachmentPhase phase)
+        where phase = :phase order by id;
+    find DocumentAttachment? byDocumentVersion(WorkspaceDocumentId document, UploadVersion staged)
+        where document = :document and uploadVersion = :staged;
+}
+
+recorded event AttachmentRegistered(AttachmentId attachment, UploadVersion version);
+
+permission AttachmentPermissions { ADD; DOWNLOAD; RETIRE; }
+
+usecase RegisterAttachment(WorkspaceDocumentId document, UploadVersion staged)
+    requires permission AttachmentPermissions.ADD on document
+    uses DocumentAttachments attachments behavior {
+    execute {
+        var current = self.attachments().byDocumentVersion(document, staged)
+            .orElseThrow(() -> new org.vernac.runtime.AggregateNotFoundException(DocumentAttachment.class, staged));
+        current.register(staged);
+        self.attachments().save(current);
+        self.emit(AttachmentRegistered.create(current.id(), staged));
+    }
+}
+
+value AllocatedUpload(UploadVersion uploadVersion, UUID rawVersion);
+
+port UploadVersionAllocator {
+    AllocatedUpload allocateFor(WorkspaceDocumentId);
+}
+
+usecase ReserveAttachment(WorkspaceDocumentId document, AttachmentName name)
+    returns AllocatedUpload
+    requires permission AttachmentPermissions.ADD on document
+    uses WorkspaceDocuments documents, DocumentAttachments attachments, UploadVersionAllocator versions behavior {
+    execute vernac {
+        let owner = documents byId: document.
+        let allocated = versions allocateFor: document.
+        let reserved = DocumentAttachment document: (owner id)
+            uploadVersion: (allocated uploadVersion) name: name phase: (AttachmentPhase RESERVED).
+        attachments save: reserved.
+        return allocated.
+    }
+}
+
+recorded event AttachmentCleared(AttachmentId attachment, UploadVersion version);
+recorded event AttachmentRejected(AttachmentId attachment, UploadVersion version);
+
+usecase RecordCleanAttachmentScan(AttachmentId attachment, UploadVersion scanned) uses DocumentAttachments attachments behavior {
+    execute vernac {
+        let current = attachments byId: attachment.
+        current recordCleanScan: scanned.
+        attachments save: current.
+        events emit: (AttachmentCleared attachment: attachment version: (current uploadVersion)).
+    }
+}
+
+usecase RecordRejectedAttachmentScan(AttachmentId attachment, UploadVersion scanned) uses DocumentAttachments attachments behavior {
+    execute vernac {
+        let current = attachments byId: attachment.
+        current recordRejectedScan: scanned.
+        attachments save: current.
+        events emit: (AttachmentRejected attachment: attachment version: (current uploadVersion)).
+    }
+}
+
+value AttachmentScanFinding = CLEAN | REJECTED;
+
+port AttachmentFileEffects {
+    AttachmentScanFinding scan(UploadVersion);
+    void promote(UploadVersion);
+    void discard(UploadVersion);
+    void discardAbandoned(UploadVersion);
+}
+
+deferred listener ScanRegisteredAttachment on AttachmentRegistered
+    uses DocumentAttachments attachments, AttachmentFileEffects files,
+         RecordCleanAttachmentScan recordClean, RecordRejectedAttachmentScan recordRejected behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.QUARANTINED && current.uploadVersion().equals(event.version())) {
+            var verdict = self.files().scan(event.version());
+            if (verdict == AttachmentScanFinding.CLEAN) {
+                self.recordClean().execute(event.attachment(), event.version());
+            } else {
+                self.recordRejected().execute(event.attachment(), event.version());
+            }
+        }
+    }
+}
+
+deferred listener PromoteClearedAttachment on AttachmentCleared
+    uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.CLEAN && current.uploadVersion().equals(event.version())) {
+            self.files().promote(event.version());
+            current.markAvailable();
+            self.attachments().save(current);
+        }
+    }
+}
+
+deferred listener DiscardRejectedAttachment on AttachmentRejected
+    uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.REJECTED && current.uploadVersion().equals(event.version())) {
+            self.files().discard(event.version());
+        }
+    }
+}
+
+recorded event AttachmentRetired(AttachmentId attachment, UploadVersion version);
+
+usecase RetireAttachment(AttachmentId attachment)
+    requires permission AttachmentPermissions.RETIRE on attachment
+    uses DocumentAttachments attachments behavior {
+    execute vernac {
+        let current = attachments byId: attachment.
+        current retire.
+        attachments save: current.
+        events emit: (AttachmentRetired attachment: attachment version: (current uploadVersion)).
+    }
+}
+
+deferred listener DiscardRetiredAttachment on AttachmentRetired
+    uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.RETIRED && current.uploadVersion().equals(event.version())) {
+            self.files().discard(event.version());
+        }
+    }
+}
+
+recorded event AttachmentAbandoned(AttachmentId attachment, UploadVersion version);
+
+usecase AbandonAttachmentReservation(AttachmentId attachment)
+    uses DocumentAttachments attachments behavior {
+    execute vernac {
+        let current = attachments byId: attachment.
+        current abandon.
+        attachments save: current.
+        events emit: (AttachmentAbandoned attachment: attachment version: (current uploadVersion)).
+    }
+}
+
+deferred listener DiscardAbandonedAttachment on AttachmentAbandoned
+    uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
+    execute {
+        var current = self.attachments().byId(event.attachment());
+        if (current.phase() == AttachmentPhase.ABANDONED && current.uploadVersion().equals(event.version())) {
+            self.files().discardAbandoned(event.version());
+        }
+    }
+}
+
+value AttachmentPage(WorkspaceDocumentId document);
+value DownloadableAttachment(UUID version, String filename);
+
+usecase ShowAttachmentPage(WorkspaceDocumentId document) returns AttachmentPage
+    requires permission AttachmentPermissions.ADD on document
+    uses WorkspaceDocuments documents behavior {
+    execute vernac {
+        let owner = documents byId: document.
+        return AttachmentPage document: (owner id).
+    }
+}
+
+usecase DownloadAttachment(WorkspaceDocumentId document, UploadVersion staged)
+    returns DownloadableAttachment? requires permission AttachmentPermissions.DOWNLOAD on document
+    uses DocumentAttachments attachments behavior {
+    execute {
+        return self.attachments().byDocumentVersion(document, staged)
+            .filter(attachment -> attachment.phase() == AttachmentPhase.AVAILABLE)
+            .map(attachment -> DownloadableAttachment.of(
+                attachment.uploadVersion().value(), attachment.name().text()));
+    }
+}
+
+adapter AttachmentWeb inbound mvc uses ShowAttachmentPage showPage, ReserveAttachment reserve,
+        RegisterAttachment register, DownloadAttachment downloadAttachment {
+    base "/workspace/documents";
+    access authenticated;
+    error view AttachmentProblem;
+
+    page {
+        GET "/{document}/attachments";
+        path UUID document;
+        execute showPage { document <- path.document; }
+        render AttachmentUploadPage model pageData;
+    }
+
+    submit {
+        POST "/{document}/attachments";
+        path UUID document;
+        form String filename;
+        upload "file" maxBytes 10485760 reserve reserve {
+            document <- path.document;
+            name <- form.filename;
+        } version rawVersion;
+        execute register { document <- path.document; staged <- upload.version; }
+        redirect page { document <- path.document; };
+    }
+
+    file {
+        GET "/{document}/attachments/{version}";
+        path UUID document;
+        path UUID version;
+        execute downloadAttachment { document <- path.document; staged <- path.version; }
+        export filename from version binary;
+        on absent render "vernac-generated/example/documents/attachments/AttachmentMissing" status 404;
+    }
+}
+
+view AttachmentUploadPage(AttachmentPage pageData) {
+    page "Upload attachment" {
+        heading "Upload attachment";
+        form submit AttachmentWeb.submit {
+            path document <- pageData.document.value;
+            textField filename label "Display name";
+            fileField "file" label "File";
+            button "Upload";
+        }
+    }
+}
+
+view AttachmentProblem() {
+    page "Attachment request failed" {
+        heading "Attachment request failed";
+    }
+}
+
+view AttachmentMissing() {
+    page "Attachment unavailable" {
+        heading "Attachment unavailable";
+    }
+}

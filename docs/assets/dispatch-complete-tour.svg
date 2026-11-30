@@ -26,13 +26,13 @@
 <circle cx="59" cy="360" r="18" fill="#173f43" stroke="#458f87"/>
 <text x="54" y="366" fill="#9aeee0" font-size="16" font-weight="650" >1</text>
 <path d="M 270 360 H 622" fill="none" stroke="#67e8d4" stroke-width="2.5"  marker-end="url(#arrow)"/>
-<text x="311" y="341" fill="#d9f5ed" font-size="19" font-weight="600" >byId(tourId)</text>
+<text x="311" y="341" fill="#d9f5ed" font-size="19" font-weight="600" >byId: tourId</text>
 <path d="M 622 403 H 270" fill="none" stroke="#83b7ff" stroke-width="2" stroke-dasharray="6 6"/>
 <text x="396" y="430" fill="#83b7ff" font-size="15" font-weight="400" >tour</text>
 <circle cx="59" cy="485" r="18" fill="#173f43" stroke="#458f87"/>
 <text x="54" y="491" fill="#9aeee0" font-size="16" font-weight="650" >2</text>
 <path d="M 270 485 H 987" fill="none" stroke="#67e8d4" stroke-width="2.5"  marker-end="url(#arrow)"/>
-<text x="391" y="467" fill="#d9f5ed" font-size="19" font-weight="600" >tour.complete()</text>
+<text x="391" y="467" fill="#d9f5ed" font-size="19" font-weight="600" >tour complete</text>
 <rect x="931" y="508" width="583" height="108" rx="18" fill="url(#core)" stroke="#427b77"/>
 <text x="955" y="540" fill="#67e8d4" font-size="12" font-weight="650" letter-spacing="1.5">STATUS ASSIGNMENT</text>
 <rect x="955" y="556" width="141" height="36" rx="18" fill="#172d3b" stroke="#335568"/>
@@ -43,12 +43,12 @@
 <circle cx="59" cy="684" r="18" fill="#173f43" stroke="#458f87"/>
 <text x="54" y="690" fill="#9aeee0" font-size="16" font-weight="650" >3</text>
 <path d="M 270 684 H 622" fill="none" stroke="#67e8d4" stroke-width="2.5"  marker-end="url(#arrow)"/>
-<text x="315" y="665" fill="#d9f5ed" font-size="19" font-weight="600" >save(tour)</text>
+<text x="315" y="665" fill="#d9f5ed" font-size="19" font-weight="600" >save: tour</text>
 <text x="676" y="691" fill="#94a8c7" font-size="16" font-weight="400" >Persist the updated aggregate.</text>
 <circle cx="59" cy="820" r="18" fill="#173f43" stroke="#458f87"/>
 <text x="54" y="826" fill="#9aeee0" font-size="16" font-weight="650" >4</text>
 <path d="M 270 820 H 1352" fill="none" stroke="#67e8d4" stroke-width="2.5"  marker-end="url(#arrow)"/>
-<text x="399" y="801" fill="#d9f5ed" font-size="19" font-weight="600" >emit(TourCompleted.create(tour.id()))</text>
+<text x="399" y="801" fill="#d9f5ed" font-size="19" font-weight="600" >emit: (TourCompleted tourId: (tour id))</text>
 <rect x="1246" y="847" width="219" height="36" rx="18" fill="#172d3b" stroke="#335568"/>
 <text x="1263" y="871" fill="#baa5fa" font-size="13" font-weight="650" >PAYLOAD: TourId</text>
 <rect x="64" y="960" width="1472" height="66" rx="16" fill="#141f34" stroke="#30415a"/>

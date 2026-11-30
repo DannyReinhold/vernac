@@ -35,7 +35,7 @@ class AiReferenceExamplesTest {
     private static final Path DOCS = Path.of("../docs");
     @TempDir Path temporary;
 
-    private static List<String> blocks(String text, String language) {
+    static List<String> blocks(String text, String language) {
         var fence = Pattern.compile("^```" + Pattern.quote(language) + "\\R(.*?)^```[ \\t]*$",
                 Pattern.MULTILINE | Pattern.DOTALL);
         return fence.matcher(text).results().map(match -> match.group(1)).toList();
@@ -61,13 +61,12 @@ class AiReferenceExamplesTest {
         compile(temporary, model, List.of(), page);
     }
 
-    @Test void documentedBeanFixturesAndBusinessErrorsRun() throws Exception {
+    @Test void documentedBeanFixturesAndNativeRejectionsRun() throws Exception {
         String page = Files.readString(DOCS.resolve("ai/test-usecase-fixtures.md"));
         var model = blocks(page, "vernac");
         var fixtures = blocks(page, "java");
         compile(temporary.resolve("passing"), model, fixtures, page);
-        String partialCode = page.replace("is error \"WORKFLOW_GOAL_UNREACHABLE\"",
-                "is error \"WORKFLOW_GOAL\"");
+        String partialCode = page.replace("rejects WorkflowGoalUnreachable", "rejects OtherRejection");
         assertThrows(AssertionError.class,
                 () -> compile(temporary.resolve("wrong-code"), model, fixtures, partialCode));
     }

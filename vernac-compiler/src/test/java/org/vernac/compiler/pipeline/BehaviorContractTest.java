@@ -453,4 +453,29 @@ public class BehaviorContractTest {
             catch (ReflectiveOperationException exception) { throw new AssertionError(exception); }
         }
     }
+    @Test void rejectsWrongLookupIdsOptionalSendsAndForeignEntityTypes() {
+        String header = """
+                id StopId; id TourId; id OtherId; value Units(int);
+                entity Stop[StopId](mut Units) behavior {
+                    modify void change(Units units) vernac { self units = units. }
+                } list Stops;
+                entity Other[OtherId](mut Units) behavior {
+                    modify void change(Units units) vernac { self units = units. }
+                };
+                aggregate Tour[TourId](Stops) behavior {
+                    modify void move(StopId id, OtherId foreignId, Other foreign, Units units) vernac {
+                        %s
+                    }
+                };
+                """;
+        var wrongId = assertThrows(SemanticValidationException.class,
+                () -> generate(header.formatted("let choice = self stops by: foreignId.")));
+        assertTrue(wrongId.getMessage().contains("declared non-optional type"), wrongId.getMessage());
+        var optional = assertThrows(SemanticValidationException.class,
+                () -> generate(header.formatted("let choice = self stops by: id. choice change: units.")));
+        assertTrue(optional.getMessage().contains("Unwrap optional entities"), optional.getMessage());
+        var foreign = assertThrows(SemanticValidationException.class,
+                () -> generate(header.formatted("foreign change: units.")));
+        assertTrue(foreign.getMessage().contains("not contained by the aggregate"), foreign.getMessage());
+    }
 }

@@ -101,6 +101,11 @@ scoped infrastructure. It cannot bypass RLS on payload or aggregate tables.
 
 The lifecycle retains the existing independent transactions:
 
+![Tenant context across recorded event delivery](../assets/diagrams/tenant-event-routing-contract.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     A[Claim routing row and commit lease] --> B[Restore exact delivery origin]
@@ -112,6 +117,8 @@ flowchart TD
     D -->|failure| G
     G --> H[Record failure in a separate unscoped transaction]
 ```
+
+</details>
 
 Tenant processing establishes trusted selection before payload loading or usecase
 execution, binds the runtime connection transaction-locally, then clears selection

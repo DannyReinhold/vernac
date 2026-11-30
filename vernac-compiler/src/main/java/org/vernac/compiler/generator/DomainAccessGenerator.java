@@ -10,6 +10,7 @@ import org.vernac.compiler.ast.*;
 import org.vernac.compiler.pipeline.ResolvedProject;
 import org.vernac.runtime.BehaviorContractException;
 import org.vernac.runtime.BehaviorModification;
+import org.vernac.runtime.AggregateMembership;
 import javax.lang.model.element.Modifier;
 import java.util.*;
 
@@ -36,6 +37,7 @@ public final class DomainAccessGenerator {
     }
 
     public void addTo(TypeSpec.Builder entity, MutableDomain model, ClassName owner, ResolvedProject project) {
+        addMembership(entity, model, project);
         var read = TypeSpec.classBuilder("__ReadView").addModifiers(Modifier.PRIVATE)
                 .addSuperinterface(view(owner, "Read"));
         var access = TypeSpec.classBuilder("__AccessView").addModifiers(Modifier.PRIVATE, Modifier.FINAL)
@@ -88,6 +90,32 @@ public final class DomainAccessGenerator {
         }
     }
 
+    private void addMembership(TypeSpec.Builder entity, MutableDomain model, ResolvedProject project) {
+        entity.addSuperinterface(AggregateMembership.Member.class)
+                .addField(AggregateMembership.class, "__vernacMembership", Modifier.PRIVATE, Modifier.FINAL)
+                .addMethod(MethodSpec.methodBuilder("__vernacMembershipV1").addModifiers(Modifier.PUBLIC)
+                        .addAnnotation(Override.class).returns(AggregateMembership.class)
+                        .addStatement("return this.__vernacMembership").build());
+        var children = MethodSpec.methodBuilder("__vernacContainedEntities").addModifiers(Modifier.PRIVATE)
+                .returns(ParameterizedTypeName.get(List.class, Object.class))
+                .addStatement("var children = new $T<$T>()", ArrayList.class, Object.class);
+        for (var field : model.fields()) {
+            if (!(project.typeOf(field.type()) instanceof org.vernac.compiler.symbols.ResolvedType.Declared declared)) continue;
+            var kind = declared.symbol().kind();
+            if (kind == org.vernac.compiler.symbols.TypeSymbol.Kind.ENTITY) {
+                if (field.type().isOptional()) children.addStatement("this.$N().ifPresent(children::add)", field.name());
+                else children.addStatement("children.add(this.$N())", field.name());
+            }
+            if (kind == org.vernac.compiler.symbols.TypeSymbol.Kind.COLLECTION
+                    && !org.vernac.compiler.pipeline.CollectionTypes.find(project.project(), declared.symbol().identity())
+                            .orElseThrow().valueElements()) {
+                if (field.type().isOptional()) children.addStatement("this.$N().ifPresent(values -> values.forEach(children::add))", field.name());
+                else children.addStatement("this.$N().forEach(children::add)", field.name());
+            }
+        }
+        entity.addMethod(children.addStatement("return children").build());
+    }
+
     private CodeBlock sameValue(FieldNode field, ClassName owner, ResolvedProject project) {
         CodeBlock previous = CodeBlock.of("$T.read($L.this, $S, $L.this.$N)",
                 BehaviorModification.class, owner.simpleName(), field.name(), owner.simpleName(), field.name());
@@ -106,13 +134,14 @@ public final class DomainAccessGenerator {
 
     private MethodSpec wrapper(MethodNode method, ClassName owner, ResolvedProject project, boolean aggregate) {
         var wrapper = behavior.signature(method, project).addModifiers(Modifier.PUBLIC);
-        for (var p : method.parameters()) if (!p.type().isOptional() && !type(p, project).isPrimitive())
-            wrapper.addStatement("$T.requireNonNull($N, $S)", org.vernac.runtime.DomainChecks.class, p.name(), owner.simpleName() + "." + method.name() + "." + p.name());
         boolean modify = method.mode() == MethodNode.Mode.MODIFY;
         boolean nothing = method.returnType().name().equals("void");
         if (modify) wrapper.addCode((nothing ? "" : "return ") + "$T.$L(this, this::validate, "
                         + (aggregate ? "__vernacTime -> this.updatedAt = __vernacTime" : "__vernacTime -> {}") + ", () -> {\n$>",
                 BehaviorModification.class, nothing ? "run" : "execute");
+        else wrapper.addCode((nothing ? "" : "return ") + "$T.readOnly(() -> {\n$>", BehaviorModification.class);
+        for (var p : method.parameters()) if (!p.type().isOptional() && !type(p, project).isPrimitive())
+            wrapper.addStatement("$T.requireNonNull($N, $S)", org.vernac.runtime.DomainChecks.class, p.name(), owner.simpleName() + "." + method.name() + "." + p.name());
         var call = CodeBlock.of("$T.$N(new $L(), $L)", BehaviorGenerator.companion(owner), method.name(),
                 modify ? "__AccessView" : "__ReadView", arguments(method));
         // Avoid a trailing comma on parameterless methods.
@@ -120,7 +149,7 @@ public final class DomainAccessGenerator {
         if (nothing) wrapper.addStatement("$L", call);
         else if (behavior.returnType(method, project).isPrimitive()) wrapper.addStatement("return $L", call);
         else wrapper.addStatement("return $T.requireResult($L, $S)", BehaviorContractException.class, call, owner.canonicalName() + "." + method.name());
-        if (modify) wrapper.addCode("$<});\n");
+        wrapper.addCode("$<});\n");
         return wrapper.build();
     }
     private static String arguments(MethodNode method) { return String.join(", ", method.parameters().stream().map(FieldNode::name).toList()); }

@@ -9,6 +9,7 @@ import org.vernac.compiler.generator.NativeValidationCompiler;
 import org.vernac.compiler.modules.ModuleDefinition;
 import org.vernac.compiler.modules.ModuleDescriptor;
 import org.vernac.compiler.symbols.ResolvedType;
+import org.vernac.compiler.symbols.TypeSymbol;
 import org.vernac.compiler.tooling.VernacModelQueries;
 import tools.jackson.databind.JsonNode;
 
@@ -282,6 +283,9 @@ final class ModelInspection {
                     edge(owner, mappingId(owner, name), "uses_mapping", endpoint.name() + " response", endpoint.location()));
             endpoint.arguments().forEach(binding -> binding.mapping().ifPresent(name ->
                     edge(owner, mappingId(owner, name), "uses_mapping", endpoint.name() + " " + binding.target(), binding.location())));
+            endpoint.upload().ifPresent(upload -> upload.arguments().forEach(binding ->
+                    binding.mapping().ifPresent(name -> edge(owner, mappingId(owner, name), "uses_mapping",
+                            endpoint.name() + " reservation " + binding.target(), binding.location()))));
         }
         if (definition instanceof OutboundAdapterNode outbound) outbound.rest().ifPresent(rest -> {
             for (var operation : rest.operations()) {
@@ -295,6 +299,18 @@ final class ModelInspection {
 
     private static String mappingId(String owner, String name) {
         return "mapping:" + owner + "#" + name;
+    }
+
+    private Map<String, Object> inboundEndpoint(InboundHttpAdapterNode.Endpoint endpoint) {
+        var details = new LinkedHashMap<String, Object>();
+        details.put("name", endpoint.name());
+        details.put("method", endpoint.verb());
+        details.put("route", endpoint.route());
+        details.put("source", position(endpoint.location()));
+        endpoint.upload().ifPresent(upload -> details.put("upload", Map.of(
+                "part", upload.part(), "maximumBytes", upload.maximumBytes(),
+                "reservation", upload.dependency(), "versionField", upload.versionField())));
+        return details;
     }
 
     private Map<String, Object> assignment(MappingAssignmentNode assignment) {
@@ -311,7 +327,11 @@ final class ModelInspection {
         for (var element : elements) {
             String id = viewElementId(parent, slot, ids.size() + 1);
             String kind = switch (element) {
+                case WebViewNode.Group ignored -> "group";
+                case WebViewNode.Copy ignored -> "copy";
+                case WebViewNode.Count ignored -> "count";
                 case WebViewNode.Include ignored -> "include";
+                case WebViewNode.Slot ignored -> "slot";
                 case WebViewNode.Text text -> text.heading() ? "heading" : "text";
                 case WebViewNode.Repeat ignored -> "repeat";
                 case WebViewNode.Form ignored -> "form";
@@ -321,9 +341,35 @@ final class ModelInspection {
             };
             var details = addViewElement(owner, parent, slot, id, kind, element.location());
             switch (element) {
+                case WebViewNode.Group group -> {
+                    details.put("tag", group.tag());
+                    details.put("style", group.style());
+                    details.put("body", indexElements(owner, id, "body", group.body()));
+                }
+                case WebViewNode.Slot placeholder -> {
+                    details.put("name", placeholder.name());
+                    details.put("required", placeholder.fallback().isEmpty());
+                    placeholder.fallback().ifPresent(body -> details.put("fallback", indexElements(owner, id, "fallback", body)));
+                }
+                case WebViewNode.Copy copy -> {
+                    details.put("tag", copy.tag());
+                    details.put("style", copy.style());
+                    copy.text().literal().ifPresent(literal -> details.put("literal", literal));
+                    copy.text().path().ifPresent(path -> details.put("path", path));
+                }
+                case WebViewNode.Count count -> {
+                    details.put("path", count.path());
+                    details.put("style", count.style());
+                }
                 case WebViewNode.Include include -> {
                     details.put("component", include.component());
                     details.put("argument", include.argument());
+                    if (!include.fills().isEmpty()) {
+                        var fills = new LinkedHashMap<String, List<String>>();
+                        for (var fill : include.fills())
+                            fills.put(fill.name(), indexElements(owner, id, "fill." + fill.name(), fill.body()));
+                        details.put("fills", fills);
+                    }
                 }
                 case WebViewNode.Text text -> {
                     text.literal().ifPresent(literal -> details.put("literal", literal));
@@ -332,21 +378,35 @@ final class ModelInspection {
                 case WebViewNode.Repeat repeat -> {
                     details.put("path", repeat.path());
                     details.put("item", repeat.item());
+                    repeat.style().ifPresent(style -> details.put("style", style));
                     details.put("body", indexElements(owner, id, "body", repeat.body()));
                     details.put("empty", indexElements(owner, id, "empty", repeat.empty()));
                 }
                 case WebViewNode.Form form -> {
                     details.put("adapter", form.adapter());
                     details.put("endpoint", form.endpoint());
+                    form.style().ifPresent(style -> details.put("style", style));
                     details.put("pathBindings", form.paths().stream().map(this::assignment).toList());
+                    details.put("queryBindings", form.queries().stream().map(this::assignment).toList());
                     var controls = new ArrayList<String>();
                     for (var control : form.controls()) {
                         var controlId = viewElementId(id, "controls", controls.size() + 1);
                         var controlDetails = addViewElement(owner, id, "controls", controlId,
-                                control.field().isPresent() ? "text_field" : "button", control.location());
+                                switch (control.kind()) {
+                                    case "textField" -> "text_field";
+                                    default -> control.kind();
+                                }, control.location());
                         controlDetails.put("label", control.label());
                         control.field().ifPresent(field -> controlDetails.put("field", field));
                         control.variant().ifPresent(variant -> controlDetails.put("variant", variant));
+                        control.submitValue().ifPresent(value -> controlDetails.put("submitValue", value));
+                        control.placeholder().ifPresent(value -> controlDetails.put("placeholder", value));
+                        control.maxLength().ifPresent(value -> controlDetails.put("maxLength", value));
+                        control.initial().ifPresent(value -> controlDetails.put("initial", value));
+                        control.inputType().ifPresent(value -> controlDetails.put("inputType", value));
+                        control.rows().ifPresent(value -> controlDetails.put("rows", value));
+                        if (!control.options().isEmpty()) controlDetails.put("options", control.options());
+                        control.dynamicOptions().ifPresent(value -> controlDetails.put("dynamicOptions", value));
                         controls.add(controlId);
                     }
                     details.put("controls", List.copyOf(controls));
@@ -355,14 +415,32 @@ final class ModelInspection {
                     details.put("path", condition.path());
                     details.put("constant", condition.constant());
                     details.put("body", indexElements(owner, id, "body", condition.body()));
+                    if (condition.booleanCondition()) details.put("boolean", true);
+                    if (!condition.alternative().isEmpty())
+                        details.put("otherwise", indexElements(owner, id, "otherwise", condition.alternative()));
                 }
                 case WebViewNode.Pagination pagination -> {
                     details.put("path", pagination.path());
-                    details.put("route", pagination.route());
+                    if (pagination.destination().isEmpty()) details.put("route", pagination.route());
+                    pagination.destination().ifPresent(destination -> {
+                        details.put("adapter", destination.adapter());
+                        details.put("endpoint", destination.endpoint());
+                        details.put("pathBindings", destination.paths().stream().map(this::assignment).toList());
+                        details.put("queryBindings", destination.queries().stream().map(this::assignment).toList());
+                    });
+                    pagination.pageBinding().ifPresent(binding -> details.put("pageBinding", binding));
+                    pagination.style().ifPresent(style -> details.put("style", style));
                 }
                 case WebViewNode.Link link -> {
                     details.put("label", link.label());
-                    details.put("route", link.route());
+                    if (link.destination().isEmpty()) details.put("route", link.route());
+                    link.destination().ifPresent(destination -> {
+                        details.put("adapter", destination.adapter());
+                        details.put("endpoint", destination.endpoint());
+                        details.put("pathBindings", destination.paths().stream().map(this::assignment).toList());
+                        details.put("queryBindings", destination.queries().stream().map(this::assignment).toList());
+                    });
+                    link.style().ifPresent(style -> details.put("style", style));
                 }
             }
             ids.add(id);
@@ -433,8 +511,8 @@ final class ModelInspection {
                 operation.resultFields().forEach(field -> typeEdge(id, field.type(), "returns", field.name()));
                 operation.authorization().ifPresent(rule -> authorization(id, rule, "requires_permission"));
             }
-            case AggregateNode node -> fieldEdges(id, node.fields());
-            case EntityNode node -> fieldEdges(id, node.fields());
+            case AggregateNode node -> containmentEdges(id, node.fields());
+            case EntityNode node -> containmentEdges(id, node.fields());
             case ValueObjectNode node -> fieldEdges(id, node.fields());
             case EventNode node -> fieldEdges(id, node.fields());
             case RoleNode role -> role.permissions().forEach(rule -> authorization(id, rule, "grants_permission"));
@@ -452,11 +530,30 @@ final class ModelInspection {
                 for (var endpoint : resolved.endpoints()) {
                     var source = endpoint.source();
                     edge(id, endpoint.dependency().symbol().identity().qualifiedName(), "invokes", source.name(), source.location());
+                    if (endpoint.upload() != null)
+                        edge(id, endpoint.upload().reservation().symbol().identity().qualifiedName(),
+                                "invokes", source.name() + " reservation", source.location());
                     source.view().filter(InboundHttpAdapterNode.View::generated).ifPresent(view ->
                             edge(id, viewTemplates.get(view.template()), "renders", source.name(), source.location()));
                 }
             }
             default -> { }
+        }
+    }
+
+    private void containmentEdges(String id, List<FieldNode> fields) {
+        fieldEdges(id, fields);
+        for (var field : fields) {
+            if (!(project.types().get(field.type()) instanceof ResolvedType.Declared declared)) continue;
+            var target = declared.symbol();
+            if (target.kind() == TypeSymbol.Kind.COLLECTION) {
+                var collection = CollectionTypes.find(project.project(), target.identity());
+                if (collection.isEmpty()) continue;
+                target = project.project().symbols().find(target.identity().namespace() + "."
+                        + collection.get().elementName()).orElse(null);
+            }
+            if (target != null && target.kind() == TypeSymbol.Kind.ENTITY)
+                edge(id, target.identity().qualifiedName(), "contains", field.name(), field.location());
         }
     }
 
@@ -600,14 +697,21 @@ final class ModelInspection {
             case PortNode port -> result.put("methods", port.methods().stream().map(method -> operation(method.method())).toList());
             case DomainServiceNode service -> result.put("methods", service.methods().stream()
                     .map(method -> operation(method.method())).toList());
-            case RepositoryNode repository -> result.put("queries", repository.methods().stream().map(method ->
-                    new Operation(method.name(), parameters(method.parameters()), method.returnType().name(),
-                            method.pagination().name())).toList());
+            case RepositoryNode repository -> {
+                result.put("queries", repository.methods().stream().map(method ->
+                        new Operation(method.name(), parameters(method.parameters()), method.returnType().name(),
+                                method.pagination().name())).toList());
+                var optionalFilters = repository.methods().stream().flatMap(method -> method.predicates().stream()
+                        .filter(RepositoryMethodNode.Predicate::guarded)
+                        .map(predicate -> Map.of("query", method.name(), "field", predicate.field(),
+                                "operator", predicate.operator(), "parameter", predicate.parameter(),
+                                "source", position(predicate.location())))).toList();
+                if (!optionalFilters.isEmpty()) result.put("optionalFilters", optionalFilters);
+            }
             case PermissionNode permission -> result.put("members",
                     permission.members().stream().map(EnumConstantNode::name).toList());
-            case InboundHttpAdapterNode adapter -> result.put("endpoints", adapter.endpoints().stream().map(endpoint ->
-                    Map.of("name", endpoint.name(), "method", endpoint.verb(), "route", endpoint.route(),
-                            "source", position(endpoint.location()))).toList());
+            case InboundHttpAdapterNode adapter -> result.put("endpoints", adapter.endpoints().stream()
+                    .map(this::inboundEndpoint).toList());
             case WebViewNode view -> {
                 result.put("title", view.title());
                 result.put("model", view.model().stream().map(this::parameter).toList());

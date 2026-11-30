@@ -56,7 +56,7 @@
 <text x="1164" y="580" fill="#edf5ff" font-size="25" font-weight="650" >CompleteTour</text>
 <text x="1164" y="611" fill="#94a8c7" font-size="16" font-weight="400" >Input: TourId</text>
 <text x="1164" y="636" fill="#94a8c7" font-size="16" font-weight="400" >Uses TourRepository</text>
-<text x="1164" y="661" fill="#94a8c7" font-size="16" font-weight="400" >Invokes Tour.complete()</text>
+<text x="1164" y="661" fill="#94a8c7" font-size="16" font-weight="400" >Sends tour complete</text>
 <text x="1164" y="686" fill="#94a8c7" font-size="16" font-weight="400" >Saves Tour and emits event</text>
 <path d="M 1338 514 L 1338 440" fill="none" stroke="#67e8d4" stroke-width="2.5"  marker-end="url(#arrow)"/>
 <text x="1358" y="481" fill="#67e8d4" font-size="14" font-weight="400" >uses</text>
@@ -68,9 +68,9 @@
 <text x="554" y="893" fill="#edf5ff" font-size="25" font-weight="650" >TourCompleted</text>
 <text x="554" y="924" fill="#94a8c7" font-size="16" font-weight="400" >Payload: TourId</text>
 <path d="M 1338 736 V 888 H 1020" fill="none" stroke="#67e8d4" stroke-width="2.5"  marker-end="url(#arrow)"/>
-<text x="1142" y="866" fill="#67e8d4" font-size="15" font-weight="400" >emits after save()</text>
+<text x="1142" y="866" fill="#67e8d4" font-size="15" font-weight="400" >emits after save:</text>
 <text x="64" y="866" fill="#edf5ff" font-size="25" font-weight="650" >Explicit types.</text>
 <text x="64" y="902" fill="#edf5ff" font-size="25" font-weight="650" >Business behavior.</text>
 <text x="64" y="938" fill="#edf5ff" font-size="25" font-weight="650" >Clear contracts.</text>
-<text x="64" y="995" fill="#94a8c7" font-size="16" font-weight="400" >CompleteTour emits the event; Tour.complete() changes the status.</text>
+<text x="64" y="995" fill="#94a8c7" font-size="16" font-weight="400" >CompleteTour emits the event; The complete command changes the status.</text>
 </g></svg>

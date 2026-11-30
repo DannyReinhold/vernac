@@ -43,7 +43,8 @@ class VernacScenarioCompilerTest {
                     error view "problem";
                     home { GET "/"; render "home"; }
                     detail { GET "/{id}"; path UUID id; execute show { itemId <- path.id; } render "detail"; }
-                    submit { POST "/{id}"; path UUID id; execute show { itemId <- path.id; }
+                    submit { POST "/{id}"; path UUID id; form many 3 String labels;
+                        execute show { itemId <- path.id; }
                         redirect detail { id <- path.id; }; }
                 }
                 """);
@@ -57,6 +58,7 @@ class VernacScenarioCompilerTest {
                         expect status 302;
                         expect header "Location" equals "/other";
                         given id = ItemId();
+                        when request Pages.submit(id = id, labels = ["one", "two"]);
                         expect redirect to Pages.detail(id = id);
                     }
                 }
@@ -66,6 +68,7 @@ class VernacScenarioCompilerTest {
         String generated = Files.readString(output.resolve("org/vernac/generated/VernacScenariosTest.java"));
         assertTrue(generated.contains("getHeader(\"Location\")"), generated);
         assertTrue(generated.contains("fixture$id.asString()"), generated);
+        assertTrue(generated.contains(".formField(\"labels\", String.valueOf(\"one\"), String.valueOf(\"two\"))"), generated);
         String draft = "namespace example; suite Page profile mvc using example.Fixtures { scenario reads { "
                 + "expect redirect to Pages.";
         var targets = compiler.complete("page.vernac", draft, draft.length(), main).candidates();

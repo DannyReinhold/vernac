@@ -71,7 +71,7 @@ class DomainBehaviorAccessTest {
             var failure = assertThrows(InvocationTargetException.class,
                     () -> type.getMethod("move", int.class, int.class).invoke(instance, 70, 60));
             assertInstanceOf(DomainValidationException.class, failure.getCause());
-            // Deliberately naive: failed validation retains mutations.
+            // Failure preserves the last published interval.
             assertEquals(point(output, 30), type.getMethod("start").invoke(instance));
             assertEquals(point(output, 40), type.getMethod("end").invoke(instance));
             Object fresh = type.getMethod("create", label, point, point).invoke(null, text, point(output, 1), point(output, 2));

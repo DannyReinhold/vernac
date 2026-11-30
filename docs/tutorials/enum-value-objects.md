@@ -21,21 +21,10 @@ value Status = PENDING | IN_PROGRESS | COMPLETED behavior {
 This generates `example.tasks.domain.Status`, a Java enum. The constants are the
 complete set of values. There are no constructors to call and no `of` factory.
 
-From Java:
-
-```java
-import example.tasks.domain.Status;
-
-Status status = Status.PENDING;
-boolean complete = status.isComplete(); // false
-String name = status.name();            // "PENDING"
-Status parsed = Status.valueOf("COMPLETED");
-boolean same = parsed == Status.COMPLETED; // true
-```
-
-Try `Status.valueOf("completed")`: standard Java enum parsing is case-sensitive
-and rejects this input. Vernac does not trim or normalize external input implicitly.
-Use explicit application-boundary mapping when external data needs other rules.
+Check a transition in a Vernac scenario when the state belongs to an aggregate.
+See the [Small wins starter](spring-boot-starter.md) for complete and reopen
+scenarios. External state names are case-sensitive. Map transport input explicitly
+if that boundary accepts different spellings.
 
 ## Use an enum in another value object
 
@@ -47,25 +36,23 @@ namespace example.tasks;
 value TaskState(Status, Status? previousStatus);
 ```
 
-No import is necessary inside the same namespace. In Java:
+No import is necessary inside the same namespace. Use native construction in a scenario.
 
-```java
-import example.tasks.domain.Status;
-import example.tasks.domain.TaskState;
+```vernac-test
+namespace example.tasks;
 
-TaskState initial = TaskState.of(Status.PENDING);
-Status current = initial.status();
-boolean hasPrevious = initial.previousStatus().isPresent(); // false
-
-TaskState changed = TaskState.of(Status.IN_PROGRESS, Status.PENDING);
-String previous = changed.previousStatus().map(Status::name).orElse("none");
+suite TaskStates {
+    scenario recordsThePreviousState {
+        given initial = TaskState(Status.PENDING);
+        expect initial.status equals Status.PENDING;
+        expect initial.previousStatus is absent;
+        given changed = TaskState(Status.IN_PROGRESS, Status.PENDING);
+        expect changed.previousStatus is present;
+    }
+}
 ```
 
-The enum's required/optional field behavior is exactly the ordinary VO contract.
-Try `TaskState.of(null)`: the VO rejects a missing required status.
-
-Neither this enum nor TaskState defines permitted transitions. A future Task
-aggregate should decide whether a transition is valid in its business context.
+An aggregate should decide whether a transition is valid in its business context.
 
 ## Explore names and compiler diagnostics
 

@@ -62,6 +62,86 @@ class InboundMvcContractTest {
         assertThrows(SemanticValidationException.class, () -> compiler.compileSource(source.replace("from content", "from missing")));
     }
 
+    @Test
+    void binaryAttachmentUsesAnAuthenticatedGetAndAnExactVersionField() {
+        String source = """
+                namespace example;
+                value Download(UUID version);
+                value Lookup(UUID uuid);
+                usecase Read(Lookup lookup) returns Download behavior {
+                    execute { return Download.of(lookup.uuid()); }
+                }
+                adapter Web inbound mvc uses Read read {
+                    base "/";
+                    access authenticated;
+                    error view "problem";
+                    download {
+                        GET "/files/{id}";
+                        path UUID id;
+                        execute read { lookup <- path.id; }
+                        export "document.pdf" from version binary;
+                    }
+                }
+                """;
+        String generated = compiler.compileSource(source).generatedFiles().toString();
+        assertTrue(generated.contains("AttachmentStorage __attachmentStorage"));
+        assertTrue(generated.contains("application/octet-stream"));
+        assertTrue(generated.contains("new MvcResponses.ApprovedVersion(__result.version(), \"document.pdf\")"));
+        String dynamic = source.replace("UUID version);", "UUID version, String filename);")
+                .replace("lookup.uuid())", "lookup.uuid(), \"document.pdf\")")
+                .replace("export \"document.pdf\"", "export filename");
+        String dynamicJava = compiler.compileSource(dynamic).generatedFiles().toString();
+        assertTrue(dynamicJava.contains("new MvcResponses.ApprovedVersion(__result.version(), __result.filename())"));
+        assertThrows(SemanticValidationException.class,
+                () -> compiler.compileSource(dynamic.replace("export filename", "export version")));
+        assertThrows(SemanticValidationException.class,
+                () -> compiler.compileSource(dynamic.replace("version binary", "version")));
+        for (String invalid : List.of(
+                source.replace("access authenticated", "access public"),
+                source.replace("GET", "POST"),
+                source.replace("document.pdf", "../document.pdf"),
+                source.replace("from version", "from missing"))) {
+            assertThrows(SemanticValidationException.class, () -> compiler.compileSource(invalid));
+        }
+    }
+
+    @Test
+    void multipartRequiresAuthenticatedSubmissionAndSeparatesReservationFromRegistration() {
+        String source = """
+                namespace example;
+                value Reservation(UUID version);
+                value Lookup(UUID uuid);
+                usecase Reserve(Lookup lookup) returns Reservation behavior {
+                    execute { return Reservation.of(lookup.uuid()); }
+                }
+                usecase Register(Lookup lookup) behavior { execute {} }
+                adapter Web inbound mvc uses Reserve allocate, Register register {
+                    base "/";
+                    access authenticated;
+                    error view "problem";
+                    submit {
+                        POST "/files/{id}";
+                        path UUID id;
+                        upload "file" maxBytes 1024 reserve allocate { lookup <- path.id; } version version;
+                        execute register { lookup <- upload.version; }
+                        redirect "/";
+                    }
+                }
+                """;
+        var generated = compiler.compileSource(source).generatedFiles().toString();
+        assertTrue(generated.contains("multipart/form-data"));
+        assertTrue(generated.contains("AttachmentUpload.submit"));
+        for (String invalid : List.of(
+                source.replace("access authenticated", "access public"),
+                source.replace("1024", "0"),
+                source.replace("upload \"file\"", "upload \"not a name\""),
+                source.replace("version version", "version missing"),
+                source.replace("lookup <- upload.version", "lookup <- path.id"),
+                source.replace("lookup <- path.id", "lookup <- upload.version"))) {
+            assertThrows(SemanticValidationException.class, () -> compiler.compileSource(invalid));
+        }
+    }
+
     private static final String BOARD =
             "board {GET \"/\";execute read {} render \"board\" model page;}";
 
@@ -104,6 +184,45 @@ class InboundMvcContractTest {
                         .orElseThrow()
                         .toString()
                         .contains("@Transactional"));
+    }
+
+    @Test
+    void redisplayFeedbackRequiresDistinctDeclaredFormFields() {
+        String endpoints = BOARD + """
+                edit { POST "/edit"; form String title; form String? note; query String? filter;
+                    execute write { text <- form.title; }
+                    redirect "/";
+                    errors { when validation then redisplay board status 422 field title field note; }
+                }
+                """;
+        assertDoesNotThrow(() -> compiler.compileSource(adapter(endpoints)));
+        for (String invalid : List.of("field title field title", "field title field filter", "field title field unknown")) {
+            assertThrows(SemanticValidationException.class,
+                    () -> compiler.compileSource(adapter(endpoints.replace("field title field note", invalid))), invalid);
+        }
+    }
+
+    @Test
+    void requiresAFormBoundedValueObjectWithScalarColumns() {
+        String source = """
+                namespace example;
+                value Line(String title, int quantity) list Lines;
+                usecase Write(Lines lines) behavior { execute {} }
+                adapter Page inbound mvc uses Write write {
+                    error view "problem";
+                    save { POST "/"; form rows 5 Line lines;
+                        execute write { lines <- form.lines; } redirect "/"; }
+                }
+                """;
+        assertDoesNotThrow(() -> compiler.compileSource(source));
+        for (String invalid : List.of(
+                source.replace("rows 5", "rows 0"),
+                source.replace("form rows", "query rows"),
+                source.replace("Line lines", "int lines"),
+                source.replace("int quantity", "Line quantity"),
+                source.replace("Line lines;", "Line lines; query int shadow named \"lines[0].quantity\";"))) {
+            assertThrows(SemanticValidationException.class, () -> compiler.compileSource(invalid), invalid);
+        }
     }
 
     @Test

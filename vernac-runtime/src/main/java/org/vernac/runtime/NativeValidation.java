@@ -59,6 +59,21 @@ public final class NativeValidation {
 
     public record MatchInput<S>(S outer, Object value) { }
 
+    public static <S, R, C extends DomainList<R>> Expression<S> mapCountedPage(
+            Expression<S> source, Expression<MatchInput<S>> projection,
+            Function<List<R>, C> factory, Class<R> resultType) {
+        return mapPage(source, projection, factory, resultType);
+    }
+
+    public static <S, R, C extends DomainList<R>> Expression<S> mapPage(
+            Expression<S> source, Expression<MatchInput<S>> projection,
+            Function<List<R>, C> factory, Class<R> resultType) {
+        return context -> {
+            var page = (org.vernac.runtime.pagination.Page<?, ?>) source.evaluate(context);
+            return page.mapItems(factory, item -> resultType.cast(projection.evaluate(new MatchInput<>(context, item))));
+        };
+    }
+
     public static <S> Expression<S> match(Expression<S> subject, Expression<MatchInput<S>> present,
                                            Expression<S> absent) {
         return new Match<>(subject, present, absent);
@@ -237,6 +252,35 @@ public final class NativeValidation {
             return operator == CollectionOperator.SELECT || operator == CollectionOperator.COLLECT
                     ? collectionFactory.apply((List<?>) result) : result;
         }
+    }
+
+    /** Validates every item of a usecase list before proceeding. Positions are zero-based. */
+    public record RejectRows<S>(String parameter, Expression<S> receiver, Expression<MatchInput<S>> predicate)
+            implements Expression<S> {
+        @Override public Object evaluate(S context) {
+            var positions = new ArrayList<Integer>();
+            int position = 0;
+            for (Object row : (Iterable<?>) receiver.evaluate(context)) {
+                if ((Boolean) predicate.evaluate(new MatchInput<>(context, row))) positions.add(position);
+                position++;
+            }
+            if (!positions.isEmpty()) throw new RowRejection(parameter, positions);
+            return true;
+        }
+    }
+
+    public static final class RowRejection extends DomainValidationException {
+        private final String parameter;
+        private final List<Integer> positions;
+
+        public RowRejection(String parameter, List<Integer> positions) {
+            super("One or more usecase list items were rejected.");
+            this.parameter = Objects.requireNonNull(parameter);
+            this.positions = List.copyOf(positions);
+        }
+
+        public String parameter() { return parameter; }
+        public List<Integer> positions() { return positions; }
     }
 
     /** Numeric equality for scalar decimal values, including optional operands. */

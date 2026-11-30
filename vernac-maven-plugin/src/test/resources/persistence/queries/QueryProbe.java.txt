@@ -3,6 +3,7 @@
 package querydemo;
 import querydemo.domain.*;
 import querydemo.adapter.outbound.jdbc.JdbcTourRepository;
+import querydemo.adapter.outbound.jdbc.JdbcBookingRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import javax.sql.DataSource;
@@ -24,6 +25,22 @@ public final class QueryProbe {
             var a=Tour.create(Title.of("A"),null,Price.of(new BigDecimal("1.0")),Status.ACTIVE,Stops.of(stop,stop));
             var b=Tour.create(Title.of("B"),Title.of("R"),Price.of(new BigDecimal("1.00")),Status.CLOSED,Stops.of(Stop.reconstitute(stop.id(),Title.of("Other aggregate"))));
             repo.save(a); repo.save(b);
+            var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                    .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+            var browse = new querydemo.usecase.BrowseTours(events, repo);
+            assertEquals(2, browse.execute(null, null).totalElements());
+            assertEquals(b.id(), browse.execute(null, Status.CLOSED).items().get(0).tourId());
+            assertEquals(a.id(), browse.execute(Title.of("A"), Status.ACTIVE).items().get(0).tourId());
+            assertEquals(0, browse.execute(Title.of("A"), Status.CLOSED).totalElements());
+            var cursor = new querydemo.usecase.BrowseCursor(events, repo);
+            var first = cursor.execute(null, null, null);
+            assertEquals(a.id(), first.items().get(0).tourId());
+            var token = PageToken.of(first.nextCursor().orElseThrow().value());
+            var next = cursor.execute(token, null, null);
+            assertEquals(b.id(), next.items().get(0).tourId());
+            assertTrue(next.nextCursor().isEmpty());
+            assertThrows(org.vernac.runtime.pagination.InvalidCursorException.class,
+                    () -> cursor.execute(token, null, Status.CLOSED));
             assertEquals(2,repo.precedence(Title.of("A"),Title.of("B"),Status.CLOSED).size());
             assertEquals(b.id(),repo.grouped(Title.of("A"),Title.of("B"),Status.CLOSED).get(0).id());
             assertEquals(1,repo.grouped(Title.of("A"),Title.of("B"),Status.CLOSED).size());
@@ -48,6 +65,405 @@ public final class QueryProbe {
             repo.save(Tour.create(Title.of("A"),null,Price.of(BigDecimal.ZERO),Status.ACTIVE,Stops.of()));
             assertThrows(NonUniqueQueryResultException.class,()->repo.unique(Title.of("A")));
             assertEquals(2,repo.titled(Title.of("A")).size());
+        });
+    }
+
+    public static void aggregateMembership(DataSource data) throws Exception {
+        var repo = new JdbcTourRepository(new NamedParameterJdbcTemplate(data));
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        var stop = Stop.create(Title.of("Original"));
+        var title = Title.of("Membership-" + java.util.UUID.randomUUID());
+        var seed = Tour.create(title, null, Price.of(BigDecimal.ONE), Status.ACTIVE, Stops.of(stop, stop));
+        tx.executeWithoutResult(status -> repo.save(seed));
+
+        var copies = tx.execute(status -> {
+            var byId = repo.byId(seed.id());
+            var query = repo.titled(title).get(0);
+            var page = repo.counted(title.string()).page(
+                    org.vernac.runtime.pagination.OffsetRequest.ofPage(1, 2)).items().get(0);
+            var results = java.util.List.of(byId, query, page);
+            var identities = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Stop, Boolean>());
+            for (var tour : results) {
+                var held = tour.stops().get(0);
+                assertSame(held, tour.stops().get(1));
+                assertTrue(identities.add(held));
+                assertThrows(IllegalStateException.class, () -> held.rename(Title.of("Bypass")));
+                var timestamp = tour.updatedAt();
+                var version = tour.persistenceState().version();
+                assertThrows(org.vernac.runtime.DomainValidationException.class,
+                        () -> tour.renameStop(held.id(), Title.of("")));
+                assertEquals(timestamp, tour.updatedAt());
+                assertEquals(version, tour.persistenceState().version());
+                assertEquals("Original", held.title().string());
+            }
+            return results;
+        });
+        var first = copies.get(0);
+        var second = copies.get(1);
+        first.renameStop(stop.id(), Title.of("First writer"));
+        second.renameStop(stop.id(), Title.of("Second writer"));
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        String persisted;
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var firstResult = executor.submit(() -> compete(repo, tx, first, barrier));
+            var secondResult = executor.submit(() -> compete(repo, tx, second, barrier));
+            boolean firstWon = firstResult.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            boolean secondWon = secondResult.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertNotEquals(firstWon, secondWon);
+            persisted = firstWon ? "First writer" : "Second writer";
+        }
+        assertEquals("First writer", first.stops().get(0).title().string());
+        assertEquals("Second writer", second.stops().get(0).title().string());
+
+        tx.executeWithoutResult(status -> {
+            var current = repo.byId(seed.id());
+            var held = current.stops().get(0);
+            assertEquals(persisted, held.title().string());
+            assertEquals(2, current.persistenceState().version());
+            current.removeStop(held.id());
+            assertThrows(IllegalStateException.class, () -> held.rename(Title.of("Still owned")));
+            repo.save(current);
+        });
+        tx.executeWithoutResult(status -> {
+            var current = repo.byId(seed.id());
+            assertEquals(1, current.stops().size());
+            var held = current.stops().get(0);
+            current.removeStop(held.id());
+            held.rename(Title.of("Detached"));
+            repo.save(current);
+        });
+        tx.executeWithoutResult(status -> assertTrue(repo.byId(seed.id()).stops().isEmpty()));
+    }
+
+    private static boolean compete(JdbcTourRepository repo, TransactionTemplate tx, Tour candidate,
+            java.util.concurrent.CyclicBarrier barrier) {
+        try {
+            tx.executeWithoutResult(status -> {
+                try {
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                } catch (java.util.concurrent.BrokenBarrierException | java.util.concurrent.TimeoutException failure) {
+                    throw new AssertionError(failure);
+                }
+                repo.save(candidate);
+            });
+            return true;
+        } catch (org.springframework.dao.OptimisticLockingFailureException rejected) {
+            assertEquals(1, candidate.persistenceState().version());
+            return false;
+        }
+    }
+
+    public static void aggregatePublication(DataSource data) {
+        var jdbc = new NamedParameterJdbcTemplate(data);
+        var repo = new JdbcTourRepository(jdbc);
+        var storage = new querydemo.adapter.outbound.jdbc.event.JdbcStopRenamedEvents(jdbc);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        var stop = Stop.create(Title.of("Initial"));
+        var tour = Tour.create(Title.of("Publication"), null, Price.of(BigDecimal.ONE),
+                Status.ACTIVE, Stops.of(stop));
+        tx.executeWithoutResult(status -> repo.save(tour));
+
+        var seen = new java.util.ArrayList<String>();
+        var listener = new org.vernac.runtime.events.EventHandler() {
+            public String listenerId() { return "probe"; }
+            public Class<? extends org.vernac.runtime.DomainEvent> eventClass() { return StopRenamed.class; }
+            public void handle(org.vernac.runtime.DomainEvent event) {
+                assertEquals("Published", stop.title().string());
+                seen.add(((StopRenamed) event).title().string());
+            }
+        };
+        var deferred = new org.vernac.runtime.events.EventHandler() {
+            public String listenerId() { return "deferred-probe"; }
+            public Class<? extends org.vernac.runtime.DomainEvent> eventClass() { return StopRenamed.class; }
+            public boolean deferred() { return true; }
+            public void handle(org.vernac.runtime.DomainEvent event) { fail("Synchronous deferred delivery"); }
+        };
+        var handlers = java.util.List.of(storage, listener, deferred);
+        String events = "select count(*) from querydemo.\"@event:StopRenamed\"";
+        String deliveries = "select count(*) from vernac.\"@delivery\"";
+
+        assertThrows(IllegalStateException.class,
+                () -> tour.renameAndAnnounce(stop.id(), Title.of("No context")));
+        assertEquals("Initial", stop.title().string());
+        tx.executeWithoutResult(status -> {
+            try (var context = org.vernac.runtime.events.EventContext.open(() -> handlers)) {
+                assertThrows(org.vernac.runtime.DomainValidationException.class,
+                        () -> tour.renameAndAnnounce(stop.id(), Title.of("")));
+            }
+        });
+        assertTrue(seen.isEmpty());
+        assertEquals(0L, jdbc.getJdbcTemplate().queryForObject(events, Long.class));
+        assertEquals(0L, jdbc.getJdbcTemplate().queryForObject(deliveries, Long.class));
+
+        tx.executeWithoutResult(status -> {
+            try (var context = org.vernac.runtime.events.EventContext.open(() -> handlers)) {
+                tour.renameAndAnnounce(stop.id(), Title.of("Published"));
+                repo.save(tour);
+            }
+        });
+        assertEquals(java.util.List.of("First", "Second"), seen);
+        assertEquals(2L, jdbc.getJdbcTemplate().queryForObject(events, Long.class));
+        assertEquals(2L, jdbc.getJdbcTemplate().queryForObject(deliveries, Long.class));
+
+        var failing = new org.vernac.runtime.events.EventHandler() {
+            public String listenerId() { return "failing-probe"; }
+            public Class<? extends org.vernac.runtime.DomainEvent> eventClass() { return StopRenamed.class; }
+            public void handle(org.vernac.runtime.DomainEvent event) { throw new IllegalArgumentException("listener"); }
+        };
+        assertThrows(IllegalArgumentException.class, () -> tx.executeWithoutResult(status -> {
+            try (var context = org.vernac.runtime.events.EventContext.open(
+                    () -> java.util.List.of(storage, failing, deferred))) {
+                tour.renameAndAnnounce(stop.id(), Title.of("Listener failure"));
+            }
+        }));
+        assertEquals("Listener failure", stop.title().string());
+        assertEquals(2L, jdbc.getJdbcTemplate().queryForObject(events, Long.class));
+        assertEquals(2L, jdbc.getJdbcTemplate().queryForObject(deliveries, Long.class));
+
+        tx.executeWithoutResult(status -> {
+            repo.save(tour);
+            assertEquals(3, tour.persistenceState().version());
+            status.setRollbackOnly();
+        });
+        tx.executeWithoutResult(status -> {
+            var loaded = repo.byId(tour.id());
+            assertEquals("Published", loaded.stops().get(0).title().string());
+            assertEquals(2, loaded.persistenceState().version());
+        });
+    }
+
+    public static void staleEdit(DataSource data) {
+        var repository = new JdbcTourRepository(new NamedParameterJdbcTemplate(data));
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var read = new querydemo.usecase.ReadEditVersion(events, repository);
+        var rename = new querydemo.usecase.RenameChecked(events, repository);
+        var stop = Stop.create(Title.of("Original"));
+        var tour = Tour.create(Title.of("Edit version fixture"), null, Price.of(BigDecimal.ONE),
+                Status.ACTIVE, Stops.of(stop));
+        tx.executeWithoutResult(status -> repository.save(tour));
+
+        var openingVersion = tx.execute(status -> read.execute(tour.id()));
+        tx.executeWithoutResult(status -> rename.execute(tour.id(), stop.id(), Title.of("First editor"), openingVersion));
+        assertThrows(org.vernac.runtime.StaleAggregateVersionException.class,
+                () -> tx.executeWithoutResult(status ->
+                        rename.execute(tour.id(), stop.id(), Title.of("Stale editor"), openingVersion)));
+        tx.executeWithoutResult(status -> {
+            var current = repository.byId(tour.id());
+            assertEquals("First editor", current.stops().get(0).title().string());
+            assertEquals(openingVersion.longValue() + 1, current.persistenceState().version());
+        });
+    }
+
+    public static void usecaseTransaction(DataSource data) {
+        var repo = new JdbcTourRepository(new NamedParameterJdbcTemplate(data));
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        var stop1 = Stop.create(Title.of("Original one"));
+        var stop2 = Stop.create(Title.of("Original two"));
+        var first = Tour.create(Title.of("First usecase tour"), null, Price.of(BigDecimal.ONE),
+                Status.ACTIVE, Stops.of(stop1));
+        var second = Tour.create(Title.of("Second usecase tour"), null, Price.of(BigDecimal.ONE),
+                Status.ACTIVE, Stops.of(stop2));
+        tx.executeWithoutResult(status -> { repo.save(first); repo.save(second); });
+
+        // Observe the actual objects loaded by the generated usecase.
+        var loaded = new java.util.ArrayList<Tour>();
+        var watched = (TourRepository) java.lang.reflect.Proxy.newProxyInstance(
+                TourRepository.class.getClassLoader(), new Class<?>[]{TourRepository.class},
+                (proxy, method, arguments) -> {
+                    try {
+                        Object result = method.invoke(repo, arguments);
+                        if (method.getName().equals("byId")) loaded.add((Tour) result);
+                        return result;
+                    } catch (java.lang.reflect.InvocationTargetException problem) {
+                        throw problem.getCause();
+                    }
+                });
+        var actor = new java.util.concurrent.atomic.AtomicReference<org.vernac.runtime.authorization.VerifiedActor>();
+        var guard = new org.vernac.runtime.authorization.AuthorizationGuard(
+                () -> java.util.Optional.ofNullable(actor.get()),
+                request -> org.vernac.runtime.authorization.PermissionDecision.DENY);
+        var handlers = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var calls = new java.util.ArrayList<Title>();
+        var usecase = new querydemo.usecase.RenamePair(handlers, watched, title -> {
+            calls.add(title);
+            if (title.string().equals("Port failure")) throw new IllegalStateException("Port failure");
+        }, guard);
+
+        assertThrows(org.vernac.runtime.authorization.AuthorizationException.class,
+                () -> tx.executeWithoutResult(status -> usecase.execute(
+                        first.id(), second.id(), stop1.id(), stop2.id(), Title.of("Denied"))));
+        assertTrue(loaded.isEmpty());
+        assertTrue(calls.isEmpty());
+        actor.set(new org.vernac.runtime.authorization.VerifiedActor("test", "writer",
+                org.vernac.runtime.authorization.VerifiedActor.Kind.HUMAN));
+
+        assertThrows(org.vernac.runtime.DomainValidationException.class,
+                () -> tx.executeWithoutResult(status -> usecase.execute(
+                        first.id(), second.id(), stop1.id(), stop2.id(), Title.of(""))));
+        assertTrue(calls.isEmpty());
+        loaded.clear();
+
+        assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> usecase.execute(
+                first.id(), second.id(), stop1.id(), stop2.id(), Title.of("Port failure"))));
+        assertEquals(2, loaded.size());
+        assertTrue(loaded.stream().allMatch(tour -> tour.stops().get(0).title().string().equals("Port failure")));
+        loaded.clear();
+
+        tx.executeWithoutResult(status -> {
+            usecase.execute(first.id(), second.id(), stop1.id(), stop2.id(), Title.of("Explicit rollback"));
+            status.setRollbackOnly();
+        });
+        assertEquals(java.util.List.of(Title.of("Port failure"), Title.of("Explicit rollback")), calls);
+        assertEquals(2, loaded.size());
+        assertTrue(loaded.stream().allMatch(tour -> tour.stops().get(0).title().string().equals("Explicit rollback")));
+        tx.executeWithoutResult(status -> {
+            for (var seed : java.util.List.of(first, second)) {
+                var restored = repo.byId(seed.id());
+                assertEquals(seed.stops().get(0).title(), restored.stops().get(0).title());
+                assertEquals(1, restored.persistenceState().version());
+            }
+        });
+    }
+
+    public static void seedUpgrade(DataSource data) {
+        var repo = new JdbcTourRepository(new NamedParameterJdbcTemplate(data));
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        tx.executeWithoutResult(status -> {
+            for (String name : java.util.List.of("Accepted", "Legacy")) {
+                var stop = Stop.create(Title.of(name));
+                repo.save(Tour.create(Title.of("Upgrade-" + name), null, Price.of(BigDecimal.ONE),
+                        Status.ACTIVE, Stops.of(stop, stop)));
+            }
+        });
+    }
+
+    public static void verifyUpgrade(DataSource data) {
+        var repo = new JdbcTourRepository(new NamedParameterJdbcTemplate(data));
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        var raw = new org.springframework.jdbc.core.JdbcTemplate(data);
+        String stateTable = "\"querydemo\".\"Tour.@entity:querydemo.Stop\"";
+        String read = "select count(*) from " + stateTable + " where \"title\" = 'Legacy'";
+        assertEquals(1L, raw.queryForObject(read, Long.class));
+
+        var id = TourId.of(raw.queryForObject(
+                "select id from querydemo.\"Tour\" where title = 'Upgrade-Legacy'", java.util.UUID.class));
+        tx.executeWithoutResult(status -> {
+            assertEquals(1, repo.titled(Title.of("Upgrade-Accepted")).size());
+            var failure = assertThrows(org.vernac.runtime.DomainValidationException.class, () -> repo.byId(id));
+            assertTrue(failure.getMessage().contains("Retired stop title"));
+            assertThrows(org.vernac.runtime.DomainValidationException.class, () -> repo.beginning("Upgrade-"));
+            assertThrows(org.vernac.runtime.DomainValidationException.class, () -> repo.counted("Upgrade-")
+                    .page(org.vernac.runtime.pagination.OffsetRequest.ofPage(1, 5)));
+        });
+        assertEquals(1L, raw.queryForObject(read, Long.class));
+        tx.executeWithoutResult(status -> assertEquals(1,
+                raw.update("update " + stateTable + " set \"title\" = 'Confirmed' where \"title\" = 'Legacy'")));
+        assertEquals(0L, raw.queryForObject(read, Long.class));
+        tx.executeWithoutResult(status -> {
+            var current = repo.byId(id);
+            assertEquals("Confirmed", current.stops().get(0).title().string());
+            assertSame(current.stops().get(0), current.stops().get(1));
+            assertEquals(2, repo.beginning("Upgrade-").size());
+        });
+    }
+
+    public static void bookingReport(DataSource data) {
+        var jdbc = new NamedParameterJdbcTemplate(data);
+        var tours = new JdbcTourRepository(jdbc);
+        var bookings = new JdbcBookingRepository(jdbc);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        var label = Title.of("Report " + java.util.UUID.randomUUID());
+        var sortLabel = Title.of("Sort " + java.util.UUID.randomUUID());
+        var sortIds = new java.util.ArrayList<BookingId>();
+        tx.executeWithoutResult(status -> {
+            var tour = tours.save(Tour.create(Title.of("Nordsee"), null, Price.of(BigDecimal.ONE), Status.ACTIVE, Stops.of()));
+            for (int i = 0; i < 3; i++) bookings.save(Booking.create(tour.id(), label, null));
+            bookings.save(Booking.create(tour.id(), Title.of("Excluded"), null));
+            var alpine = tours.save(Tour.create(Title.of("Alpen"), null, Price.of(BigDecimal.ONE), Status.ACTIVE, Stops.of()));
+            sortIds.add(bookings.save(Booking.create(alpine.id(), sortLabel, alpine.id())).id());
+            sortIds.add(bookings.save(Booking.create(tour.id(), sortLabel, tour.id())).id());
+            sortIds.add(bookings.save(Booking.create(tour.id(), sortLabel, null)).id());
+        });
+        var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var lookups = new java.util.concurrent.atomic.AtomicInteger();
+        TourRepository countedTours = (TourRepository) java.lang.reflect.Proxy.newProxyInstance(
+                TourRepository.class.getClassLoader(), new Class<?>[] {TourRepository.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("byId")) lookups.incrementAndGet();
+                    try {
+                        return method.invoke(tours, args);
+                    } catch (java.lang.reflect.InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                });
+        var report = new querydemo.usecase.BookingReport(events, bookings, countedTours);
+        tx.executeWithoutResult(status -> {
+            var page = report.execute(label);
+            assertEquals(3, page.totalElements());
+            assertTrue(page.hasNext());
+            assertEquals(java.util.List.of("Nordsee", "Nordsee"),
+                    page.items().asList().stream().map(card -> card.tourTitle().string()).toList());
+            assertEquals(2, page.items().asList().stream().map(BookingCard::booking).distinct().count());
+            var window = org.vernac.runtime.pagination.OffsetRequest.ofPage(1, 2);
+            assertEquals(6, bookings.byTourTitle(Title.of("Nordsee")).page(window).totalElements());
+            assertEquals(0, bookings.byTourTitle(Title.of("Unknown tour")).page(window).totalElements());
+            assertEquals(7, bookings.byTourTitle(null).page(window).totalElements());
+            assertEquals(2, bookings.withTourReference().page(
+                    org.vernac.runtime.pagination.CursorRequest.first(2)).items().size());
+            assertEquals(sortIds.getFirst(), bookings.sortedTours(sortLabel).asList().getLast().id());
+            var sorted = bookings.sortedTourPage(sortLabel).page(window);
+            assertEquals(sortIds.subList(0, 2), sorted.items().asList().stream().map(Booking::id).toList());
+            var last = bookings.countedTourPage(sortLabel).page(org.vernac.runtime.pagination.OffsetRequest.ofPage(2, 2));
+            assertEquals(3, last.totalElements());
+            assertEquals(sortIds.getLast(), last.items().get(0).id());
+            var direct = new querydemo.usecase.DatabaseBookingReport(events, bookings).execute(sortLabel);
+            assertEquals(3, direct.totalElements());
+            assertEquals(java.util.List.of("Alpen", "Nordsee"),
+                    direct.items().asList().stream().map(card -> card.tourTitle().string()).toList());
+            var cursorReport = new querydemo.usecase.CursorBookingReport(events, bookings);
+            var reportFirst = cursorReport.execute(null, sortLabel);
+            assertEquals("Alpen", reportFirst.items().get(0).tourTitle().string());
+            var reportToken = PageToken.of(reportFirst.nextCursor().orElseThrow().value());
+            var reportSecond = cursorReport.execute(reportToken, sortLabel);
+            var reportThird = cursorReport.execute(PageToken.of(reportSecond.nextCursor().orElseThrow().value()), sortLabel);
+            assertEquals(java.util.Set.copyOf(sortIds.subList(1, 3)), java.util.Set.of(
+                    reportSecond.items().get(0).booking(), reportThird.items().get(0).booking()));
+            assertTrue(reportThird.nextCursor().isEmpty());
+            assertThrows(org.vernac.runtime.pagination.InvalidCursorException.class,
+                    () -> cursorReport.execute(reportToken, Title.of("Other label")));
+            var projectedLast = bookings.projectedDetails(sortLabel).page(
+                    org.vernac.runtime.pagination.OffsetRequest.ofPage(2, 2)).items().get(0);
+            assertEquals(sortIds.getLast(), projectedLast.booking());
+            assertTrue(projectedLast.alternative().isEmpty());
+            assertEquals(Status.ACTIVE, projectedLast.tourStatus());
+            assertNotNull(projectedLast.createdAt());
+            var first = org.vernac.runtime.pagination.CursorRequest.first(1);
+            var firstSorted = bookings.cursorTourTitle(sortLabel).page(first);
+            assertEquals(sortIds.getFirst(), firstSorted.items().get(0).id());
+            var next = firstSorted.nextCursor().orElseThrow();
+            var secondSorted = bookings.cursorTourTitle(sortLabel).page(
+                    org.vernac.runtime.pagination.CursorRequest.after(next, 1));
+            var thirdSorted = bookings.cursorTourTitle(sortLabel).page(
+                    org.vernac.runtime.pagination.CursorRequest.after(secondSorted.nextCursor().orElseThrow(), 1));
+            assertEquals(java.util.Set.copyOf(sortIds.subList(1, 3)),
+                    java.util.Set.of(secondSorted.items().get(0).id(), thirdSorted.items().get(0).id()));
+            assertTrue(thirdSorted.nextCursor().isEmpty());
+            assertThrows(org.vernac.runtime.pagination.InvalidCursorException.class, () ->
+                    bookings.cursorTourTitleDescending(sortLabel).page(
+                            org.vernac.runtime.pagination.CursorRequest.after(next, 1)));
+            var lastTime = bookings.cursorTourTime(sortLabel).page(first);
+            assertEquals(2, bookings.cursorTourTime(sortLabel).page(
+                    org.vernac.runtime.pagination.CursorRequest.after(lastTime.nextCursor().orElseThrow(), 2)).items().size());
+            assertEquals(2, lookups.get());
+            assertEquals(0, report.execute(Title.of("Missing")).totalElements());
+            assertEquals(2, lookups.get());
         });
     }
 

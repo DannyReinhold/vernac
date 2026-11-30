@@ -15,10 +15,10 @@ alias `tasks` gives the behavior its `self.tasks()` accessor.
  }
  repository TaskRepository for Task {}
 +usecase CompleteTask(TaskId) uses TaskRepository tasks behavior {
-+    execute {
-+        var task = self.tasks().byId(taskId);
-+        task.complete();
-+        self.tasks().save(task);
++    execute vernac {
++        let task = tasks byId: taskId.
++        task complete.
++        tasks save: task.
 +    }
 +}
 ```

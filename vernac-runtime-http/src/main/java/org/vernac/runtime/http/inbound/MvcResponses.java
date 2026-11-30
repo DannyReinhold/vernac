@@ -10,12 +10,17 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.support.RequestContextUtils;
 import org.springframework.web.servlet.view.RedirectView;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.vernac.runtime.tenancy.TenantContext;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.logging.*;
 
@@ -33,6 +38,10 @@ public final class MvcResponses {
         var response = new ModelAndView(template);
         response.setStatus(HttpStatusCode.valueOf(status));
         response.addObject("inputs", inputs.publicValues());
+        response.addObject("vernacFormSelections", inputs.publicSelections());
+        response.addObject("vernacFormFields", inputs.publicFields());
+        response.addObject("vernacFormRows", inputs.publicRows());
+        response.addObject("vernacFieldErrors", Map.of());
         if (modelName != null) response.addObject(modelName, Objects.requireNonNull(result));
         return response;
     }
@@ -44,6 +53,55 @@ public final class MvcResponses {
             response.setHeader(HttpHeaders.CONTENT_DISPOSITION, disposition.toString());
             response.getOutputStream().write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         });
+    }
+
+    /** Opens approved storage content for the duration of a binary response. */
+    @FunctionalInterface
+    public interface DownloadSource {
+        InputStream open() throws IOException;
+    }
+
+    /**
+     * Creates a private attachment response for content already authorized by the caller.
+     * The source must reopen the approved version by its storage reference.
+     */
+    public static ModelAndView binaryAttachment(String filename, DownloadSource source) {
+        Objects.requireNonNull(source);
+        if (filename.isBlank() || filename.equals(".") || filename.equals("..")
+                || filename.indexOf('/') >= 0 || filename.indexOf('\\') >= 0
+                || filename.codePoints().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("Invalid attachment filename.");
+        var disposition = ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build();
+        return new ModelAndView((org.springframework.web.servlet.View) (model, request, response) -> {
+            try (var input = Objects.requireNonNull(source.open())) {
+                response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+                response.setHeader(HttpHeaders.CONTENT_DISPOSITION, disposition.toString());
+                response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
+                response.setHeader("X-Content-Type-Options", "nosniff");
+                if (!request.getMethod().equals("HEAD")) input.transferTo(response.getOutputStream());
+            }
+        });
+    }
+
+    /** Exact storage version and display name returned by the application authorization. */
+    public record ApprovedVersion(UUID version, String filename) {
+        public ApprovedVersion {
+            Objects.requireNonNull(version);
+            Objects.requireNonNull(filename);
+        }
+    }
+
+    /**
+     * Evaluates the application authorization within the verified tenant scope.
+     * An empty result supplies no download. Rendering opens only the authorized
+     * approved version under the captured tenant.
+     */
+    public static Optional<ModelAndView> approvedAttachment(
+            AttachmentStorage storage, Supplier<Optional<ApprovedVersion>> authorize) {
+        Objects.requireNonNull(storage);
+        UUID tenant = TenantContext.requireTenant().value();
+        return authorize.get().map(approved -> binaryAttachment(
+                approved.filename(), () -> storage.openApproved(tenant, approved.version())));
     }
 
     public static ModelAndView absent(String template, int status, MvcInputs inputs) {
@@ -72,13 +130,42 @@ public final class MvcResponses {
             MvcInputs inputs,
             String fallback,
             Exception original) {
+        return redisplayFields(loader, reply, inputs, fallback, original, List.of());
+    }
+
+    public static ModelAndView redisplay(
+            Supplier<ModelAndView> loader, InboundHttpErrors.Reply reply, MvcInputs inputs,
+            String fallback, Exception original, @Nullable String field) {
+        return redisplayFields(loader, reply, inputs, fallback, original,
+                field == null ? List.of() : List.of(field));
+    }
+
+    public static ModelAndView redisplayFields(
+            Supplier<ModelAndView> loader, InboundHttpErrors.Reply reply, MvcInputs inputs,
+            String fallback, Exception original, List<String> fields) {
         var authorization = InboundHttpErrors.authorizationReply(original);
         if (authorization.isPresent()) return authorizationError(fallback, authorization.get());
         try {
             var response = Objects.requireNonNull(loader.get());
             response.setStatus(HttpStatusCode.valueOf(reply.status()));
             response.addObject("inputs", inputs.publicValues());
+            response.addObject("vernacFormSelections", inputs.publicSelections());
+            response.addObject("vernacFormFields", inputs.publicFields());
+            response.addObject("vernacFormRows", inputs.publicRows());
             response.addObject("error", new InboundHttpErrors.Body(reply.code(), reply.message()));
+            var fieldErrors = new LinkedHashMap<String, String>();
+            if (original instanceof WireValueException wire) fieldErrors.putAll(wire.fieldErrors());
+            if (original instanceof MvcInputs.RejectedFormValues values) fieldErrors.putAll(values.fieldErrors());
+            if (original instanceof MvcInputs.RejectedRows rows)
+                rows.keys().forEach(key -> fieldErrors.put(key, reply.message()));
+            boolean bindingFailure = original instanceof MvcInputs.RejectedFormValues;
+            for (String field : fields) {
+                if (!bindingFailure || fieldErrors.containsKey(field)) {
+                    fieldErrors.put(field, reply.message());
+                    if (fields.size() == 1) response.addObject("vernacInvalidField", field);
+                }
+            }
+            response.addObject("vernacFieldErrors", Map.copyOf(fieldErrors));
             if (reply.status() >= 500)
                 Logger.getLogger(MvcResponses.class.getName())
                         .log(Level.SEVERE, "MVC inbound failure", original);

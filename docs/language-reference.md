@@ -194,6 +194,17 @@ See the [native behavior example](ai/native-behavior.md) and
 [behavior contract](contracts/behavior.md).
 
 ```vernac
+value ProductName(String) validates {
+    require !(self string isBlank) else BlankProductName.
+};
+```
+
+### Java behavior extension
+
+For a presentation operation that requires a Java library, use a Java behavior
+body and its scoped imports.
+
+```vernac
 value ProductName(String) behavior {
     java imports { java.util.Locale; }
     public String display() {
@@ -314,10 +325,10 @@ code changes require deliberate decisions. See [persistence](contracts/postgresq
 
 ```vernac
 usecase CompleteTour(TourId) uses TourRepository tours behavior {
-    execute {
-        var tour = self.tours().byId(tourId);
-        tour.complete();
-        self.tours().save(tour);
+    execute vernac {
+        let tour = tours byId: tourId.
+        tour complete.
+        tours save: tour.
     }
 }
 ```
@@ -327,9 +338,9 @@ domain values, not entity graphs. Omit returns for void; `returns Title` returns
 value; `returns Title?` returns Optional; `returns (TourId, Title?)` creates a nested
 Result record with `of` factories. Results are explicit, not inferred from Java.
 
-`uses` has comma-separated dependencies without parentheses. Access dependencies
-through self. Exactly one execute is required; private helpers and Java imports
-are allowed. `execute implemented by ...;` delegates to static external Java.
+`uses` lists dependencies separated by commas. Refer to a dependency by name
+in native behavior. Declare one `execute` body. A Java implementation accesses
+dependencies through `self` and can use private helpers and scoped Java imports. `execute implemented by ...;` delegates to static external Java.
 Optional validates sees only input getters. Spring interception is required for
 transaction semantics; nested REQUIRED operations join the same physical transaction.
 See [usecase contract](contracts/usecases.md).
@@ -878,10 +889,16 @@ does not retry the POST and ends at a safe 500 fallback if its loader fails.
 Generated MVC controllers remain in `.adapter.inbound.http` and own no transaction.
 Templates receive typed usecase results, safe `error.code()/message()` and only
 allowed raw `inputs` entries such as `inputs['form.title']`. No exception text or
-arbitrary request map is exposed automatically. The initial scope is scalar
-URL-encoded GET/POST forms, not multipart uploads, repeated collection fields,
-dynamic redirects or template fragments. See the [contract](contracts/inbound-mvc.md)
-and [complete tutorial](tutorials/inbound-mvc.md).
+arbitrary request map is exposed automatically. URL-encoded forms support
+scalar fields and bounded repeated values and rows. Named redirects can bind
+path and query arguments. Binary attachments can use
+`export "document.pdf" from version binary;` in an authenticated GET route.
+Use `export filename from version binary;` for a name supplied by the usecase.
+Authenticated multipart POSTs use a bounded `upload` declaration with a
+reservation usecase and a registration usecase. A view uses `fileField`
+for the declared part.
+See the [contract](contracts/inbound-mvc.md) and
+[complete tutorial](tutorials/inbound-mvc.md).
 
 ### Shared Java implementation rules (0.5.0)
 

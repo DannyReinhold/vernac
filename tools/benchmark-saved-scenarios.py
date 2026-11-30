@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure saved Document Workspace edits through a warm Vernac daemon."""
+"""Measure saved Document Workspace and delivery edits through a warm Vernac daemon."""
 
 import argparse
 import hashlib
@@ -28,8 +28,11 @@ ASSERTION = "expect (remaining == DocumentPresence ABSENT);"
 DELETE = "documentStore delete: documentId."
 VIEW_BINDING = "path id <- document.documentId.value;"
 REMOVED_PAGE = 'page "Document removed"'
+DELIVERY = ROOT / "examples/namespace-values"
+TOUR = Path("src/main/vernac/org/example/delivery/tour.vernac")
+TOUR_SCENARIO = "org.example.delivery.TourInvariants.rejectsAndRetriesDelivery"
 WORKLOADS = {"mvc-assertion": (SCENARIOS, ASSERTION), "delete-behavior": (DOCUMENTS, DELETE),
-             "view-diagnostics": (DOCUMENTS, VIEW_BINDING), "view-render": (DOCUMENTS, REMOVED_PAGE)}
+             "view-diagnostics": (DOCUMENTS, VIEW_BINDING), "view-render": (DOCUMENTS, REMOVED_PAGE), "delivery-invariant": (TOUR, "<= 100 else TourCapacityExceeded.")}
 REPORTS = (
     ROOT / "vernac-compiler/target/surefire-reports/TEST-org.vernac.compiler.pipeline.ScenarioDaemonTest.xml",
     EXAMPLE / "target/surefire-reports/TEST-org.vernac.generated.VernacScenariosTest.xml",
@@ -110,6 +113,8 @@ def measure_response(request, workload, edit, start):
             raise ValueError(f"Missing typed view binding diagnostic for edit {edit}: {result}")
         return {"edit": edit, "ms": elapsed, "valid": result["valid"], "diagnostics": result["diagnostics"]}
     expected = {EDITOR: "FAILED" if edit and edit % 5 == 0 else "PASSED", READER: "PASSED"}
+    if workload == "delivery-invariant":
+        expected = {TOUR_SCENARIO: "FAILED" if edit and edit % 5 == 0 else "PASSED"}
     selected = result.get("selected", [])
     if (result.get("outcomes") != expected
             or sorted(item["id"] for item in selected) != sorted(expected)):
@@ -118,6 +123,9 @@ def measure_response(request, workload, edit, start):
 
 
 def edit_source(workload, original, original_text, edit):
+    if workload == "delivery-invariant":
+        capacity = 39 if edit % 5 == 0 else 100
+        return original.replace(original_text, f"<= ({capacity} + 0 * {edit}) else TourCapacityExceeded.")
     if workload == "view-render":
         message = "Archived document" if edit % 5 == 0 else "Document removed"
         return original.replace('"Document removed"', f'"{message} {edit}"')
@@ -139,18 +147,24 @@ def measure_session(java, cp, workload, warmups, edits, transport, launcher):
     relative_source, original_text = WORKLOADS[workload]
     with tempfile.TemporaryDirectory(prefix="vernac-mvc-benchmark-") as scratch:
         project = Path(scratch)
-        shutil.copytree(EXAMPLE / "src", project / "src")
-        for directory in ("classes", "test-classes"):
-            shutil.copytree(EXAMPLE / "target" / directory, project / "target" / directory)
+        profile = "domain" if workload == "delivery-invariant" else "mvc"
+        if profile == "domain":
+            for scope in ("main", "test"):
+                relative = Path(f"src/{scope}/vernac/org/example/delivery")
+                shutil.copytree(DELIVERY / relative, project / relative)
+        else:
+            shutil.copytree(EXAMPLE / "src", project / "src")
+            for directory in ("classes", "test-classes"):
+                shutil.copytree(EXAMPLE / "target" / directory, project / "target" / directory)
         source = project / relative_source
         original = source.read_text(encoding="utf-8")
         if original.count(original_text) != 1:
             raise ValueError(f"Expected one benchmark edit site in {relative_source}")
         environment = None
         if transport == "daemon":
-            command = [java, "-cp", cp, "org.vernac.compiler.pipeline.ScenarioDaemonLauncher", str(project), "mvc"]
+            command = [java, "-cp", cp, "org.vernac.compiler.pipeline.ScenarioDaemonLauncher", str(project), profile]
         else:
-            command = [str(launcher), "mcp", str(project), "mvc"]
+            command = [str(launcher), "mcp", str(project), profile]
             environment = os.environ | {"VERNAC_PROJECT_CLASSPATH": cp, "JAVA_HOME": str(Path(java).parent.parent)}
             if transport == "mcp-shared":
                 home = project / "daemon-home"
@@ -244,7 +258,7 @@ def main():
                   "logical_cpus": os.cpu_count(),
                   "available_cpus": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
                   "jdk": jdk, "workload": args.workload, "source": WORKLOADS[args.workload][0].as_posix(),
-                  "profile": "mvc", "transport": args.transport,
+                  "profile": "domain" if args.workload == "delivery-invariant" else "mvc", "transport": args.transport,
                   "warmups": args.warmups, "edits_per_session": args.edits, "sessions": []}
         if launcher is not None:
             libraries = list(launcher.parent.parent.glob("lib/vernac-compiler-*.jar"))

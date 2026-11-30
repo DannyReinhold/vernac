@@ -11,7 +11,7 @@ following model in `src/main/vernac/example/catalog/catalog.vernac`:
 namespace example.catalog;
 
 value Title(String) validates {
-    require(!self.string().isBlank(), "Title must not be blank");
+    require !(self string isBlank) else BlankText.
 };
 value Lookup(Title key, Title? locale);
 value CatalogRejection = BLOCKED;

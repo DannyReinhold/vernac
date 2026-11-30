@@ -367,7 +367,7 @@ refer to production Vernac sources and the previews leave the overlay unchanged.
 advances the overlay only if the candidate passes type and scenario validation. A stale revision
 returns a conflict. The installed `vernac mcp` command exposes these operations using the same
 daemon behind one stdio session. The MCP tool names are listed in the
-[AI Tools Reference](../ai-tools-reference.md#connect-the-07-development-cli-over-mcp).
+[AI Tools Reference](../ai-tools-reference.md#connect-the-development-cli-over-mcp).
 
 Structured changes should produce the same versioned source edit batch as direct editor changes.
 Return the preview with the base revision, reject conflicts, and apply related edits atomically.

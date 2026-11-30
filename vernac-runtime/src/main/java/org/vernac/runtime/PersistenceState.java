@@ -42,6 +42,12 @@ public final class PersistenceState {
 
     public long version() { return version; }
 
+    /** Reject an edit based on an older persisted snapshot before applying its command. */
+    public void requireVersion(long expected) {
+        if (version != expected)
+            throw new StaleAggregateVersionException();
+    }
+
     /** Updates the same aggregate's persisted version; does not replace its identity. */
     public void version(long version) {
         if (version < 0) throw new IllegalArgumentException("Persistence version must not be negative");

@@ -15,19 +15,21 @@ final class JdbcRows {
     static Map<String,@Nullable Object> readRow(Table table,ResultSet rs) throws SQLException {
         Map<String,@Nullable Object> row=new LinkedHashMap<>();
         for(Column c:table.columns()) {
-            Object value=switch(c.sqlType()) {
-                case "DATE" -> rs.getObject(c.name(),LocalDate.class);
-                case "TIME(6)" -> rs.getObject(c.name(),LocalTime.class);
-                case "TIMESTAMP(6)" -> rs.getObject(c.name(),LocalDateTime.class);
-                case "TIMESTAMPTZ(6)" -> rs.getObject(c.name(),OffsetDateTime.class);
-                default -> rs.getObject(c.name());
-            };
-            row.put(c.name(),value);
+            row.put(c.name(), readColumn(rs, c.name(), c.sqlType()));
         }
         if(table.tenant() && !org.vernac.runtime.tenancy.TenantContext.requireTenant().value().equals(row.get("@tenantId")))
             throw new org.vernac.runtime.tenancy.TenancyException(
                     org.vernac.runtime.tenancy.TenancyException.Code.TENANT_CONTEXT_MISMATCH);
         return row;
+    }
+    static @Nullable Object readColumn(ResultSet rs, String label, String sqlType) throws SQLException {
+        return switch (sqlType) {
+            case "DATE" -> rs.getObject(label, LocalDate.class);
+            case "TIME(6)" -> rs.getObject(label, LocalTime.class);
+            case "TIMESTAMP(6)" -> rs.getObject(label, LocalDateTime.class);
+            case "TIMESTAMPTZ(6)" -> rs.getObject(label, OffsetDateTime.class);
+            default -> rs.getObject(label);
+        };
     }
     static MapSqlParameterSource params(Table t,Map<String,@Nullable Object> row) {
         var p=new MapSqlParameterSource();

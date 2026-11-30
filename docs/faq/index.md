@@ -150,22 +150,19 @@ while their `of(...)` factories accept nullable ordinary optional arguments.
 
 ## Domain state and transactions
 
-### My modify method failed validation. Why does the object still contain changes?
+### What happens when a modify method fails validation?
 
-A `modify` behavior changes the live object. Vernac checks invariants after successful
-completion of the outermost synchronous modification; it currently has no in-memory
-rollback. If behavior or validation throws, assignments already made may remain.
-
-Stop the failed operation and decide how to recover. Do not save that graph as if
-it had been restored. A database transaction can roll back SQL, but cannot repair
-Java objects or undo an HTTP call. Candidate-state mutation is a documented proposal,
-not a current guarantee. [Understand failure semantics](../language-reference.md#validation-failures-and-object-state).
+Vernac stages generated writes and event intents. If the outermost command is
+rejected before publication, the existing objects keep their fields, relationships
+and timestamps. A later SQL rollback follows the database transaction boundary.
+[Understand failure semantics](../contracts/entities-and-aggregates.md#failure-semantics).
 
 ### A collection is immutable. Can I still change an entity inside it?
 
 Yes. Immutability protects the container's membership/order, not the state of an
 entity it contains. `stops.plus(stop)` returns a new collection; it does not change
-`stops`. Calling business behavior on an existing Stop can change that Stop.
+`stops`. Change a bound Stop through a command on its owning Tour. Standalone Stops can receive
+a command directly.
 
 This is why an entity collection cannot be a field of an immutable VO. Value/ID/enum
 collections can. Within a loaded aggregate, several relationships may refer to the

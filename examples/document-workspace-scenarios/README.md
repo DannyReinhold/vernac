@@ -24,3 +24,89 @@ usecase invocations after the delete transaction has finished. The fixture uses
 test JDBC adapters and an injected listener failure to exercise rollback. The
 Spring Boot wizard's `database-tests` profile exercises the generated JDBC
 repository and Flyway migration.
+
+## Attachment lifecycle
+
+The attachment model has a typed same-tenant reference to its document and a
+separate opaque upload version. Registration checks that the staged version
+matches the reservation before it saves the state change and records
+`AttachmentRegistered`. A clean result permits release. A rejected scan or
+abandoned reservation cannot later publish the file. The lifecycle scenarios
+exercise these transitions in Vernac.
+
+The deferred scan listener rechecks the attachment and version before opening
+the quarantined bytes. Recording a clean scan or rejection and publishing the
+next event commit together. The promotion listener marks the attachment
+available only after the provider confirms promotion. Rejected, retired and
+abandoned versions have separate cleanup listeners.
+
+When running the attachment workflow in Spring, supply an
+`AttachmentStorage` and an `AttachmentStorage.Scanner` bean. Scanner
+transport failures cause the delivery to retry. Call
+`AbandonAttachmentReservation` only from application recovery after
+excluding active writers. The example's automated adapter test injects a
+deterministic scanner and exercises real local storage.
+
+The generated upload page and POST route are available at
+`/workspace/documents/{document}/attachments`. Their application operations
+require `AttachmentPermissions.ADD` on the document. Once the worker commits
+availability, `/workspace/documents/{document}/attachments/{version}` can
+stream the file with `AttachmentPermissions.DOWNLOAD` on that document.
+Use a configured tenant selection and grant these permissions through the
+host application's authorization policy. The download returns the same
+missing response for an unavailable version and a version associated with
+a different document.
+
+## ClamAV
+
+Start the example's scanner from this directory.
+
+```sh
+docker compose -f compose.clamav.yaml up -d --wait
+```
+
+Attach the application or file-processing worker to the Compose
+`attachment-scan` network. Configure `workspace.clamav.host`,
+`workspace.clamav.port` and `workspace.clamav.timeout-millis` as needed. Their
+defaults are `clamav`, `3310` and `30000`. The Compose service uses the
+official ClamAV image with freshclam and a persistent signature volume.
+The daemon's TCP listener is available on the Compose network. It has no
+published host port. Restrict network access to trusted services.
+
+The worker streams only the file bytes. The same adapter works with local or
+S3-backed attachments. The sample route and clamd accept files up to 10 MiB.
+ClamAV's limits on unpacked content also apply. Timeouts, limit errors and
+missing or malformed replies cause the event delivery to retry. A file
+remains in quarantine until a complete clean verdict has been recorded.
+
+Run the scanner tests with Maven from the repository root. To include the
+real-daemon smoke test for clean bytes and the harmless EICAR sample, run
+Maven in an environment on the scanner network and set
+`VERNAC_CLAMAV_TEST_HOST=clamav`.
+
+```sh
+mvn -pl examples/document-workspace-scenarios -am \
+  -Dtest=ClamAvAttachmentScannerTest,ClamAvServiceIT -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+See the [ClamAV container documentation](https://docs.clamav.net/manual/Installing/Docker.html)
+and the [clamd protocol](https://docs.clamav.net/manual/Usage/ClamdProtocol.html).
+
+### Automatic cleanup of interrupted uploads
+
+Set `workspace.attachments.lock-directory` to a private persistent directory.
+All application processes serving this example must run on one host and use the
+same directory with functioning operating-system file locks. Use the example's
+`LocalUploadExclusion` bean for all upload entrypoints. Keep the lock files in
+place. The lock covers the reservation transaction, streaming and the
+registration transaction for one tenant.
+
+Configure `workspace.attachments.recovery-tenants` as a comma-separated list
+of tenant UUIDs selected by the operator. An empty list disables recovery.
+The sweep runs every 60 seconds by default and handles up to 32 reservations
+per tenant per pass. It skips a tenant while an upload is active. After an
+interruption it abandons reservations that never committed registration.
+The abandonment event drives retryable cleanup of the exact version.
+Successfully registered versions are excluded. Abandoned uploads require a
+new submission. A multi-host deployment needs a coordination strategy that
+can fence stale writers across hosts.

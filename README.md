@@ -8,10 +8,9 @@ external capabilities in one coherent model. The compiler generates Java classes
 Spring transaction boundaries, JDBC repositories and outbound adapters that follow
 those decisions.
 
-Business behavior stays Java: write it inside a `behavior` block or delegate to a
-handwritten class. Read the generated code, test it with ordinary Java tools, and
-use it alongside an existing application. No ORM, reflective domain model or separate
-runtime language is required.
+Write business behavior, views and scenarios in Vernac. The compiler keeps the
+model and its behavior typed and generates ordinary Java. Use Java extensions for
+infrastructure and integrations that need handwritten implementation.
 
 ## Why the name Vernac?
 
@@ -45,14 +44,14 @@ namespace example.dispatch;
 
 id TourId;
 value Title(String) validates {
-    require(!self.string().isBlank(), "Title must not be blank");
+    require !(self string isBlank) else BlankTitle.
 };
 value TourStatus = PLANNED | COMPLETED;
 event TourCompleted(TourId);
 
 aggregate Tour[TourId](Title, mut TourStatus) behavior {
-    modify void complete() {
-        self.tourStatus(TourStatus.COMPLETED);
+    modify void complete() vernac {
+        self tourStatus = TourStatus COMPLETED.
     }
 } list Tours;
 
@@ -62,11 +61,11 @@ repository TourRepository for Tour {
 }
 
 usecase CompleteTour(TourId) uses TourRepository tourRepository behavior {
-    execute {
-        var tour = self.tourRepository().byId(tourId);
-        tour.complete();
-        self.tourRepository().save(tour);
-        self.emit(TourCompleted.create(tour.id()));
+    execute vernac {
+        let tour = tourRepository byId: tourId.
+        tour complete.
+        tourRepository save: tour.
+        events emit: (TourCompleted tourId: (tour id)).
     }
 }
 ```
@@ -92,10 +91,10 @@ framework convention.
 
 ## Start with a passing test
 
-This documentation describes **Vernac 0.7.0**. Use matching
+This branch describes the **Vernac 0.8.0 release candidate**. Use matching
 compiler, runtime and IntelliJ plugin versions; earlier releases do not support all
 constructs documented here. For a source checkout, the commands below build and install
-the version configured in its root POM (currently `0.7.0-SNAPSHOT`).
+the version configured in its root POM (currently `0.8.0-SNAPSHOT`).
 
 Use JDK 25 and Maven 3.9.x (release automation pins 3.9.16). Generated application code targets Java 21.
 From this repository, install the compiler and runtime, then try the minimal template:

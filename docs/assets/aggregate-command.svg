@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 495" role="img" aria-labelledby="title desc">
+  <title id="title">Aggregate invariants at the command boundary</title>
+  <desc id="desc">A command changes a draft. Vernac validates the proposed root and contained entities. A valid draft publishes changes and pending events. A rejection discards the draft and its pending events.</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path fill="#4ee1ca" d="M0 0L10 5L0 10Z"/></marker></defs>
+  <rect width="960" height="495" rx="24" fill="#101d31"/>
+  <g font-family="system-ui, sans-serif" fill="#edf8fb">
+    <text x="54" y="66" font-size="32" font-weight="700">Aggregate invariants at the command boundary</text>
+    <text x="54" y="106" font-size="20" fill="#a2bcd1">Vernac 0.8.0 · One proposed aggregate graph</text>
+    <g fill="#1b344a" stroke="#4d7890"><rect x="54" y="188" width="235" height="118" rx="14"/><rect x="350" y="188" width="236" height="118" rx="14"/><rect x="670" y="137" width="230" height="100" rx="14"/><rect x="670" y="306" width="230" height="100" rx="14"/></g>
+    <g font-size="22" font-weight="650"><text x="74" y="226">Run the command</text><text x="370" y="226">Validate the draft</text><text x="690" y="175">Publish changes</text><text x="690" y="344">Discard the draft</text></g>
+    <g font-size="17" fill="#b5cede"><text x="74" y="264">Stage changes and events</text><text x="370" y="264">Root + contained entities</text><text x="690" y="210">State and pending events</text><text x="690" y="379">Keep the previous state</text></g>
+    <g fill="none" stroke="#4ee1ca" stroke-width="3" marker-end="url(#arrow)"><path d="M296 247H341"/><path d="M593 240H624V187H661"/><path d="M593 255H624V356H661"/></g>
+    <g font-size="15" fill="#8ae9d8"><text x="601" y="174">Valid</text><text x="590" y="383">Rejected</text></g>
+  </g>
+</svg>

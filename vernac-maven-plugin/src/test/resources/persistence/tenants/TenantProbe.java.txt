@@ -26,6 +26,49 @@ public final class TenantProbe {
     static TransactionTemplate tx(DataSource data){return new TransactionTemplate(new DataSourceTransactionManager(data));}
     static JdbcInvoiceRepository invoices(DataSource data){return new JdbcInvoiceRepository(new NamedParameterJdbcTemplate(data),1000,KEY);}
 
+    public static void relatedQueries(DataSource data) {
+        var tx = tx(data);
+        var invoices = invoices(data);
+        var entries = new JdbcReportEntryRepository(new NamedParameterJdbcTemplate(data), 1000, KEY);
+        var foreign = in(B, tx, () -> {
+            var invoice = invoices.save(empty("Foreign"));
+            entries.save(ReportEntry.create(invoice.id()));
+            return invoice.id();
+        });
+        in(A, tx, () -> {
+            var invoice = invoices.save(empty("Own"));
+            entries.save(ReportEntry.create(invoice.id()));
+            entries.save(ReportEntry.create(invoice.id()));
+            return true;
+        });
+        assertThrows(TenancyException.class, () ->
+                in(A, tx, () -> entries.save(ReportEntry.create(foreign))));
+        var token = in(A, tx, () -> {
+            var page = OffsetRequest.ofPage(1, 1);
+            assertEquals(0, entries.named(Title.of("Foreign")).page(page).totalElements());
+            assertEquals(2, entries.named(Title.of("Own")).page(page).totalElements());
+            var report = entries.projected(Title.of("Own")).page(page);
+            assertEquals(2, report.totalElements());
+            assertEquals("Own", report.items().get(0).title().string());
+            assertEquals(0, entries.projected(Title.of("Foreign")).page(page).totalElements());
+            var first = entries.projectedCursor().page(CursorRequest.first(1));
+            assertEquals("Own", first.items().get(0).title().string());
+            var next = first.nextCursor().orElseThrow();
+            var second = entries.projectedCursor().page(CursorRequest.after(next, 1));
+            assertNotEquals(first.items().get(0).id(), second.items().get(0).id());
+            assertTrue(second.nextCursor().isEmpty());
+            return next;
+        });
+        in(B, tx, () -> {
+            var page = OffsetRequest.ofPage(1, 1);
+            assertEquals(1, entries.named(Title.of("Foreign")).page(page).totalElements());
+            assertEquals(0, entries.named(Title.of("Own")).page(page).totalElements());
+            assertEquals("Foreign", entries.projectedCursor().page(CursorRequest.first(1)).items().get(0).title().string());
+            assertThrows(InvalidCursorException.class, () -> entries.projectedCursor().page(CursorRequest.after(token, 1)));
+            return true;
+        });
+    }
+
     public static void lifecycle(DataSource data) {
         var jdbc=new NamedParameterJdbcTemplate(data);var tx=tx(data);var invoices=invoices(data);
         var audits=new JdbcAuditRepository(jdbc);var catalogs=new JdbcCatalogRepository(jdbc);
@@ -61,7 +104,9 @@ public final class TenantProbe {
             var fromQuery=invoices.all().get(0);
             assertEquals(2,fromQuery.groups().get(0).tags().size()); // batched nested VO collections
             assertSame(fromQuery.stops().get(0),fromQuery.preferred().orElseThrow());
-            root.stops().get(0).rename(Title.of("changed"));
+            var held = root.stops().get(0);
+            assertThrows(IllegalStateException.class, () -> held.rename(Title.of("bypass")));
+            root.renameStop(held.id(), Title.of("changed"));
             invoices.save(root);
             return root;
         });
@@ -73,18 +118,47 @@ public final class TenantProbe {
         in(B,tx,()->{assertEquals(2,invoices.counted().page(OffsetRequest.ofPage(1,1)).totalElements());
             assertThrows(InvalidCursorException.class,()->invoices.following().page(CursorRequest.after(token,1)));return true;});
         assertThrows(TenancyException.class,()->in(B,tx,()->invoices.save(loaded)));
+        assertThrows(IllegalStateException.class, () -> Invoice.create(Title.of("already owned"),
+                Stops.of(loaded.stops().get(0)), Stops.empty(), null, TagGroups.empty()));
+        var detached = loaded.stops().get(0);
+        var detachedSibling = loaded.stops().get(2);
+        loaded.replace(Stops.empty(), Stops.empty(), null);
+        detachedSibling.replaceParcels(Parcels.empty());
+        in(A, tx, () -> {
+            var another = invoices.save(Invoice.create(Title.of("same tenant"), Stops.of(detached, detached),
+                    Stops.empty(), null, TagGroups.empty()));
+            assertSame(detached, another.stops().get(0));
+            invoices.delete(another);
+            another.replace(Stops.empty(), Stops.empty(), null);
+            return true;
+        });
         assertThrows(TenancyException.class,()->in(B,tx,()->{
-            var root=Invoice.create(Title.of("foreign child"),Stops.of(loaded.stops().get(0)),Stops.empty(),null,TagGroups.empty());
+            var root=Invoice.create(Title.of("foreign child"),Stops.of(detached),Stops.empty(),null,TagGroups.empty());
             return invoices.save(root);
         }));
+        assertTrue(detached.__vernacTenantOwnership().tenant().filter(A::equals).isPresent());
+        var snapshot = in(A, tx, () -> invoices.byId(first.id()));
+        var heldStop = snapshot.stops().get(0);
+        var heldParcel = heldStop.parcels().stream().findFirst().orElseThrow();
+        var sibling = snapshot.stops().get(2);
+        snapshot.replace(Stops.empty(), Stops.empty(), null);
+        var otherSnapshot = in(A, tx, () -> invoices.byId(first.id()));
+        var otherStop = otherSnapshot.stops().get(0);
+        var otherSibling = otherSnapshot.stops().get(2);
+        otherSnapshot.replace(Stops.empty(), Stops.empty(), null);
+        otherSibling.replaceParcels(Parcels.empty());
         assertThrows(TenancyException.class,()->in(B,tx,()->{
-            var stop=Stop.create(Title.of("new B stop"),Parcels.of(loaded.stops().get(0).parcels().stream().findFirst().orElseThrow()),Tags.empty());
+            heldStop.replaceParcels(Parcels.empty());
+            sibling.replaceParcels(Parcels.empty());
+            var stop=Stop.create(Title.of("new B stop"),Parcels.of(heldParcel),Tags.empty());
             return invoices.save(Invoice.create(Title.of("foreign subentity"),Stops.of(stop),Stops.empty(),null,TagGroups.empty()));
         }));
         var archives=new JdbcArchiveRepository(jdbc);
-        assertThrows(TenancyException.class,()->tx.execute(status->archives.save(Archive.create(loaded.stops().get(0)))));
+        assertThrows(TenancyException.class,()->tx.execute(status->archives.save(Archive.create(otherStop))));
         var global=tx.execute(status->archives.save(Archive.create(Stop.create(Title.of("global stop"),Parcels.empty(),Tags.empty()))));
-        var globalChild=tx.execute(status->archives.byId(global.id()).stop());
+        var globalRoot=tx.execute(status->archives.byId(global.id()));
+        var globalChild=globalRoot.stop();
+        globalRoot.replace(Stop.create(Title.of("replacement"),Parcels.empty(),Tags.empty()));
         assertThrows(TenancyException.class,()->in(A,tx,()->invoices.save(
                 Invoice.create(Title.of("global child"),Stops.of(globalChild),Stops.empty(),null,TagGroups.empty()))));
         var unassigned=empty("created outside selection");
@@ -105,6 +179,8 @@ public final class TenantProbe {
         in(A,tx,()->{
             var root=invoices.byId(first.id());
             var keep=root.stops().get(2);
+            assertThrows(IllegalStateException.class, () -> root.replace(Stops.of(keep), Stops.empty(), null));
+            root.clearParcels(root.stops().get(0).id());
             root.replace(Stops.of(keep),Stops.empty(),null);
             invoices.save(root);
             assertEquals(1,invoices.byId(root.id()).stops().get(0).parcels().size()); // shared subentity survives

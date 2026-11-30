@@ -7,8 +7,8 @@ tests are opt-in and must be run against the supported PostgreSQL deployment.
 Existing `byId`, `save` and `delete` remain available. Declarative offset/cursor
 [pagination](pagination.md) is also implemented. Handwritten Java helpers can use the
 explicit [generated JDBC extension capability](repository-extensions.md), which retains
-canonical hydration, scope and return guards. General query projections and repository
-behavior/implemented-by declarations remain deferred; no new DSL syntax is required.
+canonical hydration, scope and return guards. Typed paginated report projections are
+supported. Repository behavior/implemented-by declarations remain deferred.
 
 ## Declaration and result contract
 
@@ -62,14 +62,40 @@ version is not a query field in this increment.
 ## Initial expression scope
 
 Explicit `=`, `!=`, `<`, `<=`, `>` and `>=` comparisons combined with `and`, `or`, `not` and parentheses; `is absent` / `is present` for
-optional root fields supported by this increment. Range predicates apply to the types with ordering support in the table below,
+optional fields. Range predicates apply to the types with ordering support in the table below,
 including root `createdAt` and `updatedAt` (Instant).
 No implicit conversion between distinct Vernac types, even if their scalar
 representations match. A non-optional parameter may compare to an optional field;
-absence does not match that parameter, for either `=` or `!=`. Optional query parameters are deferred.
+absence does not match that parameter, for either `=` or `!=`. An optional query parameter requires an explicit `when present`
+guard at each comparison. Absent arguments omit that comparison. Guarded
+comparisons compose with AND. OR and NOT may contain ordinary comparisons,
+while guarded comparisons must remain outside those groups. A caller must
+still provide every non-optional parameter.
+
+```vernac
+find offset Tickets filtered(Title? title, TicketState? state)
+    where title = :title when present and ticketState = :state when present
+    order by createdAt desc, id asc counting;
+```
+
+A native usecase can pass optional inputs to offset and cursor queries.
+Use the query name plus `Page:` for a page number or `After:` for a continuation.
+The filter keywords follow the position and size in declaration order.
+
+```vernac
+let page = ticketRepository filteredPage: 1 size: 20 title: title state: state.
+let next = ticketRepository recentAfter: token size: 20 state: state.
+```
+
+A missing optional cursor token starts the first page. A supplied token can be
+a String or a value containing one required String. The cursor provider still
+validates the token and its scope against the query and filter values.
+
+Optional built-in scalars use boxed types. A supplied filter still uses the
+ordinary exact type checks and SQL parameter binding.
 
 Value predicates address root IDs, enums and single-value objects directly
-wrapping one required supported scalar. Multi-value equality, nested field paths, nested VO
+wrapping one required supported scalar. Multi-value equality, paths through embedded value objects, nested VO
 wrappers, entity traversal and collection predicates are deferred with explicit
 compiler diagnostics. Arbitrary Java types, expressions, SQL and projections are
 not accepted. `is absent` refers to model presence, not to an arbitrary nullable
@@ -78,6 +104,86 @@ storage column; any later extension must reuse the storage plan's presence rules
 In 0.4.0, a root may declare several collections. A query selects its return type explicitly;
 the resolver checks that particular collection's element identity and list/set kind,
 rather than treating the first declaration as a default.
+
+## Filter by a related aggregate
+
+Dotted predicates can traverse one declared [aggregate ID reference](global-id-references.md).
+For a booking with `TourId tour references Tour`, the database can filter the
+booking page before pagination:
+
+```vernac
+find offset Bookings byTourTitle(Title? title)
+    where tour.title = :title when present order by id counting;
+```
+
+The compiler resolves the target field's nominal type and the stored reference.
+The SQL uses a correlated subquery in the source selection. A null reference
+does not match a comparison, and its related field counts as absent for
+`is absent`. Filtering applies to offset pages, cursor pages and ordinary root
+queries. A related field can also appear in `order by`.
+For example, `order by tour.title asc, id` orders bookings by tour title with a
+stable booking-ID tie-breaker. An absent reference or target value sorts last
+in either direction for ordinary and offset lists. Cursor ordering requires
+a required reference and required related sort field. The cursor captures the
+sort key selected by PostgreSQL together with the source ID. Updates to a
+related sort value between requests can move a row in the traversal.
+The query returns fully hydrated source aggregates.
+
+This traversal is available for persisted global roots and roots in the same tenant.
+The database correlates tenant and ID for tenant references. SQL projection of
+report rows remains separate.
+
+## Select typed report rows in PostgreSQL
+
+```vernac
+value BookingCard(BookingId booking, Title tourTitle) list BookingCards;
+
+repository BookingRepository for Booking {
+    find offset BookingCards byLabel(Title label)
+        select id, tour.title
+        where label = :label order by tour.title, id counting;
+}
+```
+
+Use a declared list of value objects and supply one selection path per value
+field, in constructor order. Each path must match its field's nominal type.
+Nullable paths require optional fields. A selected path can refer to the source
+root or traverse one declared same-scope aggregate reference.
+
+Cursor and offset queries use the same filter, order and page window as
+root queries. The generated adapter decodes the selected values and constructs
+the report rows directly. It skips aggregate hydration. For tenant roots, the
+query applies the existing transaction scope and correlates the tenant on every
+related read. A cursor captures the SQL sort keys, even when the report
+value omits those keys. The final sort key must still be the source ID.
+
+## Compose a report from several repositories
+
+A native usecase can project a bounded page into a list of report values.
+A projection block can read a field from a computed value, including a
+related aggregate loaded through a second repository.
+
+```vernac
+value BookingCard(BookingId booking, Title tourTitle) list BookingCards;
+
+usecase BookingReport(Title label) returns counted offset BookingCards
+uses BookingRepository, TourRepository behavior {
+    execute vernac {
+        let page = bookingRepository forLabelPage: 1 size: 20 label: label.
+        return page collect: [booking | BookingCard booking: (booking id)
+            tourTitle: ((tourRepository byId: (booking tour)) title)] into: BookingCards.
+    }
+}
+```
+
+The source query still determines filtering, ordering, pagination and the count.
+The second repository uses its normal transaction, scope and missing-root rules.
+Each source row evaluates the projection once and each related lookup is a
+separate repository call. Use this composition for bounded pages with known
+lookup cost. Use the declared-reference SQL projection above when related
+fields determine filtering, sorting or projection and its supported path
+shape is sufficient. The native usecase composition performs individual
+repository lookups.
 
 ## Two kinds of order
 

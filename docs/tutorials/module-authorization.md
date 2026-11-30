@@ -95,6 +95,11 @@ and EXPORT. The actor, tenant and REQUIRED transaction remain the same. A denied
 call prevents its body and normally rolls back the usecase transaction. Activation
 itself asks no user for rights and makes no policy decision.
 
+![Authorization follows a usecase exported by a module](../assets/diagrams/module-authorization.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     A["RequestExport invocation"] --> B["Consumer EXPORT check"]
@@ -104,6 +109,8 @@ flowchart TD
     D -->|allowed| E["Producer body"]
     D -->|denied| F
 ```
+
+</details>
 
 Explicitly bind the Spring actor resolver, permission evaluator and configuration as
 shown in the local authorization tutorial. The publisher does not ship a blanket grant

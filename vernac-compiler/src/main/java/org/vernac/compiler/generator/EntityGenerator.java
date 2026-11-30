@@ -127,7 +127,10 @@ public class EntityGenerator {
 
         constructor.addParameter(org.vernac.runtime.tenancy.TenantOwnership.class,"__vernacOwnership");
         constructor.addStatement("this.__vernacOwnership = $T.requireNonNull(__vernacOwnership)",Objects.class);
-        constructor.addStatement("validate()");
+        constructor.addStatement("this.__vernacMembership = new $T(new $T(getClass(), this.$N), $L, this::__vernacContainedEntities)",
+                org.vernac.runtime.AggregateMembership.class, org.vernac.runtime.AggregateMembership.Identity.class,
+                idFieldName, false);
+        constructor.addStatement("this.__vernacMembership.finishConstruction(this::validate)");
 
         return constructor.build();
     }

@@ -10,8 +10,8 @@ field through `self`. Here is the complete model file, with the added line marke
  id TaskId;
  value TaskState = OPEN | DONE;
  aggregate Task[TaskId](mut TaskState) behavior {
-     modify void complete() { self.taskState(TaskState.DONE); }
-+    modify void reopen() { self.taskState(TaskState.OPEN); }
+     modify void complete() vernac { self taskState = TaskState DONE. }
++    modify void reopen() vernac { self taskState = TaskState OPEN. }
  }
 ```
 

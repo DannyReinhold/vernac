@@ -30,8 +30,9 @@ For a guide across all documentation, use the [documentation map](../documentati
 - [Generated output ownership](generated-output.md): reconciliation and failure boundaries.
 - [Shared Java implementation contract](../contracts/implementation-contracts.md): nullable parameters, implementation targets and erased overload checks.
 - [Validation delegates](validation-delegates.md): access views and Java projection.
-- [Entity changes and candidate-state design](entity-behavior-and-change-contexts.md): current direct mutation and
-  explicitly deferred alternatives.
+- [Entity changes and candidate-state design](entity-behavior-and-change-contexts.md) records the original design.
+  The [entity and aggregate contract](../contracts/entities-and-aggregates.md#failure-semantics) describes
+  staged modifications in 0.7.0.
 - [LSP workspace analysis](lsp-workspace-analysis.md), [embedded Java](intellij-java-behavior.md), [Java navigation](java-to-vernac-navigation.md).
 - [Schema tooling](postgresql-schema-tooling.md) and [scalar mapping decisions](scalar-persistence-audit.md).
 - [Event delivery](event-delivery.md) and [ports implementation](ports-adapters-and-acl.md).
@@ -40,6 +41,8 @@ For a guide across all documentation, use the [documentation map](../documentati
 
 - [0.6.0 implementation plan](release-0.6.0.md) covers acceptance of the wizard views, typed Vernac scenarios and test runners with in-memory ports and PostgreSQL.
 - [0.7.0 implementation plan](release-0.7.0.md) covers interpreted behaviors, incremental builds, affected tests and the daemon used by the CLI, IDE and agents.
+- [0.8.0 implementation plan](release-0.8.0.md) and [acceptance scenarios](release-0.8.0-tests.md)
+  cover aggregate invariants, shared child entities, native commands and upgrading existing applications.
 - [Platform roadmap](platform-roadmap.md): IDE depth, language consistency, standard
   adapters, Kafka replication, HTML fragment composition and the separate SaaS project.
 

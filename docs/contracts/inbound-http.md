@@ -285,6 +285,238 @@ External implementation targets also follow the 0.5.0
 [shared Java implementation resolution rules](implementation-contracts.md).
 Their mapping/error-handler calling convention is unchanged.
 
+## Declare a multipart upload
+
+An authenticated MVC POST can collect scalar metadata alongside a single named
+file. The following endpoint calls two application usecases exposed as
+`reserveUpload` and `registerUpload` by the MVC adapter.
+
+```vernac
+submit {
+    POST "/attachments";
+    form String title;
+    upload "file" maxBytes 10485760 reserve reserveUpload {
+        title <- form.title;
+    } version version;
+    execute registerUpload { fileVersion <- upload.version; }
+    redirect "/attachments";
+}
+```
+
+The reservation operation authorizes the request, allocates a fresh UUID and
+commits the reservation before returning a result with a non-optional UUID
+field named `version`. The registration operation receives the exact staged
+UUID through `upload.version` and commits the association and scan event.
+Applications supply the `AttachmentStorage` bean and verified tenant scope.
+Vernac rejects missing or duplicate file parts and applies the declared byte
+limit during streaming. Configure the servlet's multipart request limits and
+CSRF protection for the host application. The client-supplied filename does
+not become a storage key or an application input.
+
+A Vernac view can declare `fileField "file" label "Document";` inside the form
+that targets this route. The generated form supplies multipart encoding and
+a required file control. Applications can still write their own multipart
+adapters for specialized transport flows.
+
+## Stream a servlet multipart part to storage
+
+A custom inbound adapter can call `MultipartUpload.transfer(part, maximumBytes, receiver)`
+from `org.vernac.runtime.http.inbound`. The receiver consumes the content synchronously,
+for example by copying it to a staging sink. The helper checks the advertised size
+and enforces the limit again as bytes are read. It closes the stream when the
+callback ends, including on rejection or storage failure. The default inbound
+error mapper returns HTTP 413 and `UPLOAD_TOO_LARGE` for a size violation.
+
+The servlet container owns multipart parsing, request limits and temporary parts.
+The helper streams an already-parsed part to the application and does not control
+how the container receives it.
+
+Use `MultipartUpload.stage(part, maximumBytes, storage)` to coordinate a storage
+staging handle. Its `write` method consumes the stream. Vernac calls `complete`
+only after byte checks, end of stream and successful stream close. Implement
+the handle's `close` to discard unpublished content on every exit. The handle
+can return a quarantine reference. Application policies determine authorization,
+scanning and promotion from quarantine.
+
+`AttachmentStorage` is the provider contract for private staging, recovery,
+promotion, downloads and cleanup. The application supplies the implementation.
+Keys, bucket names, endpoint URLs, directory paths and credentials belong to
+its configuration. Each provider maps tenant and version UUIDs to its own
+physical layout. Vernac ships the local adapter and `S3AttachmentStorage`
+for S3 and compatible endpoints.
+
+For S3, add the optional AWS SDK for Java v2 dependency
+`software.amazon.awssdk:s3` to the application. Configure an `S3Client` with
+the region and credential provider, and optionally an endpoint override and
+path-style addressing. Let the application manage the client lifecycle. Wire
+it into `new S3AttachmentStorage(client, bucket, prefix, stagingDirectory)`
+using application configuration.
+
+The adapter uses a private bucket or prefix and needs PUT, GET, HEAD and DELETE
+access. Configure bucket listing permissions for missing-object checks to
+return 404. The endpoint must support create-only conditional PUTs and
+read-after-write consistency. The version's bytes are uploaded once and
+approval publishes a separate marker. Deletion removes the current objects.
+Configure retention for noncurrent versions separately if bucket versioning
+is enabled. The provider uses a single PUT per file, so set the route limit
+within your backend's single-request limit.
+
+The staging directory must be writable by the application only. It holds
+bounded temporary content until the provider can send a fixed-length upload.
+Recovery removes leftover staging files at the configured location. Workers
+that recover each other's uploads need access to the same staging directory,
+or node-local staging must have its own cleanup policy after writer recovery.
+
+For a local filesystem, `FileUploadStorage` supplies a private staging
+implementation. Pass the authenticated tenant's UUID to `staging`. A
+completed upload gets an opaque version UUID and starts in quarantine.
+Use `openForReview` to inspect that exact version or `scan` to pass a scoped
+stream to a scanner adapter. The adapter must read the whole version before
+returning `CLEAN`. Storage verifies that it reached the end of the stream.
+`REJECTED` can stop at the first finding. Storage owns the stream and closes it.
+An I/O failure leaves the quarantined version available for a retry. Persist
+the verdict in the application. Use `approve` after a
+successful check, or `discardQuarantined` after rejection. Only
+`openApproved` opens approved versions for download. The supplied root
+must be writable by the application only, outside the public web root,
+on a filesystem that supports hard links and atomic moves. The application still
+authorizes each operation and records workflow state for recovery.
+If the filesystem move succeeds before the application's approval record
+commits, repeat `approve` with the same tenant and version. It succeeds for
+an already approved version and fails if the version was discarded or is
+unknown. Record the approval decision durably before starting the move.
+The download operation must also check the application's committed
+approval state.
+
+### Model an attachment
+
+Keep the business association and the storage version as distinct fields:
+
+```vernac
+namespace documents;
+id InvoiceId;
+id AttachmentId;
+value FileVersion(UUID);
+value Filename(String);
+value AttachmentState = QUARANTINED | AVAILABLE | RETIRED;
+
+tenant aggregate Invoice[InvoiceId]();
+tenant aggregate InvoiceAttachment[AttachmentId](
+    InvoiceId invoice references Invoice,
+    FileVersion fileVersion,
+    Filename filename,
+    AttachmentState state
+);
+repository Invoices for Invoice {}
+repository InvoiceAttachments for InvoiceAttachment {}
+```
+
+`invoice references Invoice` is a same-tenant database reference.
+`FileVersion` wraps the opaque UUID from storage. Add the state transitions
+and authorizations appropriate to the application. For example, retire the
+attachment and record a cleanup job in the same application transaction.
+The job calls `discardVersion(tenant, version)`. Retrying that exact deletion
+after a crash is safe even if the previous attempt removed the bytes. Before
+opening a download, verify that the attachment is available for the caller.
+A transfer already opened before retirement can finish.
+
+An attachment is an aggregate when its release, retirement and processing
+decisions have an independent lifecycle. If an invariant limits attachments
+on the owning aggregate, enforce that invariant in the owning aggregate or
+in an application transaction that serializes changes to it. Keep the
+same-tenant reference to the owner in the domain model. The file version UUID
+is an opaque reference. Bucket, physical key and scanner configuration belong
+to the storage and scanner adapters.
+
+### Resume interrupted file work
+
+Use [tenant event delivery](events.md) for durable work tied to an attachment.
+The application uses an attachment ID and the expected file version in each
+event. Inject `AttachmentWork` with the configured `AttachmentStorage`
+into the listener implementation. Each operation takes the exact file version
+and resolves the tenant from the verified delivery context. A global listener
+without a verified tenant cannot use these operations. The listener loads
+the attachment again before invoking storage. If the attachment has advanced to another version or state, acknowledge
+the obsolete work without acting on its storage. For cleanup, retain the exact
+retired version in a durable record until deletion has been acknowledged.
+
+| Application transaction | Deferred listener |
+| --- | --- |
+| Record the staged version and emit its submission event together. | Scan the exact quarantined version. On scanner failure, let delivery retry. On a verdict, record the decision and emit the next event in the same transaction. |
+| Commit the clean verdict and the event for promotion together. | Promote the same version, then mark it available. If the move succeeds and the listener transaction rolls back, a retry repeats the idempotent move and marks it available again. |
+| Record rejection or retirement and emit the event for deletion together. | Delete the recorded version from private storage. A retry after deletion can acknowledge the already absent version. |
+
+A filesystem operation and a database commit are separate. To recover across
+this boundary, commit an upload reservation with a freshly allocated version
+UUID before writing any bytes. Pass the reserved UUID to
+`staging(tenant, version)`. After staging, commit the attachment registration
+and scan event together and consume the reservation. The application must
+serialize staging, registration, abandonment and cleanup for that version.
+
+A custom HTTP endpoint can call `AttachmentUpload.submit` with its two
+application callbacks. The helper checks the declared size before reserving,
+streams through the provider, then passes the exact staged version to
+registration. Invoke it outside an enclosing Spring transaction so the
+reservation can commit before streaming. A registration failure leaves the
+reservation available for reconciliation. Generated MVC controllers use an
+`AttachmentUpload.Exclusion` bean when the application supplies one. The
+exclusion covers reservation, staging and registration. A recovery worker
+must participate in the same exclusion policy before abandoning a reservation.
+
+If the writer stops before registration commits, exclude active writers and
+lock the application reservation. If it still awaits registration and the
+application permits resuming the operation, call
+`recoverCompletedUpload(tenant, version)`. A true result confirms that complete
+bytes are in quarantine and removes any leftover pending link. Then commit
+registration and the scan event together. This can be retried after a rollback.
+A false result means there is no complete quarantined upload to register.
+
+For a reservation the application will not resume, durably mark it abandoned
+after excluding active writers. Then retry
+`discardAbandonedUpload(tenant, version)` until it succeeds. This removes both
+partial bytes and unpublished registration candidates. An abandoned version
+must never be reused. If registration already committed, follow the normal
+scan or retirement lifecycle. Configure the event lease and scanner timeout
+together and expect repeat scans after worker crashes.
+
+## Serve an approved binary attachment
+
+An authenticated MVC GET endpoint can declare
+`export "document.pdf" from version binary;`. The named non-optional UUID
+field comes from the usecase result. The usecase resolves the requested
+attachment, checks the actor's access and committed availability, and returns
+the exact storage version. An optional result can use the usual
+`on absent render "missing" status 404;` clause. Register the selected
+`AttachmentStorage` as a Spring bean and establish the verified tenant scope
+at the application boundary. The generated controller streams the approved
+bytes as a private attachment. Use `export filename from version binary;`
+to take the display name from a non-optional String field on the same result.
+Vernac validates a dynamic display name before creating the response.
+
+A tenant-scoped custom MVC controller using an `AttachmentStorage` provider can call
+`MvcResponses.approvedAttachment(storage, authorize)` within a verified
+`TenantContext`. The callback invokes the application operation that checks
+the requesting actor's access to the attachment and its committed release
+state. It returns an `ApprovedVersion` with the exact version and display
+name from the model, or an empty result. The controller maps an empty result
+to its existing absent response. The helper captures the verified tenant
+before invoking the callback and uses it when opening the version for
+rendering. Quarantined bytes cannot be opened by this response.
+
+For integrations outside the attachment storage contract, a custom controller can use
+`MvcResponses.binaryAttachment(filename, source)` after authorizing the
+download. The source must open the exact approved version for that tenant.
+Vernac opens the stream during response rendering, copies it to the response,
+and closes it on success or failure. The filename is a display name and must
+not be used as a storage path. Responses are attachments, use
+`application/octet-stream` and disable caching and content sniffing.
+
+A document can start in private staging or quarantine, acquire an approval
+state after scanning or review, and become downloadable after authorization
+for the requesting tenant and actor. Model the state and storage reference
+in the application. Keep cleanup and retry state durable so interrupted work
+can be resumed. These helpers provide stream boundaries for custom adapters.
+
 ## Endpoint access with Spring Security
 
 Both `inbound http` and `inbound mvc` accept an adapter-wide access policy

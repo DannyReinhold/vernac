@@ -52,3 +52,30 @@ Run `vernac test --warm --scenario example.documents.DocumentRules.rejectsBlankR
 from the application root. The scenario proves that a rejected modification
 retains the previously accepted title. For a Spring usecase with fixtures, see
 [test a usecase with a fixture bean](test-usecase-fixtures.md).
+
+## Change a contained entity
+
+In an aggregate command, send a modifying message to a required child field or to a
+local binding of the child. Entity lists and sets support lookup by their declared
+ID type. Lookup returns an optional. Use `orReject:` with a rejection code to get the
+entity or reject the command if the lookup misses.
+
+```vernac
+modify void changeDelivery(StopId id, Units units) vernac {
+    let selected = self stops by: id.
+    let stop = selected orReject: StopNotOnTour.
+    stop changeUnits: units.
+}
+```
+
+State rules can read contained entity paths and bind entity elements in collection
+queries. The expression below reads the staged units during final validation.
+
+```vernac
+require (self stops sumBy: [stop | stop units intValue]) <= 100 else TourCapacityExceeded.
+```
+
+A command can modify only entity types that occur in its aggregate's containment
+graph. The runtime checks that the actual instance belongs to the active command.
+Use the tour scenario in `examples/namespace-values` to exercise a missing stop, an
+exceeded capacity and a retry on the same objects.

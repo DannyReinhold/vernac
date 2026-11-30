@@ -21,6 +21,7 @@ import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.access.ExceptionTranslationFilter;
+import org.springframework.mock.web.MockPart;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -29,6 +30,11 @@ import org.springframework.web.servlet.View;
 import org.vernac.compiler.pipeline.VernacCompiler;
 import org.vernac.runtime.events.EventHandler;
 import org.vernac.runtime.http.inbound.InboundHttpErrors;
+import org.vernac.runtime.http.inbound.FileUploadStorage;
+import org.vernac.runtime.tenancy.TenantContext;
+import org.vernac.runtime.tenancy.TenantId;
+
+import java.io.ByteArrayInputStream;
 
 import java.net.URLClassLoader;
 import java.nio.file.*;
@@ -48,7 +54,53 @@ class InboundMvcExecutionTest {
             """
             namespace mvc;
             id ItemId;
-            value Text(String) validates {require(!self.string().isBlank(), "PRIVATE_TITLE_DETAIL");};
+            value DownloadLookup(UUID uuid);
+            value DownloadGrant(UUID version, String filename);
+            usecase ResolveDownload(DownloadLookup lookup) returns DownloadGrant behavior {
+                execute { return DownloadGrant.of(lookup.uuid(), "Beleg März.pdf"); }
+            }
+            adapter Downloads inbound mvc uses ResolveDownload resolve {
+                base "/downloads";
+                access authenticated;
+                error view "problem";
+                file {
+                    GET "/{id}";
+                    path UUID id;
+                    execute resolve { lookup <- path.id; }
+                    export filename from version binary;
+                }
+            }
+            value Reservation(UUID version);
+            usecase ReserveUpload(Text title) returns Reservation behavior {
+                java imports { fixture.Probe; }
+                execute { return Reservation.of(Probe.reserve(title.string())); }
+            }
+            usecase RegisterUpload(DownloadLookup lookup) behavior {
+                java imports { fixture.Probe; }
+                execute { Probe.register(lookup.uuid()); }
+            }
+            view UploadPage() {
+                page "Upload" {
+                    form submit Uploads.send {
+                        textField title label "Title";
+                        fileField "file" label "Document";
+                        button "Upload";
+                    }
+                }
+            }
+            adapter Uploads inbound mvc uses ReserveUpload reserve, RegisterUpload register {
+                base "/uploads";
+                access authenticated;
+                error view "problem";
+                page { GET "/"; render UploadPage; }
+                send {
+                    POST "/"; form String title;
+                    upload "file" maxBytes 3 reserve reserve { title <- form.title; } version version;
+                    execute register { lookup <- upload.version; }
+                    redirect page;
+                }
+            }
+            value Text(String) validates {require(!self.string().isBlank() && !self.string().equals("bad-note"), "PRIVATE_TITLE_DETAIL");};
             value Index(int) validates {require(self.intValue() > 0, "PRIVATE_PAGE_DETAIL");};
             value Reason = CLOSED;
             value OtherReason = CLOSED;
@@ -56,9 +108,32 @@ class InboundMvcExecutionTest {
                 java imports { fixture.Probe; }
                 execute {return Probe.read(index.intValue());}
             }
-            usecase Submit(Text text, Text? password, Text? note) behavior {
+            value Tag(String) list Tags;
+            usecase Submit(Text text, Text? password, Text? note, Tags? tags) behavior {
                 java imports { fixture.Probe; }
-                execute {Probe.submit(text.string());}
+                execute {if (tags != null) Probe.labels = tags.asList().stream().map(Tag::string).toList();
+                    Probe.submit(text.string());}
+            }
+            value Address(String city, String postcode);
+            value Line(String description, int quantity, String? note, Address? address)
+                validates { require(self.quantity() > 0, "PRIVATE_ROW_DETAIL"); }
+                list Lines;
+            usecase SubmitRows(Lines lines) behavior {
+                java imports { fixture.Probe; }
+                execute { Probe.labels = lines.asList().stream()
+                    .map(line -> line.description() + ":" + line.quantity() + ":" + line.note().orElse("") + line.address().map(a -> ":" + a.city() + ":" + a.postcode()).orElse(""))
+                    .toList(); }
+            }
+            usecase ValidateRows(Lines ordered) behavior {
+                execute vernac {
+                    ordered rejectRowsWhere: [line | (line quantity) > 10].
+                }
+            }
+            value Choice(String code, String caption) list Choices;
+            value EditModel(Choices, Tags, String title, String? description, boolean accepted, Lines lines);
+            usecase EditData() returns EditModel behavior {
+                execute { return EditModel.of(Choices.of(Choice.of("alpha", "<Alpha>"), Choice.of("beta", "Beta")),
+                    Tags.of(Tag.of("alpha")), "Starting title", "First line", true, Lines.of(Line.of("Initial", 1, null, Address.of("Bremen", "28199")))); }
             }
             usecase Maybe() returns Text? behavior {execute {return java.util.Optional.empty();}}
             usecase CreateItem() returns ItemId behavior {
@@ -77,6 +152,14 @@ class InboundMvcExecutionTest {
                 }
                 create { POST "/"; execute createItem {}
                     redirect item { id <- result; } message "Created.";
+                }
+                createFrom { POST "/from"; query String? origin named "from";
+                    execute createItem {}
+                    redirect when query.origin equals "board" then board otherwise item { id <- result; }
+                        htmx message "Created.";
+                }
+                board { GET "/board"; query UUID id default "00000000-0000-4000-8000-000000000001";
+                    execute readItem {itemId <- query.id;} render "detail" model item;
                 }
                 confirm { POST "/{id}/confirm"; path UUID id;
                     execute confirmItem { itemId <- path.id; }
@@ -112,7 +195,46 @@ class InboundMvcExecutionTest {
                 access authenticated;
                 submit { POST "/submit"; execute action {} respond 204; }
             }
-            adapter Page inbound mvc uses Read reader, Submit submitter, Maybe maybe {
+            view EditPage(EditModel draft) {
+                page "Edit" {
+                    form submit Page.editPage {
+                        inputField search as search label "Search";
+                        button "Find";
+                    }
+                    form submit Page.editRows {
+                        rows lines label "Lines" initial draft.lines {
+                            field description label "Description";
+                            field quantity label "Quantity";
+                            field note label "Note";
+                            field address.city label "City";
+                            field address.postcode label "Postcode";
+                        }
+                        button "Save lines";
+                    }
+                    form submit Page.validateRows {
+                        rows lines label "Validate lines" {
+                            field description label "Description";
+                            field quantity label "Quantity";
+                            field note label "Note";
+                            field address.city label "City";
+                            field address.postcode label "Postcode";
+                        }
+                        button "Validate lines";
+                    }
+                    form submit Page.edit {
+                        textField title label "Title" initial draft.title;
+                        textarea note label "Description" rows 4 initial draft.description;
+                        selectField category label "Category" { options draft.choices value code label caption; }
+                        checkbox accepted label "Accepted" initial draft.accepted;
+                        multiSelect labels label "Labels" initial draft.tags { options draft.choices value code label caption; }
+                        checkboxGroup flags label "Flags" { option "1" label "Primary"; }
+                        textField password label "Secret";
+                        button "Save" send intent value "save";
+                        button "Save and close" send intent value "close";
+                    }
+                }
+            }
+            adapter Page inbound mvc uses Read reader, Submit submitter, Maybe maybe, EditData editData, SubmitRows submitRows, ValidateRows validateRows {
                 base "/";
                 error view "problem";
                 board {
@@ -134,6 +256,38 @@ class InboundMvcExecutionTest {
                         when integration remote TIMEOUT then render "problem" status 503 "DEPENDENCY_DOWN" "Try later.";
                     }
                 }
+                editPage {
+                    GET "/edit"; query String? search blank absent; execute editData {} render EditPage model draft;
+                }
+                edit {
+                    POST "/edit"; form String intent default "save"; form String title; form String? note blank absent;
+                    form String category; form boolean accepted default "false"; sensitive form String? password;
+                    form many 2 String labels; form many 5 int flags;
+                    execute submitter { text <- form.title; note <- form.note; password <- form.password; tags <- form.labels; }
+                    redirect when form.intent equals "close" then board otherwise editPage;
+                    errors {
+                        when invalid request then redisplay editPage status 400 "INVALID_INPUT" "Check the submitted fields.";
+                        when rejection Reason.CLOSED then redisplay editPage status 409 "EDIT_CONFLICT" "Review title and description." field title field note;
+                        when validation then redisplay editPage status 422 "INVALID_EDIT" "Review title." field title;
+                    }
+                }
+                editRows {
+                    POST "/rows"; form rows 3 Line lines;
+                    execute submitRows { lines <- form.lines; }
+                    redirect editPage;
+                    errors {
+                        when invalid request then redisplay editPage status 400 "INVALID_ROWS" "Review the lines.";
+                        when validation then redisplay editPage status 422 "INVALID_LINE" "Review the lines.";
+                    }
+                }
+                validateRows {
+                    POST "/validate-rows"; form rows 3 Line lines;
+                    execute validateRows { ordered <- form.lines; }
+                    redirect editPage;
+                    errors {
+                        when validation then redisplay editPage status 422 "ROW_LIMIT" "Reduce the quantity.";
+                    }
+                }
                 customPolicy {
                     POST "/custom"; form String title;
                     execute submitter {text <- form.title;}
@@ -152,12 +306,23 @@ class InboundMvcExecutionTest {
             """
             package fixture;
             public final class Probe {
-                public static int loads, submits, policies;
+                public static int loads, submits, policies, reservations, registrations;
+                public static java.util.UUID reserved;
+                public static java.util.UUID reserve(String title) {
+                    if (!title.equals("invoice")) throw new IllegalArgumentException("Missing title");
+                    reservations++;
+                    return reserved = java.util.UUID.randomUUID();
+                }
+                public static void register(java.util.UUID version) {
+                    if (!version.equals(reserved)) throw new IllegalArgumentException("Wrong version");
+                    registrations++;
+                }
+                public static java.util.List<String> labels = java.util.List.of();
                 public static void main(String[] args) {
                     var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
                         .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
                     var controller = new mvc.adapter.inbound.http.Page(new mvc.usecase.Read(events),
-                        new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events));
+                        new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events), new mvc.usecase.EditData(events), new mvc.usecase.SubmitRows(events), new mvc.usecase.ValidateRows(events));
                     var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/submit");
                     request.addParameter("title", "parcel");
                     request.setAttribute(org.springframework.web.servlet.DispatcherServlet.OUTPUT_FLASH_MAP_ATTRIBUTE,
@@ -179,6 +344,7 @@ class InboundMvcExecutionTest {
                         case "invalid" -> throw new org.vernac.runtime.DomainValidationException("PRIVATE_DOMAIN_DETAIL");
                         case "bug" -> throw new IllegalStateException("PRIVATE_INTERNAL_DETAIL");
                         case "conflict" -> throw new org.springframework.dao.OptimisticLockingFailureException("PRIVATE_LOCK_DETAIL");
+                        case "stale" -> throw new org.vernac.runtime.StaleAggregateVersionException();
                         case "missing" -> throw new org.vernac.runtime.AggregateNotFoundException(mvc.domain.ItemId.class, "PRIVATE_ID");
                         case "reject" -> throw new org.vernac.runtime.ports.PortRejectedException(context, mvc.domain.Reason.CLOSED, "PRIVATE_REJECTION_DETAIL");
                         case "other-reject" -> throw new org.vernac.runtime.ports.PortRejectedException(context, mvc.domain.OtherReason.CLOSED, "PRIVATE_REJECTION_DETAIL");
@@ -204,7 +370,9 @@ class InboundMvcExecutionTest {
         Path source = temporary.resolve("src/main/vernac/mvc/model.vernac");
         Files.createDirectories(source.getParent());
         Files.writeString(source, MODEL);
-        var result = new VernacCompiler().compileProject(temporary.resolve("src/main/vernac"));
+        var compiler = new VernacCompiler();
+        var project = compiler.analyzeProject(temporary.resolve("src/main/vernac"));
+        var result = compiler.compileProject(temporary.resolve("src/main/vernac"));
         Path classes = temporary.resolve("classes"), java = temporary.resolve("java");
         Files.createDirectories(classes);
         List<String> sources = new ArrayList<>();
@@ -252,7 +420,10 @@ class InboundMvcExecutionTest {
         Object controller =
                 loader.loadClass("mvc.adapter.inbound.http.Page")
                         .getConstructors()[0]
-                        .newInstance(read, submit, maybe);
+                        .newInstance(read, submit, maybe,
+                                loader.loadClass("mvc.usecase.EditData").getConstructors()[0].newInstance(events),
+                                loader.loadClass("mvc.usecase.SubmitRows").getConstructors()[0].newInstance(events),
+                                loader.loadClass("mvc.usecase.ValidateRows").getConstructors()[0].newInstance(events));
         Object advice =
                 loader.loadClass("mvc.adapter.inbound.http.PageErrors")
                         .getConstructors()[0]
@@ -273,9 +444,19 @@ class InboundMvcExecutionTest {
                 loader.loadClass("mvc.usecase.ConfirmItem").getConstructors()[0].newInstance(events));
         var details = loader.loadClass("mvc.adapter.inbound.http.Details").getConstructors()[0].newInstance(
                 loader.loadClass("mvc.usecase.ReadItem").getConstructors()[0].newInstance(events));
+        var downloads = loader.loadClass("mvc.adapter.inbound.http.Downloads").getConstructors()[0].newInstance(
+                loader.loadClass("mvc.usecase.ResolveDownload").getConstructors()[0].newInstance(events),
+                new FileUploadStorage(temporary.resolve("attachments")));
+        var uploads = loader.loadClass("mvc.adapter.inbound.http.Uploads").getConstructors()[0].newInstance(
+                loader.loadClass("mvc.usecase.ReserveUpload").getConstructors()[0].newInstance(events),
+                loader.loadClass("mvc.usecase.RegisterUpload").getConstructors()[0].newInstance(events),
+                new FileUploadStorage(temporary.resolve("attachments")));
+        var uploadsAdvice = loader.loadClass("mvc.adapter.inbound.http.UploadsErrors").getConstructors()[0].newInstance(uploads);
+        var engine = new org.thymeleaf.spring6.SpringTemplateEngine();
+        engine.setTemplateResolver(new org.thymeleaf.templateresolver.StringTemplateResolver());
         MockMvc web =
-                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details)
-                        .setControllerAdvice(advice, privateApiAdvice)
+                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details, downloads, uploads)
+                        .setControllerAdvice(advice, privateApiAdvice, uploadsAdvice)
                         .addFilters(new ExceptionTranslationFilter(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                         .setViewResolvers(
                                 (name, locale) ->
@@ -293,8 +474,16 @@ class InboundMvcExecutionTest {
                                                             response)
                                                     throws Exception {
                                                 response.setContentType("text/html");
-                                                response.getWriter()
-                                                        .write("<html>MVC fixture</html>");
+                                                var template = project.webTemplates().get(name + ".html");
+                                                if (template == null) {
+                                                    response.getWriter().write("<html>MVC fixture</html>");
+                                                    return;
+                                                }
+                                                var app = org.thymeleaf.web.servlet.JakartaServletWebApplication
+                                                        .buildApplication(request.getServletContext());
+                                                var context = new org.thymeleaf.context.WebContext(
+                                                        app.buildExchange(request, response), locale, new HashMap<>(model));
+                                                engine.process(template, context, response.getWriter());
                                             }
                                         })
                         .build();
@@ -347,6 +536,236 @@ class InboundMvcExecutionTest {
     }
 
     @Test
+    void structuredInputBindsTypedRowsAndRedisplaysErrorsAtTheirSubmittedIndices() throws Exception {
+        try (var fixture = fixture()) {
+            var initial = org.jsoup.Jsoup.parse(fixture.web().perform(get("/edit"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertEquals("Initial", initial.getElementsByAttributeValue("name", "lines[0].description").first().val());
+            fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[2].description", "Later").param("lines[2].quantity", "2")
+                            .param("lines[0].description", "First").param("lines[0].quantity", "1")
+                            .param("lines[0].note", "note"))
+                    .andExpect(status().isSeeOther()).andExpect(redirectedUrl("/edit"));
+            assertEquals(List.of("First:1:note", "Later:2:"), fixture.probe().getField("labels").get(null));
+
+            var invalidWire = fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[0].description", "Retained").param("lines[0].quantity", "oops")
+                            .param("lines[2].description", "one", "two").param("lines[2].quantity", "2")
+                            .param("lines[3].quantity", "99"))
+                    .andExpect(status().isBadRequest()).andReturn();
+            var wireModel = invalidWire.getModelAndView().getModel();
+            assertEquals(Map.of("Page.editRows.lines", "Use the declared form fields and row limit.",
+                            "Page.editRows.lines[0].quantity", "Enter a valid value.",
+                            "Page.editRows.lines[2].description", "Submit only one value."),
+                    wireModel.get("vernacFieldErrors"));
+            var rendered = org.jsoup.Jsoup.parse(invalidWire.getResponse().getContentAsString());
+            var quantity = rendered.getElementsByAttributeValue("name", "lines[0].quantity").first();
+            assertNotNull(quantity);
+            assertEquals("oops", quantity.val());
+            assertEquals("true", quantity.attr("aria-invalid"));
+            assertEquals("Enter a valid value.", rendered.getElementById(quantity.attr("aria-describedby")).text());
+            assertNotNull(rendered.selectFirst("template [data-vernac-name]"));
+            var redisplayed = (Map<?, ?>) wireModel.get("vernacFormRows");
+            assertEquals(Map.of(0, Map.of("description", "Retained", "quantity", "oops"),
+                    2, Map.of("quantity", "2")), redisplayed.get("Page.editRows.lines"));
+
+            var invalidDomain = fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[2].description", "Invalid").param("lines[2].quantity", "0"))
+                    .andExpect(status().isUnprocessableContent()).andReturn();
+            assertEquals(Map.of("Page.editRows.lines[2]", "The row does not meet the value requirements."),
+                    invalidDomain.getModelAndView().getModel().get("vernacFieldErrors"));
+            assertEquals(List.of("First:1:note", "Later:2:"), fixture.probe().getField("labels").get(null));
+            fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded"))
+                    .andExpect(status().isSeeOther());
+            assertEquals(List.of(), fixture.probe().getField("labels").get(null));
+        }
+    }
+
+    @Test
+    void optionalNestedRowGroupsBindOnlyWhenEnteredAndReportMissingCells() throws Exception {
+        try (var fixture = fixture()) {
+            var initial = org.jsoup.Jsoup.parse(fixture.web().perform(get("/edit"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertEquals("Bremen", initial.getElementsByAttributeValue("name", "lines[0].address.city").first().val());
+
+            var invalid = fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[0].description", "First").param("lines[0].quantity", "1")
+                            .param("lines[0].address.city", "Bremen").param("lines[0].address.postcode", ""))
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertEquals(Map.of("Page.editRows.lines[0].address.postcode", "Enter a valid value."),
+                    invalid.getModelAndView().getModel().get("vernacFieldErrors"));
+
+            fixture.web().perform(post("/rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[0].description", "First").param("lines[0].quantity", "1")
+                            .param("lines[0].address.city", "Bremen").param("lines[0].address.postcode", "28199")
+                            .param("lines[1].description", "Second").param("lines[1].quantity", "2")
+                            .param("lines[1].address.city", "").param("lines[1].address.postcode", " "))
+                    .andExpect(status().isSeeOther());
+            assertEquals(List.of("First:1::Bremen:28199", "Second:2:"), fixture.probe().getField("labels").get(null));
+        }
+    }
+
+    @Test
+    void nativeUsecaseRejectionMapsEveryListPositionBackToItsSubmittedRow() throws Exception {
+        try (var fixture = fixture()) {
+            var response = fixture.web().perform(post("/validate-rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[2].description", "Later").param("lines[2].quantity", "12")
+                            .param("lines[0].description", "First").param("lines[0].quantity", "11"))
+                    .andExpect(status().isUnprocessableContent()).andReturn();
+            assertEquals(Map.of("Page.validateRows.lines[0]", "Reduce the quantity.",
+                            "Page.validateRows.lines[2]", "Reduce the quantity."),
+                    response.getModelAndView().getModel().get("vernacFieldErrors"));
+            var page = org.jsoup.Jsoup.parse(response.getResponse().getContentAsString());
+            assertEquals(2, page.select("form[action=/validate-rows] [data-vernac-row] > p").size());
+            assertEquals(List.of("Reduce the quantity.", "Reduce the quantity."),
+                    page.select("form[action=/validate-rows] [data-vernac-row] > p").eachText());
+            fixture.web().perform(post("/validate-rows").contentType("application/x-www-form-urlencoded")
+                            .param("lines[1].description", "Valid").param("lines[1].quantity", "10"))
+                    .andExpect(status().isSeeOther());
+        }
+    }
+
+    @Test
+    void generatedFormShowsIndependentWireErrorsWithoutInvokingTheUsecase() throws Exception {
+        try (var fixture = fixture()) {
+            var response = fixture.web().perform(post("/edit")
+                            .contentType("application/x-www-form-urlencoded")
+                            .param("title", "PRIVATE_DUPLICATE", "second")
+                            .param("note", "<b>keep this</b>")
+                            .param("labels", "alpha", "beta", "third")
+                            .param("category", "beta")
+                            .param("password", "PRIVATE_SECRET"))
+                    .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+            var html = org.jsoup.Jsoup.parse(response);
+            var title = html.selectFirst("[name=title]");
+            var labels = html.selectFirst("[name=labels]");
+            assertEquals("true", title.attr("aria-invalid"));
+            assertEquals("true", labels.attr("aria-invalid"));
+            assertEquals("Submit only one value.", html.getElementById(title.attr("aria-describedby")).text());
+            assertEquals("Choose fewer values.", html.getElementById(labels.attr("aria-describedby")).text());
+            assertFalse(html.selectFirst("[name=category]").hasAttr("aria-invalid"));
+            assertEquals("<b>keep this</b>", html.selectFirst("[name=note]").val());
+            assertFalse(response.contains("PRIVATE_"));
+            assertEquals(0, fixture.count("submits"));
+        }
+    }
+
+    @Test
+    void generatedFormShowsIndependentValueObjectConstraintsBeforeInvokingTheUsecase() throws Exception {
+        try (var fixture = fixture()) {
+            var response = fixture.web().perform(post("/edit")
+                            .contentType("application/x-www-form-urlencoded")
+                            .param("title", "")
+                            .param("note", "bad-note")
+                            .param("category", "beta"))
+                    .andExpect(status().isUnprocessableContent()).andReturn().getResponse().getContentAsString();
+            var html = org.jsoup.Jsoup.parse(response);
+            var title = html.selectFirst("[name=title]");
+            var note = html.selectFirst("[name=note]");
+            assertEquals("true", title.attr("aria-invalid"));
+            assertEquals("true", note.attr("aria-invalid"));
+            assertEquals("Review title.", html.getElementById(title.attr("aria-describedby")).text());
+            assertEquals("The value does not meet the field requirements.",
+                    html.getElementById(note.attr("aria-describedby")).text());
+            assertFalse(response.contains("PRIVATE_TITLE_DETAIL"));
+            var noteOnly = fixture.web().perform(post("/edit")
+                            .contentType("application/x-www-form-urlencoded")
+                            .param("title", "valid")
+                            .param("note", "bad-note")
+                            .param("category", "beta"))
+                    .andExpect(status().isUnprocessableContent()).andReturn().getResponse().getContentAsString();
+            assertFalse(org.jsoup.Jsoup.parse(noteOnly).selectFirst("[name=title]").hasAttr("aria-invalid"));
+            assertEquals(0, fixture.count("submits"));
+        }
+    }
+
+    @Test
+    void businessRejectionCanAssociateOneMessageWithEveryParticipatingControl() throws Exception {
+        try (var fixture = fixture()) {
+            var response = fixture.web().perform(post("/edit")
+                            .contentType("application/x-www-form-urlencoded")
+                            .param("title", "reject")
+                            .param("note", "My description")
+                            .param("category", "beta"))
+                    .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+            var html = org.jsoup.Jsoup.parse(response);
+            var title = html.selectFirst("[name=title]");
+            var note = html.selectFirst("[name=note]");
+            assertEquals("true", title.attr("aria-invalid"));
+            assertEquals("true", note.attr("aria-invalid"));
+            assertNotEquals(title.attr("aria-describedby"), note.attr("aria-describedby"));
+            assertEquals("Review title and description.", html.getElementById(title.attr("aria-describedby")).text());
+            assertEquals("Review title and description.", html.getElementById(note.attr("aria-describedby")).text());
+            assertFalse(html.selectFirst("[name=category]").hasAttr("aria-invalid"));
+            assertEquals("My description", note.val());
+            assertFalse(response.contains("PRIVATE_REJECTION_DETAIL"));
+            assertEquals(1, fixture.count("submits"));
+        }
+    }
+
+    @Test
+    void generatedEditFormKeepsPermittedSubmissionAndDiscardsSecretsOnRedisplay() throws Exception {
+        try (var fixture = fixture()) {
+            var initial = fixture.web().perform(get("/edit").queryParam("search", "my filter")).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            var initialHtml = org.jsoup.Jsoup.parse(initial);
+            assertEquals("get", initialHtml.selectFirst("form").attr("method"));
+            assertEquals("my filter", initialHtml.selectFirst("[name=search]").val());
+            assertTrue(initial.contains("Starting title"));
+            assertEquals(List.of("save", "close"), initialHtml.select("button[name=intent]").eachAttr("value"));
+            assertTrue(initial.contains("First line"));
+            assertTrue(initial.contains("&lt;Alpha&gt;"), initial);
+            assertTrue(initial.contains("checked=\"checked\""), initial);
+            assertEquals(List.of("alpha"), org.jsoup.Jsoup.parse(initial)
+                    .select("[name=labels] option[selected]").eachAttr("value"));
+
+            var response = fixture.web().perform(post("/edit").contentType("application/x-www-form-urlencoded").param("title", "invalid")
+                            .param("note", "<b>Draft</b>").param("category", "beta").param("password", "private-value")
+                            .param("labels", "alpha", "beta").param("flags", "1"))
+                    .andExpect(status().isUnprocessableContent()).andReturn().getResponse().getContentAsString();
+            assertTrue(response.contains("&lt;b&gt;Draft&lt;/b&gt;"), response);
+            assertTrue(response.contains("value=\"beta\" selected=\"selected\""), response);
+            var html = org.jsoup.Jsoup.parse(response);
+            var title = html.selectFirst("[name=title]");
+            assertEquals("true", title.attr("aria-invalid"), response);
+            assertEquals("Review title.", html.getElementById(title.attr("aria-describedby")).text());
+            assertFalse(html.selectFirst("[name=accepted]").hasAttr("checked"), response);
+            assertEquals(List.of("alpha", "beta"), html.select("[name=labels] option[selected]").eachAttr("value"));
+            assertTrue(html.selectFirst("[name=flags]").hasAttr("checked"), response);
+            assertFalse(response.contains("private-value"), response);
+
+            fixture.web().perform(post("/edit").contentType("application/x-www-form-urlencoded").param("title", "valid")
+                            .param("note", " ").param("category", "beta").param("labels", "beta", "alpha"))
+                    .andExpect(status().isSeeOther()).andExpect(redirectedUrl("/edit"));
+            assertEquals(List.of("beta", "alpha"), fixture.probe().getField("labels").get(null));
+
+            fixture.web().perform(post("/edit").contentType("application/x-www-form-urlencoded").param("title", "valid")
+                            .param("category", "beta").param("labels", "alpha", "beta", "third"))
+                    .andExpect(status().isBadRequest());
+            assertEquals(List.of("beta", "alpha"), fixture.probe().getField("labels").get(null));
+            fixture.web().perform(post("/edit").contentType("application/x-www-form-urlencoded").param("title", "valid")
+                            .param("category", "beta").param("flags", "invalid"))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void conditionalRedirectBindsEitherNamedTargetAndPreservesHtmx() throws Exception {
+        try (var fixture = fixture()) {
+            var web = fixture.web();
+            String path = "/items/from";
+            String item = "/items/00000000-0000-4000-8000-000000000001";
+            web.perform(post(path).contentType("application/x-www-form-urlencoded").queryParam("from", "board")).andExpect(status().isSeeOther())
+                    .andExpect(redirectedUrl("/items/board")).andExpect(flash().attribute("notice", "Created."));
+            web.perform(post(path).contentType("application/x-www-form-urlencoded")).andExpect(status().isSeeOther()).andExpect(redirectedUrl(item));
+            web.perform(post(path).contentType("application/x-www-form-urlencoded").queryParam("from", "https://example.net"))
+                    .andExpect(status().isSeeOther()).andExpect(redirectedUrl(item));
+            web.perform(post(path).contentType("application/x-www-form-urlencoded").queryParam("from", "board").header("HX-Request", "true"))
+                    .andExpect(status().isOk()).andExpect(header().string("HX-Redirect", "/items/board"));
+        }
+    }
+
+    @Test
     void redirectsAcrossAdaptersWithEncodedQueryAndHtmxFallback() throws Exception {
         try (var fixture = fixture()) {
             var web = fixture.web();
@@ -391,6 +810,74 @@ class InboundMvcExecutionTest {
     }
 
     @Test
+    void nativeBinaryEndpointStreamsApprovedContentForAuthenticatedTenant() throws Exception {
+        try (var fixture = fixture()) {
+            var tenant = TenantId.of(UUID.randomUUID());
+            var version = UUID.randomUUID();
+            byte[] bytes = {1, 2, 3};
+            var storage = new FileUploadStorage(temporary.resolve("attachments"));
+            try (var staged = storage.staging(tenant.value(), version).open()) {
+                staged.write(new ByteArrayInputStream(bytes));
+                staged.complete();
+            }
+            storage.approve(tenant.value(), version);
+
+            String route = "/downloads/" + version;
+            fixture.web().perform(get(route)).andExpect(status().isUnauthorized());
+            SecurityContextHolder.getContext().setAuthentication(
+                    UsernamePasswordAuthenticationToken.authenticated("fixture", null,
+                            AuthorityUtils.createAuthorityList("ROLE_USER")));
+            try (var scope = TenantContext.openVerified(tenant)) {
+                fixture.web().perform(get(route))
+                        .andExpect(status().isOk())
+                        .andExpect(content().contentType("application/octet-stream"))
+                        .andExpect(header().string("Cache-Control", "private, no-store"))
+                        .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("Beleg%20M%C3%A4rz.pdf")))
+                        .andExpect(content().bytes(bytes));
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void nativeMultipartRoutesReserveStageAndRegisterOnlyValidFiles() throws Exception {
+        try (var fixture = fixture()) {
+            var tenant = TenantId.of(UUID.randomUUID());
+            fixture.web().perform(multipart("/uploads").part(new MockPart("file", "invoice.pdf", new byte[] {1})))
+                    .andExpect(status().isUnauthorized());
+            SecurityContextHolder.getContext().setAuthentication(
+                    UsernamePasswordAuthenticationToken.authenticated("fixture", null,
+                            AuthorityUtils.createAuthorityList("ROLE_USER")));
+            try (var scope = TenantContext.openVerified(tenant)) {
+                fixture.web().perform(get("/uploads"))
+                        .andExpect(status().isOk())
+                        .andExpect(content().string(org.hamcrest.Matchers.containsString("enctype=\"multipart/form-data\"")))
+                        .andExpect(content().string(org.hamcrest.Matchers.containsString("type=\"file\" name=\"file\"")));
+                fixture.web().perform(multipart("/uploads").param("title", "invoice"))
+                        .andExpect(status().isBadRequest());
+                fixture.web().perform(multipart("/uploads").param("title", "invoice")
+                                .part(new MockPart("file", "invoice.pdf", new byte[4])))
+                        .andExpect(status().isPayloadTooLarge());
+                assertEquals(0, fixture.count("reservations"));
+                byte[] bytes = {1, 2, 3};
+                fixture.web().perform(multipart("/uploads").param("title", "invoice")
+                                .part(new MockPart("file", "invoice.pdf", bytes)))
+                        .andExpect(status().isSeeOther());
+                assertEquals(1, fixture.count("reservations"));
+                assertEquals(1, fixture.count("registrations"));
+                UUID version = (UUID) fixture.probe().getField("reserved").get(null);
+                var storage = new FileUploadStorage(temporary.resolve("attachments"));
+                try (var content = storage.openForReview(tenant.value(), version)) {
+                    assertArrayEquals(bytes, content.readAllBytes());
+                }
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     void rendersTemplateWithoutCallingAUsecase() throws Exception {
         try (var fixture = fixture()) {
             fixture.web().perform(get("/info/about"))
@@ -404,7 +891,9 @@ class InboundMvcExecutionTest {
     @Timeout(60)
     void mvcArgumentMappingsHaveExecutableBreakpointsAndTheirActualWireLocals() throws Exception {
         try (var fixture = fixture()) {
-            var result = new VernacCompiler().compileProject(temporary.resolve("src/main/vernac"));
+            var compiler = new VernacCompiler();
+        var project = compiler.analyzeProject(temporary.resolve("src/main/vernac"));
+        var result = compiler.compileProject(temporary.resolve("src/main/vernac"));
             var target =
                     result.debugMap().entries().stream()
                             .filter(
@@ -563,6 +1052,8 @@ class InboundMvcExecutionTest {
                                     "missing",
                                     404,
                                     "conflict",
+                                    409,
+                                    "stale",
                                     409,
                                     "timeout",
                                     503,

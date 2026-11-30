@@ -63,6 +63,11 @@ distinct policy inputs. Do not use this resource check instead of tenant isolati
 
 ## Understand where a request stops
 
+![Authorization checks before executing a usecase](../assets/diagrams/usecase-authorization.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     A[Spring REQUIRED] --> B[Required-input checks]
@@ -73,6 +78,8 @@ flowchart TD
     E -->|deny or technical failure| F[Exception and rollback]
     D --> G[Outer transaction commit]
 ```
+
+</details>
 
 The generated wrapper checks rights before validates and the implementation. A denied
 operation cannot reach the export port. Inline Java and implemented-by code follow

@@ -129,8 +129,8 @@ view. They have no domain setters. `createdAt` never changes after construction.
 Generated write operations mark effective changes in the synchronous modification scope.
 After the outermost modify body returns successfully, all registered validations run.
 Only if they all succeed are changed participants' timestamp callbacks invoked, once per
-owner, with one shared current timestamp. Behavior and validation see the previous update
-time until this final step.
+owner, with one shared current timestamp. Behavior sees the previous update time. Final validation sees the proposed timestamp,
+and publication installs that same value.
 
 - Equal ids and value objects, including value collections, count as unchanged.
 - Reassigning the same entity instance counts as unchanged.
@@ -140,18 +140,37 @@ time until this final step.
 - Entity sets compare instance membership without order. Their ordinary equality and
   duplicate-handling rules remain unchanged; existing set elements still win on `plus`.
 - A no-op setter or modify call does not update the timestamp.
-- A write followed by a write back still counts as a modification. There is no final-state
-  snapshot comparison or candidate-state machinery.
+- A write followed by a write back still counts as a modification. Vernac tracks effective writes as they occur, including writes later reversed within the command.
 
 Changes in nested child modify calls also mark currently enclosing modify participants.
 Therefore a child change inside a tour modify method updates the tour timestamp, even
 when no tour field itself is reassigned. A completed, unrelated sibling invocation is
 not marked by subsequent changes elsewhere in the scope.
 
-**No persistent ownership tracking exists.** A direct call to a child outside its
-aggregate's modify behavior cannot discover or timestamp the aggregate. Invoke changes
-through the aggregate when aggregate-wide validation and timing are needed. Read views
-are shallow and do not provide a purity/security boundary.
+### Aggregate membership
+
+An entity reached through a required or optional entity field, list or set belongs to
+the concrete aggregate instance. A retained reference stays readable. To modify a
+bound entity, call a command on the owning root. The generated child method checks
+authority against the active command and its staged containment. A standalone entity
+can still receive a direct command.
+
+Multiple paths may reach the same instance. Removing all paths releases membership.
+An operation that would leave a detached entity with a containment edge into the
+aggregate is rejected. Attaching one live entity to two roots or storing distinct
+instances with the same entity type and ID inside one root is also rejected.
+Membership changes publish with the staged fields after validation. Reconstitution
+creates membership for the graph returned by that load.
+
+This membership protocol applies to generated domain objects. A binary dependency
+used as a source of contained entities must export the membership protocol V1.
+Rebuild older producers when adopting their entities into an aggregate.
+
+Final validation traverses the candidate graph from children to parents. A shared
+entity is validated once and every containing parent is checked. Generated read
+methods and validation reject generated mutation, including through a retained child
+reference in a command.
+[0.8.0 contract and implementation status](../development/release-0.8.0.md)
 
 ### Failure semantics
 
@@ -160,7 +179,9 @@ A body or final-validation exception discards the candidate, retaining existing 
 child identities and timestamps. A nested body exception invalidates the outer modification
 even if its caller catches it. Generated write views expire at scope exit and cannot be used
 from another thread or during validation. The objects themselves are not thread-safe.
-Event delivery follows successful state publication. Database rollback and external side
+Staged events require an active synchronized transaction before state publication.
+Delivery runs after publication. Generated JDBC writes and direct event delivery
+require the domain command to finish first. Database rollback and external side
 effects have their own lifecycles.
 
 ### Technical version access
@@ -202,9 +223,7 @@ discarded candidate changes, entity replacement, and technical version access. R
 callback ordering and scope cleanup. LSP tests verify live diagnostics and their removal.
 
 Persistence and events have separate contracts for schema generation, mappings,
-migrations, transactions and delivery. Deep aggregate ownership enforcement remains
-a separate design topic. See
-[the planning record](../development/entity-behavior-and-change-contexts.md).
+migrations, transactions and delivery. The [original design record](../development/entity-behavior-and-change-contexts.md) documents the earlier ownership proposal.
 
 ## Generated API layout and readability
 

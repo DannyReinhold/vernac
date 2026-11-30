@@ -14,7 +14,10 @@ suite TaskLifecycle {
         expect task.taskStatus equals TaskStatus.OPEN;
     }
 
-    scenario rejectsBlankTitle {
+    scenario rejectsTitlesOutsideTheDomainRules {
         expect TaskTitle(" ") is invalid;
+        expect TaskTitle("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") is invalid;
+        given longest = TaskTitle("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        expect longest is present;
     }
 }

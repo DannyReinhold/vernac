@@ -1,0 +1,17 @@
+namespace org.example.delivery;
+
+suite TourInvariants {
+    scenario rejectsAndRetriesDelivery {
+        given stop = Stop(Address("Bremen"), Units(30));
+        given id = stop.id;
+        given tour = Tour(TourName("Morning tour"), Stops(stop), TourName("Example"));
+        given absentId = StopId();
+        given accepted = Units(40);
+        given excessive = Units(101);
+        when (tour changeDelivery: absentId units: accepted) rejects StopNotOnTour;
+        when (tour changeDelivery: id units: excessive) rejects TourCapacityExceeded;
+        expect stop.units equals Units(30);
+        when (tour changeDelivery: id units: accepted);
+        expect stop.units equals Units(40);
+    }
+}

@@ -33,13 +33,13 @@ namespace example.tasks;
 
 id TaskId;
 value Title(String) validates {
-    require(!self.string().isBlank(), "A task needs a title");
+    require !(self string isBlank) else BlankText.
 };
 value Status = PENDING | COMPLETED;
 
 aggregate Task[TaskId](Title, mut Status) behavior {
-    modify void complete() {
-        self.status(Status.COMPLETED);
+    modify void complete() vernac {
+        self status = Status COMPLETED.
     }
 } list Tasks;
 
@@ -48,18 +48,18 @@ repository TaskRepository for Task {
 }
 
 usecase AddTask(Title) returns TaskId uses TaskRepository behavior {
-    execute {
-        var task = Task.create(title, Status.PENDING);
-        self.taskRepository().save(task);
-        return task.id();
+    execute vernac {
+        let task = Task title: title status: (Status PENDING).
+        taskRepository save: task.
+        return task id.
     }
 }
 
 usecase CompleteTask(TaskId) uses TaskRepository behavior {
-    execute {
-        var task = self.taskRepository().byId(taskId);
-        task.complete();
-        self.taskRepository().save(task);
+    execute vernac {
+        let task = taskRepository byId: taskId.
+        task complete.
+        taskRepository save: task.
     }
 }
 ```

@@ -20,7 +20,13 @@ public final class JdbcRepositoryGenerator {
     private final SchemaModel schema;
     private TypeSpec.Builder currentAdapter;
     private int bindingNumber;
-    public JdbcRepositoryGenerator(ResolvedProject project,SchemaModel schema) { this.project=project; this.schema=schema; }
+    private final List<StoragePlan> plans;
+    public JdbcRepositoryGenerator(ResolvedProject project, SchemaModel schema) { this(project, schema, List.of()); }
+    public JdbcRepositoryGenerator(ResolvedProject project, SchemaModel schema, List<StoragePlan> plans) {
+        this.project = project;
+        this.schema = schema;
+        this.plans = plans;
+    }
 
     public List<JavaFile> generate(StoragePlan plan) {
         ClassName aggregate=ClassName.get(plan.aggregateNamespace()+".domain",plan.aggregate().name());
@@ -176,14 +182,19 @@ public final class JdbcRepositoryGenerator {
                     .addAnnotation(Override.class).returns(signature.returnType()).addParameters(signature.parameters());
             for(var p:method.parameters()) {
                 TypeName type=ResolvedJavaTypes.javaType(project.typeOf(p.type()));
-                if(!type.isPrimitive()) impl.addStatement("$T.requireNonNull($L, $S)",Objects.class,p.name(),"Query parameter "+p.name()+" must not be null");
+                if(!type.isPrimitive() && !p.type().isOptional()) impl.addStatement("$T.requireNonNull($L, $S)",Objects.class,p.name(),"Query parameter "+p.name()+" must not be null");
             }
             impl.addStatement("$T __vernacQuery = new $T()",queryType,queryType);
             List<CodeBlock> clauses=new ArrayList<>();
             for(var predicate:query.predicates()) {
-                var f=predicate.field(); var columns=queryColumns(plan,f);
+                var f=predicate.field();
+                var related = relatedPlan(plan, f);
+                var columns=queryColumns(related,f);
                 if(predicate.parameter()==null) {
-                    clauses.add(CodeBlock.of("$T.presence($S, $L)",queryType,SqlNames.physical(columns.getFirst()),predicate.operator().equals("present")));
+                    var presence = CodeBlock.of("$T.presence($S, $L)",queryType,SqlNames.physical(columns.getFirst()),predicate.operator().equals("present"));
+                    var scoped = relatedPredicate(plan, related, f, presence);
+                    clauses.add(f.reference() == null ? scoped : CodeBlock.of("$S + $L + $S", "COALESCE(",
+                            scoped, predicate.operator().equals("present") ? ", FALSE)" : ", TRUE)"));
                 } else {
                     String scalar=f.scalar();
                     CodeBlock value=CodeBlock.of("$L$L",predicate.parameter().name(),(Set.of("like","contains","starts","ends").contains(predicate.operator()) || f.accessor().isEmpty())?"":"."+f.accessor()+"()");
@@ -194,27 +205,52 @@ public final class JdbcRepositoryGenerator {
                         schema.enumCodes().get(symbol.identity().qualifiedName()).forEach((constant,code)->cases.add("case $L -> $S;\n",constant,code));
                         value=cases.add("}").build();
                     }
-                    clauses.add(CodeBlock.of("__vernacQuery.compare($S, $L, $S, $L)",scalar,strings(columns),predicate.operator(),value));
+                    var comparison = CodeBlock.of("__vernacQuery.compare($S, $L, $S, $L)", scalar,
+                            strings(columns), predicate.operator(), value);
+                    var scoped = relatedPredicate(plan, related, f, comparison);
+                    clauses.add(predicate.parameter().type().isOptional()
+                            ? CodeBlock.of("($N == null ? $S : $L)", predicate.parameter().name(), "TRUE", scoped)
+                            : scoped);
                 }
             }
             List<CodeBlock> orders=new ArrayList<>();
-            for(var o:query.orders()) orders.add(CodeBlock.of("$T.order($S, $L, $L)",queryType,o.field().scalar(),strings(queryColumns(plan,o.field())),o.descending()));
+            for (var order : query.orders()) {
+                var field = order.field();
+                var target = relatedPlan(plan, field);
+                var columns = queryColumns(target, field);
+                if (field.reference() == null)
+                    orders.add(CodeBlock.of("$T.order($S, $L, $L)", queryType, field.scalar(), strings(columns), order.descending()));
+                else {
+                    String ownerTable = method.counting() ? "\"@matches\"" : rootRelation(plan).table().sqlName();
+                    String tail = relatedTail(plan, target, field.reference(), ownerTable);
+                    orders.add(CodeBlock.of("$T.order($S, $L, $L, column -> $S + column + $S)",
+                            queryType, field.scalar(), strings(columns), order.descending(), "(SELECT ", tail));
+                }
+            }
             if(method.paginated()) {
                 impl.addStatement("String __vernacWhere = $L", queryCondition(method.condition(), method.predicates(), clauses));
                 if(method.offset()) impl.addStatement("String __vernacOrder = $T.join($S, $L)", String.class, ", ", list(orders));
                 if(method.cursor()) {
                     ClassName sort=ClassName.get("org.vernac.runtime.jdbc", "JdbcCursorSort");
-                    var keys=query.orders().stream().map(o->CodeBlock.of("new $T($S, $L, $L)", sort,
-                            o.field().scalar(), strings(queryColumns(plan,o.field())), o.descending())).toList();
+                    var keys = query.orders().stream().map(order -> cursorSort(plan, sort, order)).toList();
                     impl.addStatement("var __vernacKeys = $L", list(keys));
-                    impl.beginControlFlow("return __vernacRequest ->")
-                            .addStatement("var __vernacPage = store.cursor($S, $S, __vernacWhere, __vernacKeys, __vernacQuery.parameters(), __vernacRequest, maximumPageSize, cursorCodec)",
-                                    plan.repositoryNamespace()+"."+plan.repository().name()+"."+method.name(), schema.fingerprint());
+                    impl.beginControlFlow("return __vernacRequest ->");
+                    String queryName = plan.repositoryNamespace() + "." + plan.repository().name() + "." + method.name();
+                    if (query.projection().isEmpty())
+                        impl.addStatement("var __vernacPage = store.cursor($S, $S, __vernacWhere, __vernacKeys, __vernacQuery.parameters(), __vernacRequest, maximumPageSize, cursorCodec)",
+                                queryName, schema.fingerprint());
+                    else
+                        impl.addStatement("var __vernacPage = store.reportCursor($S, $S, __vernacWhere, __vernacKeys, __vernacQuery.parameters(), __vernacRequest, maximumPageSize, cursorCodec, $L)",
+                                queryName, schema.fingerprint(), reportProjection(plan, query));
                     impl.addStatement("return $T.of($T.of(__vernacPage.items()), __vernacRequest, __vernacPage.nextCursor())",
                             ClassName.get("org.vernac.runtime.pagination", "CursorPage"), result).endControlFlow("");
                 } else {
-                    impl.beginControlFlow("return __vernacRequest ->")
-                            .addStatement("var __vernacPage = store.offset(__vernacWhere, __vernacOrder, __vernacQuery.parameters(), __vernacRequest, $L, maximumPageSize)", method.counting());
+                    impl.beginControlFlow("return __vernacRequest ->");
+                    if (query.projection().isEmpty())
+                        impl.addStatement("var __vernacPage = store.offset(__vernacWhere, __vernacOrder, __vernacQuery.parameters(), __vernacRequest, $L, maximumPageSize)", method.counting());
+                    else
+                        impl.addStatement("var __vernacPage = store.reportOffset(__vernacWhere, __vernacOrder, __vernacQuery.parameters(), __vernacRequest, $L, maximumPageSize, $L)",
+                                method.counting(), reportProjection(plan, query));
                     ClassName page=ClassName.get("org.vernac.runtime.pagination",method.counting()?"CountedOffsetPage":"OffsetPage");
                     impl.addStatement("return $T.of($T.of(__vernacPage.items()), __vernacRequest, __vernacPage.$L())",
                             page, result, method.counting()?"totalElements":"hasNext").endControlFlow("");
@@ -228,6 +264,90 @@ public final class JdbcRepositoryGenerator {
             adapter.addMethod(impl.build());
         }
     }
+    private CodeBlock reportProjection(StoragePlan owner, org.vernac.compiler.query.ResolvedQuery query) {
+        var components = new ArrayList<CodeBlock>();
+        var arguments = new ArrayList<CodeBlock>();
+        var componentType = STORE.nestedClass("ReportColumn");
+        var codec = ClassName.get("org.vernac.runtime.jdbc", "ScalarCodec");
+        for (var field : query.projection()) {
+            var target = relatedPlan(owner, field);
+            int first = components.size();
+            for (String column : queryColumns(target, field)) {
+                var stored = rootRelation(target).table().columns().stream()
+                        .filter(candidate -> candidate.name().equals(column)).findFirst().orElseThrow();
+                String expression = SqlNames.name(column);
+                if (field.reference() != null)
+                    expression = "(SELECT " + expression
+                            + relatedTail(owner, target, field.reference(), rootRelation(owner).table().sqlName());
+                components.add(CodeBlock.of("new $T($S, $S)", componentType, expression, stored.sqlType()));
+            }
+            var type = ResolvedJavaTypes.javaType(field.type()).box();
+            CodeBlock decoded;
+            if (field.scalar().equals("enum")) {
+                var symbol = ((ResolvedType.Declared) field.type()).symbol();
+                var cases = CodeBlock.builder().add("switch ((String) cells[$L]) {\n", first);
+                schema.enumCodes().get(symbol.identity().qualifiedName()).forEach((constant, code) ->
+                        cases.add("case $S -> $T.$N;\n", code, type, constant));
+                decoded = cases.add("default -> throw new $T($S);\n}", IllegalStateException.class,
+                        "Unknown stored report enum code").build();
+            } else {
+                var scalar = org.vernac.compiler.symbols.BuiltinTypes.find(field.scalar()).orElseThrow();
+                decoded = CodeBlock.of("($T) $T.decode($S, $T.copyOfRange(cells, $L, $L))",
+                        TypeName.get(scalar).box(), codec, field.scalar(), Arrays.class, first, components.size());
+                if (field.type() instanceof ResolvedType.Declared)
+                    decoded = CodeBlock.of("$T.of($L)", type, decoded);
+            }
+            arguments.add(field.optional() ? CodeBlock.of("cells[$L] == null ? null : $L", first, decoded) : decoded);
+        }
+        return CodeBlock.of("$L, cells -> $T.of($L)", list(components), ResolvedJavaTypes.javaType(query.element()),
+                CodeBlock.join(arguments, ", "));
+    }
+
+    private CodeBlock cursorSort(StoragePlan owner, ClassName sort, org.vernac.compiler.query.ResolvedQuery.Order order) {
+        var field = order.field();
+        var target = relatedPlan(owner, field);
+        var columns = queryColumns(target, field);
+        if (field.reference() == null)
+            return CodeBlock.of("new $T($S, $L, $L)", sort, field.scalar(), strings(columns), order.descending());
+        var table = rootRelation(target).table();
+        String tail = relatedTail(owner, target, field.reference(), rootRelation(owner).table().sqlName());
+        var projected = columns.stream().map(column -> {
+            var type = table.columns().stream().filter(candidate -> candidate.name().equals(column))
+                    .findFirst().orElseThrow().sqlType();
+            return CodeBlock.of("new $T($S, $S)", sort.nestedClass("ProjectedKey"),
+                    "(SELECT " + SqlNames.name(column) + tail, type);
+        }).toList();
+        return CodeBlock.of("new $T($S, $L, $L, $L)", sort, field.scalar(), strings(columns),
+                order.descending(), list(projected));
+    }
+
+    private CodeBlock relatedPredicate(StoragePlan owner, StoragePlan target,
+                                       org.vernac.compiler.query.ResolvedQuery.Field field, CodeBlock predicate) {
+        if (field.reference() == null) return predicate;
+        return CodeBlock.of("($S + $L + $S)", "(SELECT ", predicate,
+                relatedTail(owner, target, field.reference(), rootRelation(owner).table().sqlName()));
+    }
+
+    private StoragePlan relatedPlan(StoragePlan owner, org.vernac.compiler.query.ResolvedQuery.Field field) {
+        if (field.reference() == null) return owner;
+        return plans.stream().filter(candidate -> (candidate.aggregateNamespace() + "." + candidate.aggregate().name())
+                .equals(field.reference().targetIdentity())).findFirst().orElseThrow();
+    }
+
+    private String relatedTail(StoragePlan owner, StoragePlan target,
+                               org.vernac.compiler.query.ResolvedQuery.Reference reference, String ownerTable) {
+        var property = rootRelation(owner).properties().stream()
+                .filter(candidate -> candidate.name().equals(reference.ownerField())).findFirst().orElseThrow();
+        return " FROM " + rootRelation(target).table().sqlName() + " AS \"@related\" WHERE \"@related\".\"id\" = "
+                + ownerTable + "." + SqlNames.name(property.value().columns().getFirst())
+                + (owner.aggregate().tenant() ? " AND \"@related\".\"@tenantId\" = " + ownerTable + ".\"@tenantId\"" : "")
+                + ")";
+    }
+
+    private StoragePlan.Relation rootRelation(StoragePlan plan) {
+        return plan.relations().stream().filter(relation -> relation.depth() == 0).findFirst().orElseThrow();
+    }
+
     private List<String> queryColumns(StoragePlan plan, org.vernac.compiler.query.ResolvedQuery.Field field) {
         if(field.name().equals("id")) return List.of("id");
         if(field.name().equals("createdAt") || field.name().equals("updatedAt"))

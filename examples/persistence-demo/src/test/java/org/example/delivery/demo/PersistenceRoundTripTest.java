@@ -60,7 +60,7 @@ class PersistenceRoundTripTest {
         usecases.changeAndReorder(id);
         assertThrows(OptimisticLockingFailureException.class,()->usecases.saveDetached(stale));
         long version=usecases.load(id).persistenceState().version();
-        assertThrows(IllegalArgumentException.class,()->usecases.conflictingInstances(id));
+        assertThrows(IllegalStateException.class,()->usecases.conflictingInstances(id));
         assertEquals(version,usecases.load(id).persistenceState().version());
         assertEquals(2,count("Tour.@entity:org.example.delivery.Stop",id));
         usecases.delete(id);

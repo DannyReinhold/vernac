@@ -44,6 +44,26 @@ class RepositoryQueryPostgresTest {
             assertEquals("querydemo.domain.SelectedTours", repository.getMethod("selected").getReturnType().getName());
         }
     }
+    @Test void rejectsOptionalRelatedCursorKeys() throws Exception {
+        Path root = model();
+        Path file = root.resolve("querydemo/model.vernac");
+        Files.writeString(file, Files.readString(file).replace(
+                "where label = :label order by tour.title asc, id;",
+                "where label = :label order by alternative.title asc, id;"));
+        var failure = assertThrows(org.vernac.compiler.analyzer.SemanticValidationException.class,
+                () -> new VernacCompiler().analyzeProject(root));
+        assertTrue(failure.getMessage().contains("Cursor sort fields must be required: alternative.title"));
+    }
+    @Test void rejectsProjectionWithIncompatibleTypeOrMissingField() throws Exception {
+        Path root = model();
+        Path file = root.resolve("querydemo/model.vernac");
+        String original = Files.readString(file);
+        for (String selection : List.of("id", "id, tour.id", "id, alternative.title")) {
+            Files.writeString(file, original.replace("select id, tour.title where", "select " + selection + " where"));
+            assertThrows(org.vernac.compiler.analyzer.SemanticValidationException.class,
+                    () -> new VernacCompiler().analyzeProject(root), selection);
+        }
+    }
     @Test @EnabledIfEnvironmentVariable(named="VERNAC_PG_TEST_URL",matches=".+")
     void generatedRepositoryExecutesQueriesAndLoadsCompleteGraphs() throws Exception {
         Path root=model();
@@ -65,6 +85,11 @@ class RepositoryQueryPostgresTest {
                 try {
                     var probe=code.loadClass("querydemo.QueryProbe");
                     probe.getMethod("run",DataSource.class).invoke(null,data);
+                    probe.getMethod("aggregateMembership",DataSource.class).invoke(null,data);
+                    probe.getMethod("aggregatePublication",DataSource.class).invoke(null,data);
+                    probe.getMethod("usecaseTransaction",DataSource.class).invoke(null,data);
+                    probe.getMethod("staleEdit",DataSource.class).invoke(null,data);
+                    probe.getMethod("bookingReport",DataSource.class).invoke(null,data);
                     probe.getMethod("pagination",DataSource.class).invoke(null,data);
                     probe.getMethod("cursors",DataSource.class).invoke(null,data);
                     probe.getMethod("concurrent",DataSource.class,boolean.class).invoke(null,data,false);
@@ -73,6 +98,16 @@ class RepositoryQueryPostgresTest {
                     probe.getMethod("concurrent",DataSource.class,boolean.class,boolean.class).invoke(null,data,true,true);
                     probe.getMethod("concurrentCursor",DataSource.class,boolean.class).invoke(null,data,false);
                     probe.getMethod("concurrentCursor",DataSource.class,boolean.class).invoke(null,data,true);
+                    probe.getMethod("seedUpgrade",DataSource.class).invoke(null,data);
+                    var path = root.resolve("querydemo/model.vernac");
+                    Files.writeString(path, Files.readString(path).replace("Stop title must not be empty\");",
+                            "Stop title must not be empty\");\n    require(!self.title().string().equals(\"Legacy\"), \"Retired stop title\");"));
+                    var tightened = new SchemaBuilder(new VernacCompiler().analyzeProject(root), SchemaModel.empty()).build();
+                    assertEquals(schema.fingerprint(), tightened.fingerprint());
+                    try (var upgraded = compile(root, "upgraded")) {
+                        upgraded.loadClass("querydemo.QueryProbe").getMethod("verifyUpgrade", DataSource.class)
+                                .invoke(null, data);
+                    }
                 }
                 catch(java.lang.reflect.InvocationTargetException e) {
                     if(e.getCause() instanceof Error error) throw error;
@@ -83,8 +118,12 @@ class RepositoryQueryPostgresTest {
         }
     }
     private URLClassLoader compile(Path model) throws Exception {
-        Path sources = Files.createDirectories(directory.resolve("java"));
-        Path classes = Files.createDirectories(directory.resolve("classes"));
+        return compile(model, "original");
+    }
+    private URLClassLoader compile(Path model, String version) throws Exception {
+        var output = Files.createDirectory(directory.resolve(version));
+        Path sources = Files.createDirectories(output.resolve("java"));
+        Path classes = Files.createDirectories(output.resolve("classes"));
         new VernacCompiler().compileProject(model).writeTo(sources);
         Files.createDirectories(sources.resolve("querydemo"));
         Files.writeString(sources.resolve("querydemo/QueryProbe.java"), resource("QueryProbe.java.txt"));

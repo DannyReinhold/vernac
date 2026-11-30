@@ -1,9 +1,13 @@
 # Vernac language details and worked examples
 
-This is the detailed reference for **Vernac 0.7.0**. Use the
+This is the detailed reference for the **Vernac 0.8.0 candidate**. Use the
 [AI quick reference](ai-language-reference.md) first. For native rules and shared
 scenario expressions, start with [the native behavior task](ai/native-behavior.md).
 Historical version labels identify when individual features were introduced.
+
+Prefer native `execute vernac`, `validates`, views and scenarios. Refer to
+[Small wins](tutorials/spring-boot-starter.md) for an end-to-end native project.
+The Java sections specify framework wiring and extension contracts.
 
 For MVC routes that only select a template, use `GET "/about"; render "about";`
 inside an endpoint without an `execute` clause. In both HTTP and MVC adapters,
@@ -238,8 +242,10 @@ Actual Optional getters/results can be unwrapped with orElse(null) for nullable
 parameters. Do not call Optional methods on a nullable input or return a raw nullable
 input from an optional-result method; wrap the result explicitly.
 
-Validation clause: `validates { require(condition, "message"); ... }` before
-behavior. Conditions use **self getters**, not bare field/parameter names. Operators
+Prefer native validation before behavior, for example
+`validates { require self amount > 0 else NonPositiveAmount. }`.
+Use the Java-expression form `require(condition, "message");` when extending
+an existing Java-backed model. Java conditions use explicit self getters. Operators
 are `!`, `&&`, `||`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, calls,
 member access, literals and parentheses. Use parentheses for intended grouping.
 This is a limited expression grammar: no Java statement blocks, lambda/new/ternary
@@ -297,8 +303,21 @@ the aggregate; delete(aggregate) removes it. These operations require an existin
 
 A find result is a declared aggregate list/set or an optional singleton. An optional
 singleton with >1 match throws NonUniqueQueryResultException; it does not establish
-a unique database constraint. No method-name-derived predicates, projections,
-custom SQL declarations, pagination or implicit collection definitions.
+a unique database constraint. No method-name-derived predicates,
+custom SQL declarations or implicit collection definitions. Offset and cursor
+queries are described in section 23.
+
+Offset and cursor queries can return a declared value list using `select id, tour.title`
+between the parameter declaration and `where`. Select one path per report
+field in its declaration order, with the same nominal type. Nullable paths
+require optional report fields. PostgreSQL supplies these values without
+aggregate hydration.
+
+A predicate may traverse a declared same-scope ID reference such as `tour.title`.
+Queries can also order by that path. Keep the source aggregate ID as the final
+sort key for a paged query. Cursor ordering requires both the reference and
+the target sort field to be required. Ordinary and offset sorting place
+absent values last.
 
 Predicates: `field = :parameter`, `!=`, `<`, `<=`, `>`, `>=`, `like`, `contains`,
 `starts with`, `ends with`, `field is absent`, `field is present`. Combine with
@@ -1526,6 +1545,36 @@ Usecase-backed MVC was introduced in 0.5.0. Keep HTML rendering
 in `inbound mvc` and JSON response DTOs in `inbound http`; do not mix their response
 clauses. Both invoke explicitly injected usecases using the same exact mapping rules.
 
+An authenticated MVC POST can declare
+`upload "file" maxBytes 10485760 reserve reserveUpload {} version version;`
+before `execute`. The reservation usecase authorizes and commits a fresh
+version UUID. Map `upload.version` to the registration usecase, which commits
+the attachment association and scan event. Add `fileField "file" label "Document";`
+to the view form that targets the upload. For binary downloads, an
+authenticated MVC GET endpoint can declare
+`export "document.pdf" from version binary;`. Its authorized usecase result
+supplies the exact approved version in a non-optional UUID field. Use
+`export filename from version binary;` when the same result supplies a
+non-optional String display name.
+Register the application's `AttachmentStorage` provider as a Spring bean. Model the owner
+with a typed reference, and store the opaque storage version and release state
+in the application. For recoverable local staging, commit a fresh version
+reservation first and pass its UUID to `FileUploadStorage.staging(tenant, version)`.
+Under the application reservation lock, after excluding active writers, use
+`recoverCompletedUpload(tenant, version)` to resume registration of complete
+quarantined bytes or durably abandon the reservation and clean it up.
+Choose the local `FileUploadStorage` or the built-in `S3AttachmentStorage`.
+Supply the S3 client, bucket, key prefix and private staging directory through
+application configuration.
+In a tenant deferred listener, use `AttachmentWork` with that provider and
+pass the expected version after checking the current application state. The
+worker resolves the tenant from the verified delivery context.
+For tenant-scoped downloads through an application-configured `AttachmentStorage` provider,
+`MvcResponses.approvedAttachment(storage, authorize)` binds the storage open
+to the verified tenant and exact approved version. The application operation
+must authorize the requesting actor and check the attachment's committed
+release state. An empty authorization result supplies no download.
+
 A complete database-free **title preview**, not a persistence application:
 
 ```vernac
@@ -1596,9 +1645,8 @@ Defaults are 400 for malformed/missing transport values, 422 for domain validati
 404 for missing aggregates, 409 for optimistic conflict and 500 for unknown failures.
 Technical integration statuses such as remote TIMEOUT → 503 are explicit rules.
 
-Multipart/file uploads, repeated collection fields and template
-fragments are not supported in this version. There are no automatic handwritten
-controllers: generate them from MVC declarations. See the authoritative
+Generated MVC controllers support bounded multipart file uploads and repeated
+form values and rows. See the authoritative
 [MVC contract](contracts/inbound-mvc.md) and [tutorial](tutorials/inbound-mvc.md).
 
 ## Editor tooling: live local Java APIs

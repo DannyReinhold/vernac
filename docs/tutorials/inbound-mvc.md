@@ -25,11 +25,11 @@ namespace example.notes;
 
 id NoteId;
 value NoteText(String) validates {
-    require(!self.string().isBlank(), "A note needs meaningful text.");
-    require(self.string().length() <= 120, "Keep notes to 120 characters.");
+    require !(self string isBlank) else BlankNote.
+    require (self string length) <= 120 else NoteTooLong.
 };
 value PageNumber(int) validates {
-    require(self.intValue() > 0, "Page numbers start at one.");
+    require self intValue > 0 else InvalidPageNumber.
 };
 value NoteCard(NoteId, NoteText) list NoteCards;
 aggregate Note[NoteId](NoteText) list Notes;
@@ -38,30 +38,28 @@ repository NoteRepository for Note {
     find offset Notes latest() order by createdAt desc, id asc counting;
 }
 usecase ReadNotes(PageNumber) returns counted offset NoteCards uses NoteRepository behavior {
-    java imports { org.vernac.runtime.pagination.OffsetRequest; }
-    execute {
-        return self.noteRepository().latest()
-            .page(OffsetRequest.ofPage(pageNumber.intValue(), 12))
-            .mapItems(NoteCards::of, note -> NoteCard.of(note.id(), note.noteText()));
+    execute vernac {
+        let page = noteRepository latestPage: (pageNumber intValue) size: 12.
+        return page collect: [note | NoteCard noteId: (note id) noteText: (note noteText)] into: NoteCards.
     }
 }
 usecase AddNote(NoteText) returns NoteId uses NoteRepository behavior {
-    execute {
-        var note = Note.create(noteText);
-        self.noteRepository().save(note);
-        return note.id();
+    execute vernac {
+        let note = Note noteText: noteText.
+        noteRepository save: note.
+        return note id.
     }
 }
 
 adapter NoteWeb inbound mvc uses ReadNotes, AddNote {
     base "/notes";
-    error view "problem";
+    error view NoteProblem;
 
     board {
         GET "/";
         query int page default "1";
         execute readNotes { pageNumber <- query.page; }
-        render "notes/board" model notes;
+        render NoteBoard model notes;
     }
     add {
         POST "/";
@@ -76,8 +74,35 @@ adapter NoteWeb inbound mvc uses ReadNotes, AddNote {
         }
     }
     errors {
-        when optimistic conflict then render "problem" status 409
+        when optimistic conflict then render NoteProblem status 409
             "NOTE_CHANGED" "Reload the page before trying again.";
+    }
+}
+
+view NoteBoard(counted offset NoteCards notes) {
+    page "Your notes" layout notesPage theme "/notes.css" {
+        group section style board {
+            copy h1 style title "Your notes";
+            count notes style total;
+            form submit NoteWeb.add style newNote {
+                textField text label "One small thing worth remembering"
+                    placeholder "Something to remember" maxLength 120;
+                button "Add note" variant primary;
+            }
+            list notes as note style noteList {
+                copy p style noteText note.noteText;
+            } empty {
+                text "No notes yet.";
+            }
+            pagination notes at "/notes" style pagination;
+        }
+    }
+}
+
+view NoteProblem() {
+    page "Notes unavailable" {
+        heading "Something went wrong";
+        link "Back to your notes" to "/notes";
     }
 }
 ```
@@ -90,32 +115,11 @@ aggregate repository.
 
 ## Give the result a home
 
-`render "notes/board" model notes;` names both the logical template and its typed
-model attribute. With Spring Boot/Thymeleaf's normal configuration, put this file
-at `src/main/resources/templates/notes/board.html`:
+`render NoteBoard model notes;` binds the typed model to the declared view.
 
-```html
-<!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head><meta charset="utf-8"><title>Your notes</title></head>
-<body>
-<h1>Your notes</h1>
-<p role="status" th:if="${notice}" th:text="${notice}"></p>
-<p role="alert" th:if="${error}" th:text="${error.message()}"></p>
-<form th:action="@{/notes}" method="post">
-    <label for="text">One small thing worth remembering</label>
-    <input id="text" name="text" required maxlength="120"
-           th:value="${inputs['form.text'] ?: ''}">
-    <button type="submit">Add note</button>
-</form>
-<ul>
-    <li th:each="note : ${notes.items()}" th:text="${note.noteText().string()}"></li>
-</ul>
-<a th:if="${notes.hasNext()}"
-   th:href="@{/notes(page=${notes.pageNumber().orElseThrow() + 1})}">Next page</a>
-</body>
-</html>
-```
+Put the stylesheet at `src/main/resources/static/notes.css`. Vernac emits the
+Thymeleaf template, CSRF-enabled form and escaped model fields. Existing HTML
+applications can still render a handwritten template using a quoted name.
 
 The usecase returns a completed page of values, not a live database cursor. A
 usecase with several Result fields can return the whole Result under one model
@@ -139,7 +143,50 @@ and declare `form boolean subscribed default "false";`. An absent checkbox then
 means false. Empty supplied values are parsed as supplied, not replaced with the
 default. Repeated scalar values are rejected rather than silently choosing one.
 
+## Build a create, edit or filter form
+
+A `form submit` targeting an MVC GET uses query bindings. A POST uses form bindings.
+Path values work on either method. For a POST, `query origin <- ticket.origin;`
+adds a typed query argument to the action. Give each required submitted binding a control.
+A visible control supplies its label. Use `initial model.field` for edit data. On
+redisplay a permitted submitted value takes precedence.
+
+| Control | Declaration |
+| --- | --- |
+| Text or password | `textField title label "Title";` uses a text input. A sensitive POST binding uses a password input without an initial value. |
+| Longer text | `textarea description label "Description" rows 8 initial ticket.description;` |
+| Typed HTML inputs | `inputField date as date label "Due date";` also supports `email`, `tel`, `url`, `search`, `number`, `time` and `dateTime`. Match the endpoint's wire type. |
+| Boolean | `checkbox archived label "Archived" initial ticket.archived;` requires a boolean binding with `default "false"`. |
+| One of several values | `selectField` or `radioGroup` with declared choices or a typed option collection. |
+| Several values | `multiSelect` and `checkboxGroup` use the same option syntax with a bounded repeated binding, for example `form many 30 UUID labelIds;`. |
+| Context for the POST | `hiddenField origin initial ticket.origin;` uses a model path. Treat the submitted value as user input. |
+
+```vernac
+selectField owner label "Assignee" initial ticket.ownerId {
+    options ticket.assignees value id label name;
+}
+radioGroup priority label "Priority" {
+    option "NORMAL" label "Normal";
+    option "URGENT" label "Urgent";
+}
+```
+
+Use a matching wire scalar for option values and `String` for labels. Use an
+optional binding with `blank absent` for a clearable UUID or other non-String
+select. POST actions are generated through Thymeleaf and use the application's
+Spring Security CSRF integration. Apply business validation and authorization
+to every submitted value, including IDs shown as options.
+
+For a return to the board or planning page, use a conditional named redirect.
+Compare `query.origin` from the action URL or `form.origin` from a hidden control. Each branch may supply different path and query arguments. See
+[successful responses](../contracts/inbound-mvc.md#successful-responses).
+
 ## Follow a failed submission
+
+![Invalid form redisplay and successful redirect](../assets/diagrams/inbound-mvc.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
 
 ```mermaid
 sequenceDiagram
@@ -163,6 +210,8 @@ sequenceDiagram
         MVC-->>Browser: 200 HTML
     end
 ```
+
+</details>
 
 A conversion failure may occur before the write usecase is invoked at all. A
 usecase rejection ends its transaction before the page is loaded again. In either
@@ -252,3 +301,113 @@ field-level validation metadata remain explicit future work.
 
 The 0.6.0 development branch also supports [declarative views](declarative-views.md)
 with typed models and generated templates.
+
+
+## Edit structured rows
+
+Declare a value object and a list in the domain, bind a bounded group in the
+POST endpoint, and list its columns in the view.
+
+```vernac
+value Line(String description, int quantity, String? note) list Lines;
+```
+
+```vernac
+save {
+    POST "/lines";
+    form rows 20 Line lines;
+    execute saveLines { lines <- form.lines; }
+    redirect editPage;
+    errors {
+        when invalid request then redisplay editPage status 400 "INVALID_ROWS" "Check the rows.";
+        when validation then redisplay editPage status 422 "INVALID_LINE" "Check the line values.";
+    }
+}
+```
+
+```vernac
+form submit LinePages.save {
+    rows lines label "Lines" {
+        field description label "Description";
+        field quantity label "Quantity";
+        field note label "Note";
+    }
+    button "Save lines";
+}
+```
+
+Add or remove rows in the generated editor. Use `initial draft.lines` after
+the label to load a typed list on the initial GET. On redisplay, the submitted
+rows take precedence over initial values. Malformed cells are marked individually.
+A value-object validation failure that concerns a whole line appears at that row.
+For nested fields, declare dotted column paths such as
+`field address.city label "City";`. If `address` is optional, leave all its
+cells blank to omit it. Filling one of its cells activates the group and
+Vernac validates that group's required fields on submission.
+The generated editor's add and remove buttons require browser JavaScript.
+
+Use `rejectRowsWhere:` in a native usecase to reject every matching row in
+one pass. The receiver is a required list parameter.
+
+```vernac
+usecase SaveLines(Lines lines) behavior {
+    execute vernac {
+        lines rejectRowsWhere: [line | (line quantity) > 100].
+    }
+}
+```
+
+Map the list directly from the form binding. A validation redisplay rule
+shows its public message at every rejected row. Place validation before
+commands or external calls in the usecase.
+
+## Compose views and carry edit context
+
+Components can declare `slot main;` or a fallback such as
+`slot toolbar { text "Overview"; }`. Use `include Shell(ticket) { fill main { ... } }`
+to supply content from the caller's view model. A boolean field can drive
+`when ticket.editable is true { ... } otherwise { ... }`.
+
+A named link targets a local MVC GET endpoint. Bind required path and query
+arguments from the view model.
+
+```vernac
+link "Edit" to TicketPages.edit {
+    path id <- ticket.ticketId.value;
+    query filter <- ticket.filter;
+}
+```
+
+`pagination board.tickets at TicketPages.board using after { ... }` supplies the
+continuation or page number through the declared query binding. Additional path
+and query bindings preserve scope and filters.
+
+Declare a scalar form binding for submit intent, then use
+`button "Save and close" send intent value "close";`. An endpoint-level
+4xx redisplay rule can append `field title` to associate the safe message
+with that control. To show several independent input errors on the same
+form submission, declare an invalid-request redisplay rule:
+
+```vernac
+when invalid request then redisplay editPage status 400 "INVALID_INPUT" "Check the submitted fields.";
+```
+
+For example, an invalid number and an over-limit selection are shown next
+to their respective controls. Valid inputs are kept and the usecase only runs
+once all input checks pass. With a `when validation then redisplay ...` rule,
+independent value-object constraints on directly mapped form fields are also
+shown together. When a business rule relates several fields, associate a single
+safe message with each participating control. For example, in an endpoint that
+declares both date bindings and handles a typed rejection:
+
+```vernac
+when rejection BookingProblem.INVALID_DATE_RANGE then redisplay editPage
+    status 422 "INVALID_DATE_RANGE" "The end date must follow the start date."
+    field startsOn field endsOn;
+```
+
+Read an aggregate's `persistedVersion` in a native usecase and project it in a
+value wrapping `long`. Submit it as a hidden edit token. The native
+`repository byId: id expectedVersion: (revision longValue)` message checks
+that token before modification. Generated JDBC saves still check for competing
+writes after the load.

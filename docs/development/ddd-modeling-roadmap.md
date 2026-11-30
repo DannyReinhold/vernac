@@ -28,10 +28,9 @@ events; application usecases; ports/ACL and versioned reusable modules are imple
 The priorities above concern stronger guarantees or more expressive modeling, not
 replacement of these foundations.
 
-Direct Java-object mutation after failed validation and transaction rollback remains
-the documented behavior. Strengthening aggregate access does not by itself require
-undoing those accepted failure semantics. The earlier candidate-state proposal remains
-in [its planning record](entity-behavior-and-change-contexts.md).
+The 0.8.0 domain runtime stages generated changes and validates the full candidate
+graph before publishing. PostgreSQL transaction rollback has a separate boundary.
+[Current aggregate contract](../contracts/entities-and-aggregates.md#failure-semantics).
 
 ## Ubiquitous language as model metadata
 

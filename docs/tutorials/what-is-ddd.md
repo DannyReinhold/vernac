@@ -42,13 +42,13 @@ namespace example.tasks;
 term Task {description "A piece of work that can be marked complete.";}
 id TaskId;
 value Title(String) validates {
-    require(!self.string().isBlank(), "A task needs a title");
+    require !(self string isBlank) else BlankText.
 };
 value Status = PENDING | COMPLETED;
 
 aggregate Task[TaskId](Title, mut Status) behavior {
-    modify void complete() {
-        self.status(Status.COMPLETED);
+    modify void complete() vernac {
+        self status = Status COMPLETED.
     }
 };
 ```

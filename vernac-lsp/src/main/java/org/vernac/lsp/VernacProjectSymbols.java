@@ -754,6 +754,8 @@ final class VernacProjectSymbols {
         walk(tree,node->{
             if(node instanceof VernacParser.InboundErrorRuleContext rule && contains(rule.reload,point)) hits.add(rule.reload);
             if(node instanceof VernacParser.InboundEndpointContext e && contains(e.dependency,point))hits.add(e.dependency);
+            if(node instanceof VernacParser.InboundUploadContext upload && contains(upload.dependency,point))
+                hits.add(upload.dependency);
             if(node instanceof VernacParser.MappingAssignmentContext a && inboundAncestor(a)!=null) {
                 if(contains(a.target,point))hits.add(a.target);
                 if(contains(a.path,point))hits.add(a.path);
@@ -770,7 +772,8 @@ final class VernacProjectSymbols {
             return result;
         }
 
-        if(hit.getParent() instanceof VernacParser.InboundEndpointContext e && hit==e.dependency) {
+        if(hit.getParent() instanceof VernacParser.InboundEndpointContext e && hit==e.dependency
+                || hit.getParent() instanceof VernacParser.InboundUploadContext upload && hit == upload.dependency) {
             for(var d:adapter.dependencies)result.put(parameterName(d),queryLocation(path,file,d));return result;
         }
         if(hit.getParent() instanceof VernacParser.InboundEndpointContext || hit.getParent() instanceof VernacParser.MappingAssignmentContext a && hit==a.mapper) {
@@ -780,9 +783,12 @@ final class VernacProjectSymbols {
         var mapping=mappingAncestor(assignment);
         VernacParser.InboundEndpointContext endpoint=null;
         for(var n=assignment.getParent();n!=null;n=n.getParent())if(n instanceof VernacParser.InboundEndpointContext e){endpoint=e;break;}
+        boolean reserve = assignment.getParent() instanceof VernacParser.InboundUploadContext;
         if(hit==assignment.target) {
             if(mapping!=null)return inboundFields(path,file,adapter,mapping.targetType,List.of(),"");
-            var usecase=endpoint==null || endpoint.dependency==null?null:inboundUsecase(file,adapter,endpoint.dependency.getText());
+            var dependency = reserve ? ((VernacParser.InboundUploadContext) assignment.getParent()).dependency
+                    : endpoint == null ? null : endpoint.dependency;
+            var usecase = dependency == null ? null : inboundUsecase(file, adapter, dependency.getText());
             if(usecase!=null && usecase.inputs!=null)for(var p:usecase.inputs.parameter())result.put(parameterName(p),queryLocation(pathForUsecase(usecase),files.get(pathForUsecase(usecase)),p));
             return result;
         }
@@ -796,7 +802,14 @@ final class VernacProjectSymbols {
         if(endpoint==null)return result;
         if(steps.isEmpty()) {
             for(String group:List.of("path","query","header","form"))if(endpoint.inboundBinding().stream().anyMatch(b->b.kind.getText().equals(group)))result.put(group,queryLocation(path,file,endpoint.name));
-            if(endpoint.bodyType!=null)result.put("body",queryLocation(path,file,endpoint.bodyType));return result;
+            if(endpoint.bodyType!=null)result.put("body",queryLocation(path,file,endpoint.bodyType));
+            if (!reserve && endpoint.inboundUpload() != null)
+                result.put("upload", queryLocation(path,file,endpoint.inboundUpload()));
+            return result;
+        }
+        if (!reserve && steps.equals(List.of("upload")) && endpoint.inboundUpload() != null) {
+            result.put(qualifier + "version", queryLocation(path,file,endpoint.inboundUpload().field));
+            return result;
         }
         if(steps.getFirst().equals("body") && endpoint.bodyType!=null)return inboundFields(path,file,adapter,endpoint.bodyType,steps.subList(1,steps.size()),qualifier);
         if(steps.size()==1)for(var binding:endpoint.inboundBinding())if(binding.kind.getText().equals(steps.getFirst())) {
@@ -1062,6 +1075,9 @@ final class VernacProjectSymbols {
                 if(contains(p.parameterName,point)) { name=p.parameterName; parameter=true; }
                 else if(contains(p.field,point)) name=p.field;
             } else if(node instanceof VernacParser.RepositoryOrderContext o && contains(o.field,point)) name=o.field;
+            else if (node instanceof VernacParser.RepositoryFindMethodContext method)
+                for (var selection : method.selectedFields)
+                    if (contains(selection, point)) name = selection;
             if(name==null) return;
             ParseTree parent=node;
             while(parent!=null && !(parent instanceof VernacParser.RepositoryFindMethodContext)) parent=parent.getParent();
@@ -1100,8 +1116,18 @@ final class VernacProjectSymbols {
             if (node instanceof VernacParser.InboundEndpointContext endpoint) {
                 if (webContains(endpoint.generatedView, point, completion))
                     references.add(new WebReference(endpoint.generatedView, endpoint));
-                if (webContains(endpoint.redirectEndpoint, point, completion))
-                    references.add(new WebReference(endpoint.redirectEndpoint, endpoint));
+                for (var target : Arrays.asList(endpoint.redirectEndpoint, endpoint.redirectFallback))
+                    if (webContains(target, point, completion)) references.add(new WebReference(target, endpoint));
+            } else if (node instanceof VernacParser.InboundErrorRuleContext rule) {
+                for (var field : rule.errorFields)
+                    if (webContains(field, point, completion)) references.add(new WebReference(field, rule));
+            } else if (node instanceof VernacParser.WebFormElementContext row
+                    && row.kind != null && row.kind.getText().equals("rows")) {
+                if (webContains(row.field, point, completion)) references.add(new WebReference(row.field, row));
+                for (var column : row.webRowColumn())
+                    if (webContains(column.name, point, completion)) references.add(new WebReference(column.name, row));
+            } else if (node instanceof VernacParser.WebSlotFillContext fill) {
+                if (webContains(fill.name, point, completion)) references.add(new WebReference(fill.name, fill));
             } else if (node instanceof VernacParser.WebViewElementContext element) {
                 for (var name : Arrays.asList(element.componentName, element.adapter, element.endpoint)) {
                     if (webContains(name, point, completion)) references.add(new WebReference(name, element));
@@ -1111,6 +1137,66 @@ final class VernacProjectSymbols {
         return references.isEmpty() ? null : references.getFirst();
     }
 
+    private Map<String, Location> rowChoices(Parsed file, VernacParser.WebViewElementContext form,
+                                             VernacParser.WebFormElementContext row, boolean bindingChoice) {
+        Map<String, Location> choices = new LinkedHashMap<>();
+        if (form.adapter == null || form.endpoint == null) return choices;
+        for (var entry : files.entrySet()) {
+            var adapterFile = entry.getValue();
+            if (!adapterFile.unit().namespace().equals(file.unit().namespace())) continue;
+            for (var top : adapterFile.tree().topLevelDeclaration()) {
+                var adapter = top.inboundHttpAdapterDefinition();
+                if (adapter == null || adapter.name == null || !adapter.name.getText().equals(form.adapter.getText())) continue;
+                for (var endpoint : adapter.inboundEndpoint()) {
+                    if (endpoint.name == null || !endpoint.name.getText().equals(form.endpoint.getText())) continue;
+                    for (var binding : endpoint.inboundBinding()) {
+                        if (binding.rows == null || binding.valueType == null || binding.valueType.rawType == null
+                                || !binding.kind.getText().equals("form")) continue;
+                        var declaration = binding.name == null ? binding.valueType.rawType : binding.name;
+                        String name = binding.name == null
+                                ? org.vernac.language.VernacNames.defaultMemberName(declaration.getText())
+                                : declaration.getText();
+                        if (bindingChoice) choices.put(name, queryLocation(entry.getKey(), adapterFile, declaration));
+                        else if (row.field != null && name.equals(row.field.getText())) {
+                            var scope = new FileTypeScope(adapterFile.unit(), index, namespaces);
+                            var type = scope.resolve(binding.valueType.rawType.getText(),
+                                    adapterFile.unit().location()).type().orElse(null);
+                            if (type instanceof ResolvedType.Declared declared)
+                                return rowColumnChoices(declared.symbol(), "", new HashSet<>());
+                        }
+                    }
+                }
+            }
+        }
+        return choices;
+    }
+
+    private Map<String, Location> rowColumnChoices(TypeSymbol symbol, String prefix, Set<String> parents) {
+        Map<String, Location> choices = new LinkedHashMap<>();
+        var source = files.get(symbol.sourceFile());
+        if (source == null || !parents.add(symbol.identity().qualifiedName())) return choices;
+        var scope = new FileTypeScope(source.unit(), index, namespaces);
+        for (var top : source.tree().topLevelDeclaration()) {
+            var value = top.valueDefinition();
+            if (value == null || value.name == null || !value.name.getText().equals(symbol.identity().name())
+                    || value.parameterList() == null) continue;
+            for (var field : value.parameterList().parameter()) {
+                if (field.paramType == null || field.paramType.rawType == null) continue;
+                var declaration = field.name == null ? field.paramType.rawType : field.name;
+                String name = field.name == null ? org.vernac.language.VernacNames.defaultMemberName(declaration.getText())
+                        : declaration.getText();
+                var type = scope.resolve(field.paramType.rawType.getText(),
+                        source.unit().location()).type().orElse(null);
+                if (type instanceof ResolvedType.Builtin)
+                    choices.put(prefix + name, queryLocation(symbol.sourceFile(), source, declaration));
+                else if (type instanceof ResolvedType.Declared declared
+                        && declared.symbol().kind() == TypeSymbol.Kind.VALUE_OBJECT)
+                    choices.putAll(rowColumnChoices(declared.symbol(), prefix + name + ".", new HashSet<>(parents)));
+            }
+        }
+        return choices;
+    }
+
     private static boolean webContains(ParserRuleContext name, int point, boolean completion) {
         return contains(name, point) || completion && name != null && name.getStop() != null
                 && point == name.getStop().getStopIndex() + 1;
@@ -1118,12 +1204,45 @@ final class VernacProjectSymbols {
 
     private Map<String, Location> webChoices(Path path, Parsed file, WebReference reference) {
         Map<String, Location> choices = new LinkedHashMap<>();
+        if (reference.owner() instanceof VernacParser.WebFormElementContext row
+                && row.getParent() instanceof VernacParser.WebViewElementContext form)
+            return rowChoices(file, form, row, reference.name() == row.field);
+        if (reference.owner() instanceof VernacParser.InboundErrorRuleContext rule
+                && rule.getParent().getParent() instanceof VernacParser.InboundEndpointContext endpoint) {
+            for (var binding : endpoint.inboundBinding()) {
+                if (!binding.kind.getText().equals("form")) continue;
+                var declaration = binding.name == null ? binding.valueType.rawType : binding.name;
+                String field = binding.name == null
+                        ? org.vernac.language.VernacNames.defaultMemberName(declaration.getText())
+                        : declaration.getText();
+                choices.put(field, queryLocation(path, file, declaration));
+            }
+            return choices;
+        }
         if (reference.owner() instanceof VernacParser.InboundEndpointContext endpoint
-                && reference.name() == endpoint.redirectEndpoint) {
+                && (reference.name() == endpoint.redirectEndpoint || reference.name() == endpoint.redirectFallback)) {
             var adapter = inboundAncestor(endpoint);
             if (adapter != null) for (var route : adapter.inboundEndpoint()) {
                 if (route.name != null && route.verb != null && route.verb.getText().equals("GET"))
                     choices.put(route.name.getText(), queryLocation(path, file, route.name));
+            }
+            return choices;
+        }
+        if (reference.owner() instanceof VernacParser.WebSlotFillContext fill
+                && fill.getParent() instanceof VernacParser.WebViewElementContext include
+                && include.componentName != null) {
+            for (var entry : files.entrySet()) {
+                var candidate = entry.getValue();
+                if (!candidate.unit().namespace().equals(file.unit().namespace())) continue;
+                for (var top : candidate.tree().topLevelDeclaration()) {
+                    var component = top.webViewDefinition();
+                    if (component == null || component.component == null || component.name == null
+                            || !component.name.getText().equals(include.componentName.getText())) continue;
+                    walk(component, node -> {
+                        if (node instanceof VernacParser.WebViewElementContext slot && slot.slotName != null)
+                            choices.put(slot.slotName.getText(), queryLocation(entry.getKey(), candidate, slot.slotName));
+                    });
+                }
             }
             return choices;
         }
@@ -1145,7 +1264,8 @@ final class VernacProjectSymbols {
                     choices.put(adapter.name.getText(), queryLocation(entry.getKey(), candidate, adapter.name));
                 } else if (adapter.name.getText().equals(element.adapter.getText())) {
                     for (var route : adapter.inboundEndpoint()) {
-                        if (route.name != null && route.verb != null && route.verb.getText().equals("POST"))
+                        if (route.name != null && route.verb != null && (route.verb.getText().equals("GET")
+                                || element.link == null && element.pagination == null && route.verb.getText().equals("POST")))
                             choices.put(route.name.getText(), queryLocation(entry.getKey(), candidate, route.name));
                     }
                 }
@@ -1180,10 +1300,38 @@ final class VernacProjectSymbols {
             if(a.parameterList()!=null) for(var p:a.parameterList().parameter()) {
                 String name=p.name==null?VernacNames.defaultMemberName(p.paramType.rawType.getText()):p.name.getText();
                 choices.put(name,queryLocation(d.symbol().sourceFile(),source,p.name==null?p.paramType:p.name));
+                if (p.referenceTarget != null && (reference.name().getParent() instanceof VernacParser.RepositoryPredicateContext
+                        || reference.name().getParent() instanceof VernacParser.RepositoryOrderContext
+                        || reference.name().getParent() instanceof VernacParser.RepositoryFindMethodContext))
+                    addRelatedQueryChoices(source, p.referenceTarget.getText(), name, choices);
             }
         }
         return choices;
     }
+    private void addRelatedQueryChoices(Parsed owner, String target, String prefix, Map<String, Location> choices) {
+        var scope = new FileTypeScope(owner.unit(), index, namespaces);
+        var resolved = scope.resolve(target, owner.unit().location()).type().orElse(null);
+        if (!(resolved instanceof ResolvedType.Declared declared)) return;
+        var path = declared.symbol().sourceFile();
+        var source = files.get(path);
+        if (source == null) return;
+        for (var top : source.tree().topLevelDeclaration()) {
+            var aggregate = top.aggregateDefinition();
+            if (aggregate == null || !aggregate.name.getText().equals(declared.symbol().identity().name())) continue;
+            choices.put(prefix + ".id", queryLocation(path, source, aggregate.idReference()));
+            choices.put(prefix + ".createdAt", queryLocation(path, source, aggregate.name));
+            choices.put(prefix + ".updatedAt", queryLocation(path, source, aggregate.name));
+            if (aggregate.parameterList() == null) continue;
+            for (var parameter : aggregate.parameterList().parameter()) {
+                if (parameter.paramType == null || parameter.paramType.rawType == null) continue;
+                var name = parameter.name == null ? parameter.paramType : parameter.name;
+                String field = parameter.name == null
+                        ? VernacNames.defaultMemberName(parameter.paramType.rawType.getText()) : name.getText();
+                choices.put(prefix + "." + field, queryLocation(path, source, name));
+            }
+        }
+    }
+
     private boolean valueType(TypeSymbol symbol) {
         return switch (symbol.kind()) {
             case ID, VALUE_OBJECT, ENUM -> true;

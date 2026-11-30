@@ -20,13 +20,13 @@ namespace tutorial.delivery;
 
 id InvoiceId;
 value Title(String) validates {
-    require(!self.string().isBlank(), "Title must not be blank");
+    require !(self string isBlank) else BlankText.
 };
 value DeliveryState = WAITING | OBSERVED;
 
 tenant aggregate Invoice[InvoiceId](Title, mut DeliveryState) behavior {
-    modify void markObserved() {
-        self.deliveryState(DeliveryState.OBSERVED);
+    modify void markObserved() vernac {
+        self deliveryState = DeliveryState OBSERVED.
     }
 };
 repository InvoiceRepository for Invoice {}
@@ -70,6 +70,11 @@ listeners instead retain the publisher's current transaction and selection.
 
 ## Follow one delivery
 
+![Tenant context from command through deferred event delivery](../assets/diagrams/tenant-events.svg)
+
+<details markdown="1">
+<summary>Mermaid source</summary>
+
 ```mermaid
 flowchart TD
     A[Publish under verified tenant A] --> B[Commit invoice, payload and receiver job]
@@ -81,6 +86,8 @@ flowchart TD
     F -->|no or receiver failure| H[Roll back local changes]
     H --> I[Clear tenant context and record retry independently]
 ```
+
+</details>
 
 The job stores nullable internal `tenantId`; NULL explicitly means GLOBAL. The payload
 has scope-qualified storage throughout its VO/collection graph. Loading checks the
