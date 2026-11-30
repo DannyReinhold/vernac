@@ -324,6 +324,7 @@ class InboundMvcExecutionTest {
                     var controller = new mvc.adapter.inbound.http.Page(new mvc.usecase.Read(events),
                         new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events), new mvc.usecase.EditData(events), new mvc.usecase.SubmitRows(events), new mvc.usecase.ValidateRows(events));
                     var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/submit");
+                    request.setContentType("application/x-www-form-urlencoded");
                     request.addParameter("title", "parcel");
                     request.setAttribute(org.springframework.web.servlet.DispatcherServlet.OUTPUT_FLASH_MAP_ATTRIBUTE,
                         new org.springframework.web.servlet.FlashMap());
