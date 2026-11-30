@@ -54,7 +54,7 @@ jobs:
             "$VERNAC_S3_TEST_ENDPOINT/minio/health/ready"
       - name: Exercise generated HTTP, providers and deferred delivery
         run: >-
-          mvn -B -ntp -pl examples/document-workspace-scenarios -am
+          mvn -B -ntp -pl examples/document-workspace-scenarios,vernac-runtime-http -am
           -Dtest=VernacScenariosTest,AttachmentLifecycleHttpTest,AttachmentDownloadTest,AbandonedAttachmentSweepTest,ConfiguredAttachmentFileEffectsTest,ClamAvAttachmentScannerTest,ClamAvServiceIT,S3AttachmentStorageTest,S3AttachmentStorageServiceIT,MultipartUploadTest,TenantEventWorkerPostgresTest,InboundMvcExecutionTest
           -Dsurefire.failIfNoSpecifiedTests=false test
       - name: Require real service tests
