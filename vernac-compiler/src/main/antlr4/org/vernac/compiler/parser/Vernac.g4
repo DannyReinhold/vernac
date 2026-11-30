@@ -1,5 +1,14 @@
 grammar Vernac;
 
+@parser::members {
+    // M0 prototype: opt in before parsing a compilation unit.
+    private boolean nativeMethodDefault;
+
+    public void enableNativeMethodDefault() {
+        nativeMethodDefault = true;
+    }
+}
+
 applicationDefinition
     : 'application' name=qualifiedName '{' applicationEntry* '}' EOF
     ;
@@ -142,10 +151,16 @@ javaImports
 
 behaviorMethod
     : (visibility=('public' | 'private') | effect=('read' | 'modify')) returnType=type name=methodName '(' parameterList? ')'
-      ( javaLanguage='java'? javaOpen='{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody )
+      ( javaLanguage='java' javaOpen='{' rawJavaBlock '}'
+      | {!nativeMethodDefault}? javaOpen='{' rawJavaBlock '}'
+      | 'implemented' 'by' implementation=qualifiedName ';'
+      | nativeBehaviorBody[nativeMethodDefault] )
     ;
 
-nativeBehaviorBody : 'vernac' '{' nativeBehaviorStatement+ '}' ;
+nativeBehaviorBody[boolean allowBare]
+    : ('vernac' | {$allowBare}?)
+      '{' nativeBehaviorStatement+ '}'
+    ;
 
 nativeStatementBlock : '{' nativeBehaviorStatement* '}' ;
 
@@ -163,7 +178,7 @@ validationBlock
     ;
 
 validationStatement
-    : 'require' '(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
+    : 'require' 'java'? '(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
     | 'require' predicate=keywordExpression 'else' rejection=typeName ('.' | ';')
     ;
 
@@ -434,7 +449,7 @@ usecaseDefinition
       'behavior' '{' javaImports? usecaseBehaviorMember* '}' ';'?
     ;
 usecaseBehaviorMember
-    : 'execute' (javaLanguage='java'? javaOpen='{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody)
+    : 'execute' (javaLanguage='java'? javaOpen='{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody[false])
     | behaviorMethod
     ;
 

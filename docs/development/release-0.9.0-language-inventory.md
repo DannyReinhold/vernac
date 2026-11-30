@@ -54,3 +54,61 @@ values, with keys such as `query.page`. Template-only generated GET handlers
 constructed `ModelAndView` directly, leaving out `inputs`. The initial MVC
 change routes those handlers through the shared view builder with empty inputs.
 Handwritten controllers still own their model contract.
+
+## M0 evaluator contracts and acceptance owners
+
+The target spellings below are implementation targets. The executable prototype
+keeps ordinary compiler entry points on the transitional behavior until M1.
+
+| Surface | Bindings, result, effects and backend | Target spelling and acceptance owner |
+| --- | --- | --- |
+| Value and collection methods | Receiver and typed arguments, declared result, reads or permitted collection operations. Generated companion. | Bare native statements or `java { ... }`. Compiler behavior fixture for each receiver kind. |
+| Entity and aggregate methods | Receiver and arguments, declared result. Reads and staged modifications are distinct; a command shares its aggregate change context. Generated companion and native program. | Bare native statements or `java { ... }`. Compiler behavior fixture plus runtime rollback/event suite. |
+| Use cases, helpers and listeners | Inputs or event and declared dependencies, declared result or void, operation-specific access and effects. Generated companion under existing application entry points. | Bare native statements or `java { ... }`. Compiler fixtures for helpers, use cases, synchronous and deferred listener dispatch. |
+| Services and outbound methods | Typed arguments and declared dependencies, declared result, effects governed by the entry point. Generated Java companions today. | Bare native statements or `java { ... }`. Compiler and adapter execution tests. |
+| Validation and state rules | Constructor fields or candidate `self`, or application inputs as applicable. Boolean and pure. Native state predicates use a typed interpreter. Legacy expressions lower to Java. | Native `require predicate else Code.`; explicit compatibility form `require java (predicate, "message");`. Preserve the legacy expression grammar and validation semantics. Compiler and runtime invariant tests. |
+| Inbound/outbound DTO, ACL and port mapping | Typed `source`, known mapper names, typed target construction, conversion without application effects. Existing path assignments lower to generated Java. | Keep direct assignments and explicit Java or delegate. Prototype a native computed assignment with the shared expression resolver. Maven adapter execution tests in both directions. |
+| Endpoint bindings, redirects and REST rules | Declared wire inputs, result and response fields as appropriate. Bindings must match target types; conditions are predicates. Generated HTTP/MVC and REST adapters. | Existing path assignments and predicates are Vernac forms. Compiler and Spring execution tests own the boundary fixtures. |
+| Repository predicates and persistence | Model fields and declared query parameters, Boolean query filters, no arbitrary execution. Compiler translates to parameterized SQL. Storage configurations declare shapes and discriminators. | Preserve the restricted declarative syntax. Compiler schema/SQL tests and JDBC execution fixtures own translation and binding. |
+| Views and forms | Model or scoped component/list item, typed paths, no mutations. Generated HTML/Thymeleaf expressions render the resolved model. | Keep existing typed paths and conditions. Compiler view tests and Spring render tests own the expressions; handwritten templates own their separate language. |
+| Scenario actions and assertions | Fixtures and previous results, declared action types, Boolean predicates or expected outcomes. Effectful calls are restricted to action steps. Generated scenario runner. | Keep native keyword expressions and existing declarative steps. Scenario compiler and execution fixtures own the assertions. |
+| Editor and migration | Parse the original and target grammar with source offsets; preserve Java projections only where the language permits them. | LSP/IntelliJ and formatter tests own parity. Migration fixtures own source preservation and compatibility with generated output. |
+
+### Prototype evidence
+
+- `LanguageDefaultPrototypeTest` exercises the parser's isolated native-method
+  default through AST, code generation, JVM compilation and a generated
+  aggregate. An explicitly marked Java method still executes. Unmarked Java
+  does not fall back in prototype mode.
+- The same aggregate exercises a native invariant and an explicitly marked
+  legacy/JVM invariant. Both reject the staged mutation and preserve the
+  previous value. The explicit marker selects the existing restricted
+  expression syntax; it does not add arbitrary Java statements to invariants.
+- The existing `MappingExecutionTest` exercises declarative assignments and
+  computed explicit Java mappings, including normalization and typed target
+  factories. There is still no executable native computed-mapping form.
+  Native expressions need a typed mapper source binding and access to DTO
+  fields, plus target-result checks and a lowering path that preserves
+  optional and patch semantics. Keep this M0 exit item open before freezing
+  computed-mapper syntax.
+
+### 0.8.0 baseline evidence
+
+Reference tag `v0.8.0` (`2e1534a`), Java 21 and Maven 3.9.16.
+Record the baseline separately from the candidate so existing failures remain
+visible.
+
+| Reference | Exercise | Outcome |
+| --- | --- | --- |
+| Spring Boot wizard | Generate the project with the tagged wizard's template writer, including its initial SQL and model snapshot. Test the generated project with published 0.8.0 artifacts. | 9 tests passed. IntelliJ UI and database integration profiles were outside this check. |
+| Document Workspace | Run the generated scenarios from the tagged Maven reactor. | 8 scenarios passed. |
+| Dispatch | Run the tagged standalone example with `-Dvernac.version=0.8.0 test`. | Compiles. Five tests pass and `PlanningTest.movePreservesIdentityAndListOrder` fails with competing aggregate owners for the Stop identity. Treat as a baseline failure when comparing the candidate. |
+| Axiomant | Check the available `main` at `e1fb909`. | This checkout declares Vernac 0.5.0-SNAPSHOT. The 0.8.0 migration checkout and recorded planning request/response flow are still needed. |
+
+Reproduce the tracked example checks from the 0.8.0 checkout:
+
+```sh
+mvn -B -ntp -f examples/dispatch/pom.xml -Dvernac.version=0.8.0 test
+mvn -B -ntp -pl examples/document-workspace-scenarios -am \
+  -Dtest=VernacScenariosTest -Dsurefire.failIfNoSpecifiedTests=false test
+```
