@@ -1,0 +1,211 @@
+---
+title: Vernac 0.9.0 development plan
+---
+
+# 0.9.0 · Vernac as the default language for executable logic
+
+**Release plan, 30 November 2026.** The candidate branch starts from tag
+`v0.8.0` at `2e1534adc1d8c499136e258f40da22f5a011e495`. The release combines
+one deliberate language breaking change with the MVC and tooling findings
+from the Axiomant 0.8.0 upgrade.
+
+## Release contract
+
+Every executable or evaluated construct authored in Vernac defaults to the
+Vernac language. This covers statements, expressions, predicates, and
+computed mappings wherever the DSL allows them. Java and any other supported
+implementation language require explicit opt-in at the implementation site.
+Explicit external implementations retain their existing contract. Imports,
+surrounding declarations, and the shape of a body never select Java implicitly.
+An invalid Vernac body produces a Vernac diagnostic without a second parse in Java.
+
+Declarative constructs keep their purpose and execution constraints. For
+example, a repository predicate still has to translate to SQL, and a view
+condition still has to use its permitted model bindings. Existing native
+declarative assignments and path bindings are already Vernac. Each construct
+that interprets an expression needs an explicit entry in the coverage inventory,
+including constructs whose existing form can be kept. Embedded foreign
+expressions, if supported, must have an explicit language boundary. External
+Thymeleaf files and Java source files remain independently authored artifacts.
+
+## M0 · Inventory and 0.8.0 baseline
+
+- Inventory grammar, AST, validators, generators, interpreter, scenario
+  runner, and tooling. Start with `Vernac.g4` rules for raw Java, native
+  statements, keyword expressions, legacy expressions, and mapping assignments.
+  Record source syntax, language resolution, available symbols, expected type,
+  allowed effects, execution backend, and migration for each row.
+- Cover value object and collection methods, entities, aggregates, domain
+  services, use-case execution and helpers, event/value validation, aggregate
+  invariants, generated and inline adapter mappers, DTO/ACL/port transformations,
+  endpoint arguments and conditions, REST policies, repository predicates and
+  persistence mappings, view expressions, and scenario actions and assertions.
+  Check templates and examples for expression surfaces outside the main grammar.
+- 0.8.0 grammar already distinguishes bare Java method and execute bodies,
+  explicit native bodies, legacy and native validation expressions, and
+  explicit Java adapter mappings. Audit the additional raw-body production
+  independently. Do not infer one migration rule for every grammar production.
+- Capture baseline builds for the wizard output, Dispatch, the document
+  workspace, and an agreed Axiomant checkout. Record the reference planning
+  flow and its request/response behavior before replacing its MVC glue.
+- **Exit:** Review the inventory as a release checklist. Each row has a
+  compatible 0.9.0 spelling and a test owner. Prototype the default and explicit
+  Java forms for one method, one invariant, and one computed adapter mapper.
+  Resolve any expression or code-generation gaps found by the prototype before
+  freezing syntax.
+
+## M1 · Language resolution, native coverage, and migration
+
+- Use a single language-resolution contract across parser, semantic model,
+  generators and editor consumers. Target bare native bodies, explicit
+  `vernac` as a compatible spelling, and explicit `java` where Java is
+  supported. Preserve explicit `implemented by` delegation. Define concrete
+  syntax per construct in M0, including expression-only locations.
+- Share native expression parsing and type rules across contexts. Supply
+  context-specific bindings, expected types, and effect restrictions.
+  Invariants and validation predicates must be pure and cannot bypass aggregate
+  staging, rollback, or event suppression. Adapters need typed local
+  computation and target construction with access to their declared inputs.
+  Restricted evaluators must report unsupported operations at the expression.
+- Provide a dry-run and apply migration command. Resolve the original
+  syntax with 0.8.0 rules, add opt-in markers to legacy Java bodies, and migrate
+  legacy native expression syntax where required. Preserve comments, line
+  endings, explicit markers, imports, and external bindings. Flag ambiguous
+  or unconvertible files with source locations. Compute the edits before
+  writing, detect intervening changes, and make repeated application idempotent.
+  Support reviewing the patch before changing the working tree.
+- Teach Maven, CLI, daemon, warm build/test caches, LSP, IntelliJ, formatter,
+  navigation/debugger, wizard, and MCP source operations about the same
+  semantics. Invalidate old parsed/generated artifacts when language rules
+  change. Document the opt-in escape hatch and migration in the release
+  notes, contracts, and AI references. Use native defaults in examples.
+- **Exit:** Every M0 row has acceptance tests for default Vernac and explicit
+  opt-in where available. Old bare Java gets a migration diagnostic.
+  Migrated 0.8.0 baselines build and retain their behavior under 0.9.0.
+  Verify no-op reruns and an intentionally unmigratable fixture. Re-run
+  invariant rollback tests with rejected parent/child changes and queued
+  events, and check cold/warm and CLI/editor diagnostic parity.
+
+## M2 · MVC diagnostics and form model
+
+- **(a)** In MVC binding validation, report the field and unsupported VO
+  type and show `form String` plus a conversion through its factory.
+  Keep the conversion in the typed adapter/application boundary.
+- **(d)** Report a reserved identifier at its declaration or offending use,
+  with an actionable rename. Map diagnostics from generated Java back to
+  Vernac when applicable. Cover Axiomant's former `from` field and valid
+  contextual keyword uses.
+- **(4)** Validate each redirect branch against its own destination and
+  arguments. Report the branch, destination argument, offending expression
+  and allowed sources (`path`, `query`, `result`) at that argument.
+  Keep supported form references in conditions. Test both branches, a
+  wrong destination parameter, and a rejected `form.origin` argument.
+- **(f), (1), (3)** Establish an empty immutable `inputs` map on normal
+  generated form views and populate it with permitted submitted values on
+  redisplay. Verify index access in a rendered Thymeleaf page and retain
+  filtering of sensitive fields and safe escaping. Document `page` and
+  explicitly named loader models independently of `inputs`. Document
+  `${inputs?.get('x')}` for 0.8.0 and the new null-to-empty migration
+  effect for 0.9.0 templates.
+- **Exit:** Snapshot the actionable diagnostics with their source locations.
+  Render GET and redisplay with missing keys, submitted values, a custom
+  loader attribute, and sensitive fields. Confirm current error bindings,
+  repeated fields and row redisplay still work.
+
+## M3 · MVC request and domain error policies
+
+- **(b)** Extend the existing `when invalid request` policy to opted-in
+  form endpoints whose missing Content-Type currently fails Spring's
+  generated mapping `consumes` check before the handler. Design the
+  transport path in `InboundMvcGenerator` and runtime HTTP together.
+  Detect the absence before form capture and before running the command.
+  Keep 415 for explicitly unsupported media types and preserve the current
+  default for routes without the policy. Preserve multipart handling and
+  mapping specificity. Validate malformed, empty, duplicate and required
+  form inputs separately, preserving valid empty forms where permitted.
+- **(c)** Reuse typed `when rejection` for existing native rejections.
+  Add a common exact-code matching contract for HTTP rules and scenario
+  assertions. Lower `is error "CODE"` or the equivalent HTTP selector to
+  that contract. Prefer structured codes. Support exact full-message
+  equality on `IllegalStateException` for an explicitly declared code
+  as the legacy Axiomant bridge. Document code precedence versus generic
+  validation/domain rejection rules and reject ambiguous policy declarations.
+- **(e)** Retain existing safe rule code and literal public message support.
+  Add an optional message key using the web layer's message resolution.
+  Define a deterministic public fallback when the key is absent or cannot
+  resolve. Add a narrowly scoped resolver for role-specific text if the
+  Axiomant fixture demonstrates a single code needs different wording.
+  Use the authenticated context and existing role rules. Keep exception
+  messages and causes out of responses. Preserve field errors and redisplay.
+- **Exit:** Spring integration tests hit a real mapping with missing,
+  supported and unsupported Content-Type, confirm the command is never
+  invoked for invalid requests, and verify that unknown exceptions still
+  take the technical path. Match `BUDGET_EXHAUSTED` exactly, reject a
+  substring match, and cover typed rejection, localized text, fallback and
+  distinct authorized role presentations where required.
+
+## M4 · Declarative HTML fragments
+
+- **(5)** Add a declarative fragment response for successful endpoints
+  and error policies. Target `respond fragment "view" status 200` or an
+  equivalent extension consistent with existing MVC grammar.
+  Use typed references and model validation for Vernac-owned fragments.
+  Define how explicitly named external templates and fragments are resolved.
+- Reuse render and redisplay model assembly so the response carries the
+  declared model, allowed inputs, and public error details as applicable.
+  Return fragment HTML with its intended status. Define whether an endpoint
+  always returns a fragment or has an explicit full-page alternative.
+  Preserve existing full renders, ordinary redirects, and htmx redirects.
+- **Exit:** Browser-test the Axiomant planning form for success and
+  `BUDGET_EXHAUSTED` using the production htmx response handling. Verify
+  the actual swap and status, preserved input and message, and the missing
+  Content-Type rule. Verify the fragment flow works via a generated MVC
+  adapter without the corresponding handwritten controller and exception
+  translation. Test a bad fragment reference and an incompatible model.
+
+## M5 · Route checks and MCP operation metadata
+
+- **(2)** Validate generated routes at compile time. Distinguish ambiguous
+  mappings from deterministic overlaps using method, path patterns and
+  applicable mapping conditions. Add an opt-in mixed-controller check over
+  effective Spring registrations in a build integration test, including
+  prefixes and inherited or dynamically registered mappings. For
+  `/{pid}/tickets/new` and `/{pid}/tickets/{tid}`, report why the literal
+  path wins as an informational overlap. Report indistinguishable mappings
+  as errors or surface the equivalent Spring startup failure.
+- **(6)** Publish machine-readable no-model-call metadata for warm
+  `check` and `test` through `VernacMcpServer` or its operation
+  descriptors. A CLI invocation by a runner and the corresponding MCP
+  operation must describe the same budget semantics. Scope the assertion
+  to Vernac's own execution. Project test code can have independent
+  side effects, so execution policy stays with the harness. Older clients
+  can ignore the optional metadata.
+- **Exit:** Cover static/variable overlaps, equivalent variable patterns,
+  distinct methods and media types, and mixed Spring controllers. Verify
+  metadata with the bundled MCP client tests and a runner consuming it
+  for both commands, including workspace authorization on test execution.
+
+## M6 · Release candidate verification
+
+- M1 starts after M0. M2 and the independent parts of M5 can proceed once
+  the 0.8.0 baseline is captured. M3 builds on the MVC model contract.
+  M4 depends on M2 and M3. Verify the integrated Axiomant flow before
+  candidate sign-off.
+- Run the repository build and regression suite, wizard builds, editor
+  compatibility checks, example smoke tests, and published-artifact
+  dependency checks. Compare cold and warm check/test results with the
+  0.8.0 baseline and repeat the established warm-path p95 benchmark against
+  its existing target using comparable fixtures and environment.
+- Publish the migration guide with before/after examples for behaviors,
+  invariants and mappers, plus the MVC and MCP contract changes. Validate
+  AI reference examples and update release notes and plugin What's New.
+- Record the grammar inventory, migration diff, Axiomant browser evidence,
+  build/benchmark results and any release blockers on the candidate.
+  Obtain acceptance before merge and perform signing/publication checks
+  through the established Maven Central, GitHub and Marketplace workflows.
+
+The largest uncertainty is native expression coverage across all existing
+evaluators. M0 determines the implementation estimate and the required
+language work. A missing default or migration path in any inventoried
+expression surface blocks release. Mixed-route checking is scoped to
+registrations visible in the Spring context under test.
