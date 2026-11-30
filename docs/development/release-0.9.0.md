@@ -86,6 +86,31 @@ Thymeleaf files and Java source files remain independently authored artifacts.
   invariant rollback tests with rejected parent/child changes and queued
   events, and check cold/warm and CLI/editor diagnostic parity.
 
+### M1 acceptance gate · Optional mutable fields
+
+Axiomant reported 17 assignment errors affecting 15 commands during its
+0.8.0 migration. `NativeValidationCompiler.compileBlock` rejects every
+assignment to an optional field before compiling the right-hand side.
+Treat native writes to `mut T?` as a release blocker for the new language default.
+
+- Support setting a present value from a compatible `T` expression,
+  assigning a compatible `T?` expression with presence preserved, and
+  explicitly clearing the field. Specify the clearing syntax with the
+  native optional-expression contract. Require explicit handling of absence
+  when assigning an optional expression to a required field.
+- Separately check optional native method parameters and results. Command
+  signatures that need an optional parameter must work natively when
+  migrating the Axiomant cases. Keep immutable fields and read behaviors
+  protected, and report incompatible types at the assignment.
+- Use the generated setter and existing aggregate change staging. Test
+  absent → present, present → present, present → absent, and copying an
+  optional value in both states. Confirm invariants see the candidate value.
+  A rejected write must restore the previous state and suppress queued events.
+- Exercise representative cases through the generated command and include
+  compiler diagnostics and editor parity. Re-run the 15 affected Axiomant
+  commands against 0.9.0. Record the result for each command and require
+  that optional field assignments no longer force Java opt-in.
+
 ## M2 · MVC diagnostics and form model
 
 - **(a)** In MVC binding validation, report the field and unsupported VO
