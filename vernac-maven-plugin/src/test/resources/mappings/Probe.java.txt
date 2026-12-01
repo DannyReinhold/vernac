@@ -28,6 +28,8 @@ public final class Probe {
         var rows=ClientMappings.change(Change.of(PatchField.unchanged(),PatchField.set(List.of(Row.of("x",3))))).rows().value().orElseThrow();
         check(rows.equals(List.of(RowCopy.of("x",3))),"patch collection element mapping");
         check(ClientMappings.defaults(Row.of("x",1)).note().isEmpty() && ClientMappings.defaults(Row.of("x",1)).update().isUnchanged(),"omitted optional and patch targets");
+        check(ClientMappings.labelOrFallback(OptionalLabel.of("label", "fallback")).equals("label"),"present optional scalar");
+        check(ClientMappings.labelOrFallback(OptionalLabel.of(null, "fallback")).equals("fallback"),"absent optional scalar");
         var sample = Row.of("sample", 4);
         check(ClientMappings.scaledAmount(sample)==13,"native mapper computation");
         check(ClientMappings.scaledAmount(sample)==ClientMappings.scaledAmountJava(sample),"explicit Java mapper parity");

@@ -20,11 +20,12 @@ class MappingProjectTest {
     @Test void computedMapperUsesDeclaredSourceAndTargetTypesDuringAnalysis() throws Exception {
         model("mapping unknown: String <- Dto { return source unknown. } "
                 + "mapping wrong: int <- Dto { return source required. } "
+                + "mapping patch: String <- Patch { return source text. } "
                 + "mapping optional: String <- Dto { return source maybe. }");
         assertThatThrownBy(() -> new VernacCompiler().analyzeProject(root))
                 .hasMessageContaining("Unknown mapper source field 'unknown'")
                 .hasMessageContaining("does not match the declared target type")
-                .hasMessageContaining("requires a required scalar source field");
+                .hasMessageContaining("requires a non-PATCH scalar source field");
     }
     @Test void mappingNamesAndInvocationGraphAreChecked() throws Exception {
         model("mapping a: Pair <- Pair { first <- source.first; second <- source.second; } mapping a: Pair <- Pair {} mapping b: Pair <- Pair { first <- source.first using noSuchMapping; }");

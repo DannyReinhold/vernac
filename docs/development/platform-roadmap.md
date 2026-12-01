@@ -25,6 +25,17 @@ and the evidence required at release. [0.6.0 views and tests](release-0.6.0.md) 
 Choose the next implementation slice after examining current code and defining its
 contract. These are workstreams, not three simultaneous rewrites.
 
+## Inline Kotlin candidate for 0.9.5 or 1.0.0
+
+Vernac remains the default implementation language. Evaluate explicit
+`kotlin { ... }` bodies as a follow-up to 0.9.0. First verify a Kotlin/JVM
+static implementation through the existing `implemented by` contract.
+For inline support, prove generated Kotlin, Java/Kotlin compilation order,
+incremental invalidation and source-mapped diagnostics across Maven, CLI
+and daemon. Confirm IDE behavior and define the Java ABI and nullability
+rules before committing to a release. Kotlin dependencies are scoped to
+projects that opt in.
+
 ## Complex microservices and event-driven replication
 
 Vernac should support independently deployed services with clear bounded-context
