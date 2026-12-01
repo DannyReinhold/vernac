@@ -8,6 +8,9 @@ import org.vernac.compiler.analyzer.CompilerDiagnostic;
 import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.ast.*;
 import org.vernac.compiler.pipeline.ResolvedProject;
+import org.vernac.compiler.dto.ResolvedSchema;
+import org.vernac.compiler.inbound.ResolvedInbound;
+import org.vernac.compiler.mapping.ResolvedMapping;
 import org.vernac.compiler.pipeline.NativeKeywordMessages;
 import org.vernac.compiler.symbols.ResolvedType;
 import org.vernac.compiler.symbols.TypeSymbol;
@@ -34,6 +37,7 @@ public final class NativeValidationCompiler {
     private final List<LocalSlot> locals;
     private final boolean invocation;
     private final Editor editor;
+    private final ResolvedMapping computedMapping;
 
     public record Reference(SourceLocation source, int width, SourceLocation declaration) { }
 
@@ -62,6 +66,13 @@ public final class NativeValidationCompiler {
     private NativeValidationCompiler(TopLevelDefinition owner, ResolvedProject project,
                                      List<FieldNode> parameters, List<Binding> bindings, List<LocalSlot> locals,
                                      boolean invocation, Editor editor) {
+        this(owner, project, parameters, bindings, locals, invocation, editor, null);
+    }
+
+    private NativeValidationCompiler(TopLevelDefinition owner, ResolvedProject project,
+                                     List<FieldNode> parameters, List<Binding> bindings, List<LocalSlot> locals,
+                                     boolean invocation, Editor editor, ResolvedMapping computedMapping) {
+        this.computedMapping = computedMapping;
         this.owner = owner;
         this.project = project;
         this.parameters = parameters;
@@ -81,6 +92,20 @@ public final class NativeValidationCompiler {
             if (source.external() || (editor != null && editor.cursor() != null
                     && !source.path().toString().equals(editor.cursor().sourceName()))) continue;
             for (var definition : source.unit().definitions()) {
+                var mappings = switch (definition) {
+                    case OutboundAdapterNode adapter -> project.mappings().getOrDefault(adapter, List.of());
+                    case InboundHttpAdapterNode adapter -> Optional.ofNullable(project.inboundAdapters().get(adapter))
+                            .map(ResolvedInbound::mappings).orElse(List.of());
+                    default -> List.<ResolvedMapping>of();
+                };
+                for (var mapping : mappings) {
+                    if (mapping.source().computed().isEmpty()) continue;
+                    try {
+                        compileMapping(definition, project, mapping);
+                    } catch (SemanticValidationException failure) {
+                        diagnostics.addAll(failure.diagnostics());
+                    }
+                }
                 var rules = switch (definition) {
                     case ValueObjectNode value -> value.validations();
                     case EntityNode entity -> entity.validations();
@@ -313,7 +338,41 @@ public final class NativeValidationCompiler {
     private record Typed(CodeBlock program, ResolvedType type, boolean optional) { }
     private record Read(CodeBlock code, FieldNode field) { }
 
+    static CodeBlock compileMapping(TopLevelDefinition owner, ResolvedProject project, ResolvedMapping mapping) {
+        var expression = mapping.source().computed().orElseThrow();
+        if (mapping.input().kind() != ResolvedMapping.Kind.DTO || mapping.target().kind() != ResolvedMapping.Kind.SCALAR)
+            throw error(expression, "Computed mapper prototype requires a DTO source and a scalar result");
+        var compiler = new NativeValidationCompiler(owner, project, List.of(), List.of(), List.of(),
+                false, null, mapping);
+        var result = compiler.resolve(expression);
+        if (result.optional() || !ResolvedJavaTypes.javaType(result.type()).equals(mapping.target().javaType()))
+            throw error(expression, "Computed mapper expression does not match the declared target type");
+        return result.program();
+    }
+
+    private Typed readMappingField(KeywordExpression.UnaryMessage message) {
+        if (!(message.receiver() instanceof KeywordExpression.Name name) || !name.name().equals("source"))
+            throw error(message, "Computed mapper expects a direct source field");
+        var field = computedMapping.input().schema().fields().stream()
+                .filter(candidate -> candidate.source().name().equals(message.selector()))
+                .findFirst().orElseThrow(() -> error(message, "Unknown mapper source field '" + message.selector() + "'"));
+        if (!(field.shape() instanceof ResolvedSchema.Scalar scalar)
+                || field.source().patch() || field.source().type().isOptional())
+            throw error(message, "Computed mapper prototype requires a required scalar source field");
+        return new Typed(CodeBlock.of("$T.access(context -> context.$N())", NativeValidation.class, message.selector()),
+                new ResolvedType.Builtin(scalar.javaType()), false);
+    }
+
     private Typed resolve(KeywordExpression expression) {
+        if (computedMapping != null) {
+            switch (expression) {
+                case KeywordExpression.UnaryMessage message -> { return readMappingField(message); }
+                case KeywordExpression.Literal ignored -> { }
+                case KeywordExpression.Binary ignored -> { }
+                case KeywordExpression.Prefix ignored -> { }
+                default -> throw error(expression, "Computed mapper prototype supports scalar literals, operators and direct source fields");
+            }
+        }
         return switch (expression) {
             case KeywordExpression.Literal literal -> literal(literal);
             case KeywordExpression.Name name -> {

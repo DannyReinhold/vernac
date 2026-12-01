@@ -45,6 +45,11 @@ public final class MappingResolver {
         List<ResolvedMapping> result=new ArrayList<>();
         for(var m:signatures.values()) {
             dependencies.clear();
+            if (m.source().computed().isPresent()) {
+                result.add(m);
+                graph.put(m.source().name(), Set.of());
+                continue;
+            }
             if(m.source().javaBody().isPresent() || m.source().implementation().isPresent()) {
                 validateJava(m);result.add(m);graph.put(m.source().name(),Set.of());continue;
             }

@@ -590,7 +590,8 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
             ctx.mappingAssignment().stream().map(a->new MappingAssignmentNode(toLocation(a),a.target.getText(),
                 List.of(a.path.getText().split("\\.")),Optional.ofNullable(a.mapper).map(ParserRuleContext::getText))).toList(),
             imports,Optional.ofNullable(ctx.rawJavaBlock()).map(this::extractRawSource),
-            Optional.ofNullable(ctx.implementation).map(ParserRuleContext::getText));
+            Optional.ofNullable(ctx.implementation).map(ParserRuleContext::getText),
+            Optional.ofNullable(ctx.computed).map(this::keyword));
     }
     public SchemaNode visitSchemaDefinition(VernacParser.SchemaDefinitionContext ctx) {
         var fields=ctx.schemaField().stream().map(f->{

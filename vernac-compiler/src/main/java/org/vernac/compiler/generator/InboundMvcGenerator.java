@@ -160,6 +160,7 @@ public final class InboundMvcGenerator {
                     new MappingGenerator()
                             .generate(
                                     adapter.name(),
+                                    adapter,
                                     pkg + ".mapping",
                                     unit,
                                     project,

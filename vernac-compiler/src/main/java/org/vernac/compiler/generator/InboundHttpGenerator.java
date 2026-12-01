@@ -62,7 +62,7 @@ public final class InboundHttpGenerator {
         BehaviorGenerator.addDebugFingerprint(builder,file(pkg,builder),unit,project);
         var files=new ArrayList<JavaFile>();files.add(file(pkg,builder));files.add(file(pkg,advice));
         if(!plan.schemas().isEmpty())files.add(new DtoGenerator().generate(adapter.name(),pkg+".dto",plan.schemas()));
-        if(!plan.mappings().isEmpty())files.addAll(new MappingGenerator().generate(adapter.name(),pkg+".mapping",unit,project,plan.mappings()));
+        if(!plan.mappings().isEmpty())files.addAll(new MappingGenerator().generate(adapter.name(),adapter,pkg+".mapping",unit,project,plan.mappings()));
         return List.copyOf(files);
     }
     private void addRules(MethodSpec.Builder method,List<InboundHttpAdapterNode.ErrorRule> rules,ResolvedProject project) {
