@@ -5,7 +5,7 @@ title: Vernac 0.9.0 language coverage inventory
 # 0.9.0 language coverage inventory
 
 This is the initial source audit on v0.8.0. The M0 exit still requires
-an executable method, invariant, and mapper prototype and the Axiomant baseline.
+the Axiomant migration baseline. Prototype evidence is recorded below.
 
 | Surface | 0.8.0 entry point | 0.9.0 migration and acceptance |
 | --- | --- | --- |
@@ -84,13 +84,15 @@ keeps ordinary compiler entry points on the transitional behavior until M1.
   legacy/JVM invariant. Both reject the staged mutation and preserve the
   previous value. The explicit marker selects the existing restricted
   expression syntax; it does not add arbitrary Java statements to invariants.
-- The existing `MappingExecutionTest` exercises declarative assignments and
-  computed explicit Java mappings, including normalization and typed target
-  factories. There is still no executable native computed-mapping form.
-  Native expressions need a typed mapper source binding and access to DTO
-  fields, plus target-result checks and a lowering path that preserves
-  optional and patch semantics. Keep this M0 exit item open before freezing
-  computed-mapper syntax.
+- `MappingExecutionTest` exercises equivalent computed native and explicitly
+  marked Java mappers through their generated mapping methods:
+  `mapping scaledAmount: int <- Row { return source amount * 3 + 1. }`.
+  The prototype uses the native expression type checker and runtime. It binds
+  direct required scalar DTO fields and checks the declared scalar result.
+  Wrong result types, unknown fields and optional reads are compiler errors.
+  Nested values, optional/PATCH semantics, and computed structured targets
+  remain M1 work before freezing the mapping syntax. Existing declarative
+  assignments and Java/delegate forms remain available.
 
 ### 0.8.0 baseline evidence
 

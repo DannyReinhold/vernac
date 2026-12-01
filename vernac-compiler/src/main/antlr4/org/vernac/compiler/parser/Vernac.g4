@@ -371,7 +371,7 @@ restBinding
 
 mappingDefinition
     : 'mapping' name=methodName ':' targetType=pageType '<-' sourceType=pageType
-      ('{' (mappingAssignment* | javaImports? 'java' '{' rawJavaBlock '}') '}'
+      ('{' (mappingAssignment* | 'return' computed=keywordExpression '.' | javaImports? 'java' '{' rawJavaBlock '}') '}'
        | 'implemented' 'by' implementation=qualifiedName ';')
     ;
 mappingAssignment

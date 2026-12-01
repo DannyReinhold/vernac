@@ -17,6 +17,15 @@ class MappingProjectTest {
             .hasMessageContaining("No exact conversion").hasMessageContaining("Unknown target field")
             .hasMessageContaining("Required target field").hasMessageContaining("Unknown source field");
     }
+    @Test void computedMapperUsesDeclaredSourceAndTargetTypesDuringAnalysis() throws Exception {
+        model("mapping unknown: String <- Dto { return source unknown. } "
+                + "mapping wrong: int <- Dto { return source required. } "
+                + "mapping optional: String <- Dto { return source maybe. }");
+        assertThatThrownBy(() -> new VernacCompiler().analyzeProject(root))
+                .hasMessageContaining("Unknown mapper source field 'unknown'")
+                .hasMessageContaining("does not match the declared target type")
+                .hasMessageContaining("requires a required scalar source field");
+    }
     @Test void mappingNamesAndInvocationGraphAreChecked() throws Exception {
         model("mapping a: Pair <- Pair { first <- source.first; second <- source.second; } mapping a: Pair <- Pair {} mapping b: Pair <- Pair { first <- source.first using noSuchMapping; }");
         assertThatThrownBy(()->new VernacCompiler().compileProject(root)).hasMessageContaining("Duplicate mapping name").hasMessageContaining("Unknown adapter-local mapping");
