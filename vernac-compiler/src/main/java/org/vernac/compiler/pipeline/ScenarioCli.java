@@ -47,9 +47,10 @@ public final class ScenarioCli {
             }
             if (args[0].equals("migrate-java-bodies")) {
                 var migration = new JavaBodyMigration();
-                if (args.length >= 3 && args[1].equals("--preview")) {
+                if (args.length >= 3 && Set.of("--preview", "--apply").contains(args[1])) {
                     var roots = Arrays.stream(args, 2, args.length).map(Path::of).toList();
-                    write(output, migration.preview(roots));
+                    var preview = migration.preview(roots);
+                    write(output, args[1].equals("--apply") ? migration.apply(preview) : preview);
                     return 0;
                 }
                 if (args.length != 2 || args[1].startsWith("--")) return usage(output);
@@ -230,7 +231,7 @@ public final class ScenarioCli {
                 "Usage: vernac <check [--warm]|test [--warm]|daemon|mcp> [workspace [domain|mvc|postgres]]"
                         + " [--scenario <id> | --opaque-change (warm affected tests only) | --agent-role <name> [--agent-policy <file>] (MCP only)] or vernac build [--dev] [workspace]"
                         + " or vernac model <list|describe|relationships> [--workspace <path>] [--profile <profile>] [--symbol <id>] [filters]"
-                        + " or vernac migrate-java-bodies <source.vernac> | --preview <source-root> [source-root...]"));
+                        + " or vernac migrate-java-bodies <source.vernac> | [--preview|--apply] <source-root> [source-root...]"));
         return 2;
     }
 

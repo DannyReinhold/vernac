@@ -178,7 +178,7 @@ validationBlock
     ;
 
 validationStatement
-    : 'require' 'java'? '(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
+    : 'require' javaLanguage='java'? javaOpen='(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
     | 'require' predicate=keywordExpression 'else' rejection=typeName ('.' | ';')
     ;
 

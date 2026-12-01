@@ -15,7 +15,11 @@ import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.parser.VernacBaseVisitor;
 import org.vernac.compiler.parser.VernacParser;
 
-/** Qualifies bodies that the 0.8 grammar interpreted as implicit Java. */
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
+import static java.nio.file.StandardCopyOption.COPY_ATTRIBUTES;
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
+
+/** Qualifies legacy Java bodies and validation expressions. */
 final class JavaBodyMigration {
     record Change(String path, String originalSource, String migratedSource) { }
 
@@ -47,6 +51,42 @@ final class JavaBodyMigration {
         }
         if (!diagnostics.isEmpty()) throw new SemanticValidationException(diagnostics);
         return new Preview(paths.size(), changes);
+    }
+
+    record Applied(int filesScanned, List<String> changedFiles) { }
+
+    Applied apply(Preview preview) throws IOException {
+        for (var change : preview.changes()) verifyOriginal(change);
+
+        var applied = new ArrayList<String>();
+        for (var change : preview.changes()) {
+            var path = Path.of(change.path());
+            try {
+                var staged = Files.createTempFile(path.getParent(), ".vernac-migration-", ".tmp");
+                try {
+                    Files.copy(path, staged, REPLACE_EXISTING, COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+                    if (!Files.isRegularFile(staged, LinkOption.NOFOLLOW_LINKS))
+                        throw new IOException("Migration input stopped being a regular file: " + path);
+                    Files.writeString(staged, change.migratedSource());
+                    verifyOriginal(change);
+                    Files.move(staged, path, ATOMIC_MOVE, REPLACE_EXISTING);
+                    applied.add(change.path());
+                } finally {
+                    Files.deleteIfExists(staged);
+                }
+            } catch (IOException failure) {
+                throw new IOException("Migration stopped at " + path + ". Applied files: " + applied
+                        + ". " + failure.getMessage(), failure);
+            }
+        }
+        return new Applied(preview.filesScanned(), List.copyOf(applied));
+    }
+
+    private static void verifyOriginal(Change change) throws IOException {
+        var path = Path.of(change.path());
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+                || !Files.readString(path).equals(change.originalSource()))
+            throw new IOException("Migration input changed since preview: " + path);
     }
 
     String rewrite(String sourceName, String source) {
@@ -93,6 +133,12 @@ final class JavaBodyMigration {
         public Void visitUsecaseBehaviorMember(VernacParser.UsecaseBehaviorMemberContext member) {
             qualify(member.javaLanguage, member.javaOpen);
             return member.behaviorMethod() == null ? null : visit(member.behaviorMethod());
+        }
+
+        @Override
+        public Void visitValidationStatement(VernacParser.ValidationStatementContext rule) {
+            qualify(rule.javaLanguage, rule.javaOpen);
+            return null;
         }
 
         private void qualify(Token language, Token openingBrace) {
