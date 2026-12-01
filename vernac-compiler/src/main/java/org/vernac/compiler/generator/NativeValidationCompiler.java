@@ -367,7 +367,10 @@ public final class NativeValidationCompiler {
     private Typed resolve(KeywordExpression expression) {
         if (computedMapping != null) {
             switch (expression) {
-                case KeywordExpression.UnaryMessage message -> { return readMappingField(message); }
+                case KeywordExpression.UnaryMessage message -> {
+                    if (message.receiver() instanceof KeywordExpression.Name name && name.name().equals("source"))
+                        return readMappingField(message);
+                }
                 case KeywordExpression.Literal ignored -> { }
                 case KeywordExpression.Binary ignored -> { }
                 case KeywordExpression.Prefix ignored -> { }
@@ -388,7 +391,7 @@ public final class NativeValidationCompiler {
             case KeywordExpression.Message message -> readMessage(message);
             case KeywordExpression.UnaryMessage message -> {
                 if (atCursor(message.location())) completeReceiver(message.receiver(), MethodNode.Mode.READ);
-                var constant = enumConstant(message);
+                var constant = computedMapping == null ? enumConstant(message) : null;
                 if (constant != null) yield constant;
                 if (message.selector().equals(NativeKeywordMessages.AS_DECIMAL)) {
                     var operand = scalarReceiver(message.receiver());
@@ -408,6 +411,8 @@ public final class NativeValidationCompiler {
                                 message.selector().equals("isBlank") ? BOOL : INT, false);
                     }
                 }
+                if (computedMapping != null)
+                    throw error(message, "Unsupported scalar operation in computed mapping: " + message.selector());
                 if (owner instanceof UseCaseNode && computedReceiver(message.receiver()))
                     yield computedField(message);
                 if (owner instanceof UseCaseNode && message.selector().equals("persistedVersion")) {
