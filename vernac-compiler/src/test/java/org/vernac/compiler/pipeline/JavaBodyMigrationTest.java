@@ -80,6 +80,39 @@ class JavaBodyMigrationTest {
     }
 
     @Test
+    void appliesLegacyValidationMarkersAndCanBeRerun(@TempDir Path root) throws Exception {
+        var file = root.resolve("model.vernac");
+        String source = """
+                namespace example;
+                value Name(String) validates {
+                    require /* preserve */ (!self.string().isBlank(), "Required");
+                    require java (self.string().length() < 30, "Too long");
+                    require self string length > 0 else EmptyName.
+                } behavior {
+                    public String copyName() { return self.string(); }
+                };
+                """;
+        Files.writeString(file, source);
+        var preview = migration.preview(List.of(root));
+        assertEquals(List.of(file.toString()), migration.apply(preview).changedFiles());
+        assertEquals(source.replace("/* preserve */ (", "/* preserve */ java (")
+                        .replace("copyName() {", "copyName() java {"), Files.readString(file));
+        assertTrue(migration.apply(migration.preview(List.of(root))).changedFiles().isEmpty());
+    }
+
+    @Test
+    void stalePreviewLeavesAllSourcesIntact(@TempDir Path root) throws Exception {
+        String legacy = "namespace example; usecase Refresh() behavior { execute{} };";
+        var first = Files.writeString(root.resolve("a.vernac"), legacy);
+        var second = Files.writeString(root.resolve("b.vernac"), legacy);
+        var preview = migration.preview(List.of(root));
+        Files.writeString(second, legacy + "\n// Concurrent change");
+        assertThrows(java.io.IOException.class, () -> migration.apply(preview));
+        assertEquals(legacy, Files.readString(first));
+        assertEquals(legacy + "\n// Concurrent change", Files.readString(second));
+    }
+
+    @Test
     void generatesNoCandidateForInvalidSource() {
         var failure = assertThrows(SemanticValidationException.class,
                 () -> migration.rewrite("broken.vernac", "namespace example; usecase Broken("));

@@ -41,7 +41,7 @@ vernac migrate-java-bodies source.vernac > source.migrated.vernac
 
 The command parses the file using the transitional grammar and writes the
 candidate source to standard output. It qualifies legacy Java method and
-execute bodies, preserves already qualified bodies and delegates, and reports
+execute bodies and marks legacy validation expressions as `require java (...)`, preserves already qualified bodies and delegates, and reports
 syntax errors with source locations. Keep the output path separate from the
 input path.
 
@@ -56,8 +56,14 @@ with each changed file's absolute path, original source, and migrated source.
 Overlapping roots are deduplicated. Syntax diagnostics across all scanned files
 prevent a partial preview. The command leaves the input files intact. Pass model
 source roots only, since scenario files use a separate grammar and have no Java
-bodies to qualify. Project-wide application and migration of legacy validation
-expressions remain part of M1.
+bodies to qualify.
+
+Use `--apply` with the same roots after reviewing the preview. It recomputes
+the preview from disk, checks for intervening edits, and atomically replaces
+each changed file. Run it with a clean working tree and without concurrent
+editors. The batch is not a filesystem transaction. If a replacement fails,
+the command lists the completed replacements and can be rerun. Already
+qualified bodies and validations are unchanged on a second run.
 
 ## MVC baseline correction
 
