@@ -2,14 +2,53 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vernac.compiler.pipeline;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeSet;
 import org.antlr.v4.runtime.Token;
+import org.vernac.compiler.analyzer.CompilerDiagnostic;
+import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.parser.VernacBaseVisitor;
 import org.vernac.compiler.parser.VernacParser;
 
 /** Qualifies bodies that the 0.8 grammar interpreted as implicit Java. */
 final class JavaBodyMigration {
+    record Change(String path, String originalSource, String migratedSource) { }
+
+    record Preview(int filesScanned, List<Change> changes) {
+        Preview {
+            changes = List.copyOf(changes);
+        }
+    }
+
+    Preview preview(List<Path> sourceRoots) throws IOException {
+        var paths = new TreeSet<Path>();
+        for (var root : sourceRoots) {
+            var absolute = root.toAbsolutePath().normalize();
+            if (!Files.isDirectory(absolute, LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Vernac source root is not a directory: " + absolute);
+            paths.addAll(VernacProjectLoader.sourceFiles(absolute));
+        }
+        var changes = new ArrayList<Change>();
+        var diagnostics = new ArrayList<CompilerDiagnostic>();
+        for (var path : paths) {
+            String source = Files.readString(path);
+            try {
+                String migrated = rewrite(path.toString(), source);
+                if (!source.equals(migrated))
+                    changes.add(new Change(path.toString(), source, migrated));
+            } catch (SemanticValidationException invalid) {
+                diagnostics.addAll(invalid.diagnostics());
+            }
+        }
+        if (!diagnostics.isEmpty()) throw new SemanticValidationException(diagnostics);
+        return new Preview(paths.size(), changes);
+    }
+
     String rewrite(String sourceName, String source) {
         var tree = new VernacSourceParser().parser(sourceName, source).compilationUnit();
         var insertions = new ArrayList<Integer>();

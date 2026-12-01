@@ -12,6 +12,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
 
@@ -45,9 +46,15 @@ public final class ScenarioCli {
                 }
             }
             if (args[0].equals("migrate-java-bodies")) {
-                if (args.length != 2) return usage(output);
+                var migration = new JavaBodyMigration();
+                if (args.length >= 3 && args[1].equals("--preview")) {
+                    var roots = Arrays.stream(args, 2, args.length).map(Path::of).toList();
+                    write(output, migration.preview(roots));
+                    return 0;
+                }
+                if (args.length != 2 || args[1].startsWith("--")) return usage(output);
                 var file = Path.of(args[1]);
-                output.print(new JavaBodyMigration().rewrite(file.toString(), Files.readString(file)));
+                output.print(migration.rewrite(file.toString(), Files.readString(file)));
                 output.flush();
                 return 0;
             }
@@ -223,7 +230,7 @@ public final class ScenarioCli {
                 "Usage: vernac <check [--warm]|test [--warm]|daemon|mcp> [workspace [domain|mvc|postgres]]"
                         + " [--scenario <id> | --opaque-change (warm affected tests only) | --agent-role <name> [--agent-policy <file>] (MCP only)] or vernac build [--dev] [workspace]"
                         + " or vernac model <list|describe|relationships> [--workspace <path>] [--profile <profile>] [--symbol <id>] [filters]"
-                        + " or vernac migrate-java-bodies <source.vernac>"));
+                        + " or vernac migrate-java-bodies <source.vernac> | --preview <source-root> [source-root...]"));
         return 2;
     }
 

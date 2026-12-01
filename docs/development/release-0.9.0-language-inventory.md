@@ -43,7 +43,20 @@ The command parses the file using the transitional grammar and writes the
 candidate source to standard output. It qualifies legacy Java method and
 execute bodies, preserves already qualified bodies and delegates, and reports
 syntax errors with source locations. Keep the output path separate from the
-input path. Project-wide application and migration of legacy validation
+input path.
+
+For a workspace or several modules, provide the model source roots:
+
+```sh
+vernac migrate-java-bodies --preview module-a/src/main/vernac module-b/src/main/vernac
+```
+
+The preview is JSON containing `filesScanned` and an ordered `changes` list
+with each changed file's absolute path, original source, and migrated source.
+Overlapping roots are deduplicated. Syntax diagnostics across all scanned files
+prevent a partial preview. The command leaves the input files intact. Pass model
+source roots only, since scenario files use a separate grammar and have no Java
+bodies to qualify. Project-wide application and migration of legacy validation
 expressions remain part of M1.
 
 ## MVC baseline correction
