@@ -357,10 +357,11 @@ public final class NativeValidationCompiler {
                 .filter(candidate -> candidate.source().name().equals(message.selector()))
                 .findFirst().orElseThrow(() -> error(message, "Unknown mapper source field '" + message.selector() + "'"));
         if (!(field.shape() instanceof ResolvedSchema.Scalar scalar)
-                || field.source().patch() || field.source().type().isOptional())
-            throw error(message, "Computed mapper prototype requires a required scalar source field");
-        return new Typed(CodeBlock.of("$T.access(context -> context.$N())", NativeValidation.class, message.selector()),
-                new ResolvedType.Builtin(scalar.javaType()), false);
+                || field.source().patch())
+            throw error(message, "Computed mapping requires a non-PATCH scalar source field");
+        return new Typed(CodeBlock.of("$T.access(context -> $L.$N())",
+                        NativeValidation.class, context(bindings.size()), message.selector()),
+                new ResolvedType.Builtin(scalar.javaType()), field.source().type().isOptional());
     }
 
     private Typed resolve(KeywordExpression expression) {
@@ -370,7 +371,9 @@ public final class NativeValidationCompiler {
                 case KeywordExpression.Literal ignored -> { }
                 case KeywordExpression.Binary ignored -> { }
                 case KeywordExpression.Prefix ignored -> { }
-                default -> throw error(expression, "Computed mapper prototype supports scalar literals, operators and direct source fields");
+                case KeywordExpression.Match ignored -> { }
+                case KeywordExpression.Name ignored -> { }
+                default -> throw error(expression, "Computed mapping supports scalar expressions, direct source fields and match");
             }
         }
         return switch (expression) {
@@ -677,7 +680,8 @@ public final class NativeValidationCompiler {
 
     private void checkBindingName(KeywordExpression.Name binding) {
         String name = binding.name();
-        if (name.equals("self") || !org.vernac.language.VernacNames.isIdentifier(name) || hasBinding(name)
+        if (name.equals("self") || computedMapping != null && name.equals("source")
+                || !org.vernac.language.VernacNames.isIdentifier(name) || hasBinding(name)
                 || owner instanceof UseCaseNode useCase && (name.equals("events")
                         || useCase.injections().stream().anyMatch(field -> field.name().equals(name)))) {
             throw error(binding, "Invalid or duplicate native binding '" + name + "'");
@@ -694,8 +698,8 @@ public final class NativeValidationCompiler {
         checkBindingName(expression.binding());
         var nested = new java.util.ArrayList<>(bindings);
         nested.add(new Binding(expression.binding().name(), optional.type()));
-        var present = new NativeValidationCompiler(owner, project, parameters, nested, locals, invocation, editor)
-                .resolve(expression.onPresent());
+        var present = new NativeValidationCompiler(owner, project, parameters, nested, locals, invocation, editor,
+                computedMapping).resolve(expression.onPresent());
         var absent = resolve(expression.onAbsent());
         if (!present.type().equals(absent.type()) || present.optional() != absent.optional())
             throw error(expression.onAbsent(), "Match alternatives must have the same type and optionality");

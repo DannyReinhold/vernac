@@ -42,6 +42,10 @@ adapter Client implements Remote {
     mapping copyRow: RowCopy <- Row { text <- source.text; amount <- source.amount; }
     mapping defaults: Defaults <- Row { }
     mapping scaledAmount: int <- Row { return source amount * 3 + 1. }
+    schema OptionalLabel(String? label, String fallback);
+    mapping labelOrFallback: String <- OptionalLabel {
+        return match (source label) { present label => label, absent => source fallback }.
+    }
     mapping scaledAmountJava: int <- Row { java { return source.amount() * 3 + 1; } }
     mapping manualRow: Row <- Item {
         java imports { mapdemo.adapter.outbound.dto.ClientDtos.Row; }

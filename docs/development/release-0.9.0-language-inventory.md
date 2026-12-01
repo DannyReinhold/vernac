@@ -109,9 +109,11 @@ keeps ordinary compiler entry points on the transitional behavior until M1.
   marked Java mappers through their generated mapping methods:
   `mapping scaledAmount: int <- Row { return source amount * 3 + 1. }`.
   The prototype uses the native expression type checker and runtime. It binds
-  direct required scalar DTO fields and checks the declared scalar result.
-  Wrong result types, unknown fields and optional reads are compiler errors.
-  Nested values, optional/PATCH semantics, and computed structured targets
+  direct scalar DTO fields and checks the declared scalar result. Use
+  `match (source label) { present label => label, absent => source fallback }`
+  to handle an optional field. Wrong result types, unknown fields, and
+  unchecked optional results are compiler errors.
+  Nested values, PATCH semantics, and computed structured targets
   remain M1 work before freezing the mapping syntax. Existing declarative
   assignments and Java/delegate forms remain available.
 
