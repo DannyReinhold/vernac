@@ -96,9 +96,11 @@ keeps ordinary compiler entry points on the transitional behavior until M1.
 ### Prototype evidence
 
 - `LanguageDefaultPrototypeTest` exercises the parser's isolated native-method
-  default through AST, code generation, JVM compilation and a generated
-  aggregate. An explicitly marked Java method still executes. Unmarked Java
-  does not fall back in prototype mode.
+  default through AST, code generation, JVM compilation and generated
+  aggregate and use-case entry points. Explicitly marked Java methods and
+  execute bodies still run. The same prototype mode requires the Java marker
+  for old validation expressions. The legacy migration still uses the
+  transitional grammar and produces source the prototype mode accepts.
 - The same aggregate exercises a native invariant and an explicitly marked
   legacy/JVM invariant. Both reject the staged mutation and preserve the
   previous value. The explicit marker selects the existing restricted

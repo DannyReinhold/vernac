@@ -2,10 +2,10 @@ grammar Vernac;
 
 @parser::members {
     // M0 prototype: opt in before parsing a compilation unit.
-    private boolean nativeMethodDefault;
+    private boolean nativeBodyDefault;
 
-    public void enableNativeMethodDefault() {
-        nativeMethodDefault = true;
+    public void enableNativeBodyDefault() {
+        nativeBodyDefault = true;
     }
 }
 
@@ -152,9 +152,9 @@ javaImports
 behaviorMethod
     : (visibility=('public' | 'private') | effect=('read' | 'modify')) returnType=type name=methodName '(' parameterList? ')'
       ( javaLanguage='java' javaOpen='{' rawJavaBlock '}'
-      | {!nativeMethodDefault}? javaOpen='{' rawJavaBlock '}'
+      | {!nativeBodyDefault}? javaOpen='{' rawJavaBlock '}'
       | 'implemented' 'by' implementation=qualifiedName ';'
-      | nativeBehaviorBody[nativeMethodDefault] )
+      | nativeBehaviorBody[nativeBodyDefault] )
     ;
 
 nativeBehaviorBody[boolean allowBare]
@@ -178,7 +178,7 @@ validationBlock
     ;
 
 validationStatement
-    : 'require' javaLanguage='java'? javaOpen='(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
+    : 'require' (javaLanguage='java' | {!nativeBodyDefault}?) javaOpen='(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
     | 'require' predicate=keywordExpression 'else' rejection=typeName ('.' | ';')
     ;
 
@@ -449,7 +449,10 @@ usecaseDefinition
       'behavior' '{' javaImports? usecaseBehaviorMember* '}' ';'?
     ;
 usecaseBehaviorMember
-    : 'execute' (javaLanguage='java'? javaOpen='{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody[false])
+    : 'execute' (javaLanguage='java' javaOpen='{' rawJavaBlock '}'
+      | {!nativeBodyDefault}? javaOpen='{' rawJavaBlock '}'
+      | 'implemented' 'by' implementation=qualifiedName ';'
+      | nativeBehaviorBody[nativeBodyDefault])
     | behaviorMethod
     ;
 

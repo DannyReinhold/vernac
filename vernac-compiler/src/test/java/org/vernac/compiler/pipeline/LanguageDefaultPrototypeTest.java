@@ -23,13 +23,19 @@ class LanguageDefaultPrototypeTest {
                 modify void change(Count next) { self count = next. }
                 read int current() java { return self.count().intValue(); }
             };
+            usecase ReadCount(Count) returns Count behavior {
+                execute { return count. }
+            };
+            usecase ReadCountJava(Count) returns Count behavior {
+                execute java { return count; }
+            };
             """;
 
     @Test
     void nativeDefaultAndExplicitJavaRunThroughTheGeneratedAggregate() throws Exception {
         var source = new VernacSourceParser();
         var parser = source.parser("prototype.vernac", MODEL);
-        parser.enableNativeMethodDefault();
+        parser.enableNativeBodyDefault();
         var tree = parser.compilationUnit();
         source.validateNames("prototype.vernac", tree);
         var unit = new AstBuilderVisitor("prototype.vernac").visitCompilationUnit(tree);
@@ -43,6 +49,15 @@ class LanguageDefaultPrototypeTest {
         var instance = type.getMethod("create", count).invoke(null, of.invoke(null, 1));
         var change = type.getMethod("change", count);
         var current = type.getMethod("current");
+        var handlers = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var input = of.invoke(null, 5);
+        for (String useCaseName : new String[]{"ReadCount", "ReadCountJava"}) {
+            var useCase = output.loadClass("baseline.usecase." + useCaseName);
+            var caller = useCase.getConstructor(org.springframework.beans.factory.ObjectProvider.class)
+                    .newInstance(handlers);
+            assertSame(input, useCase.getMethod("execute", count).invoke(caller, input));
+        }
         change.invoke(instance, of.invoke(null, 4));
         assertEquals(4, current.invoke(instance));
         for (int rejected : new int[]{-1, 11}) {
@@ -53,9 +68,28 @@ class LanguageDefaultPrototypeTest {
     }
 
     @Test
-    void prototypeModeDoesNotFallBackToJavaForAnUnmarkedMethod() {
-        var parser = new VernacSourceParser().parser("prototype.vernac", MODEL.replace("current() java", "current()"));
-        parser.enableNativeMethodDefault();
-        assertThrows(SemanticValidationException.class, parser::compilationUnit);
+    void migrationMakesLegacyUseCasesAndValidationsExplicitBeforeParsingWithNativeDefault() {
+        var legacy = MODEL.replace("change(Count next) { self count = next. }",
+                        "change(Count next) { self.count(next); }")
+                .replace("execute { return count. }", "execute { return count; }")
+                .replace("require java (", "require (");
+        var migrated = new JavaBodyMigration().rewrite("legacy.vernac", legacy);
+        assertTrue(migrated.contains("execute java { return count; }"));
+        assertTrue(migrated.contains("require java (self.count()"));
+        var parser = new VernacSourceParser().parser("migrated.vernac", migrated);
+        parser.enableNativeBodyDefault();
+        assertDoesNotThrow(parser::compilationUnit);
+    }
+
+    @Test
+    void prototypeModeDoesNotFallBackToJavaForUnmarkedBodiesOrValidations() {
+        for (String invalid : java.util.List.of(
+                MODEL.replace("current() java", "current()"),
+                MODEL.replace("execute java { return count; }", "execute { return count; }"),
+                MODEL.replace("require java (", "require ("))) {
+            var parser = new VernacSourceParser().parser("prototype.vernac", invalid);
+            parser.enableNativeBodyDefault();
+            assertThrows(SemanticValidationException.class, parser::compilationUnit);
+        }
     }
 }
