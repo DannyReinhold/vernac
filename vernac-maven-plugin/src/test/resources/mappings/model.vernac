@@ -46,6 +46,9 @@ adapter Client implements Remote {
     mapping labelOrFallback: String <- OptionalLabel {
         return match (source label) { present label => label, absent => source fallback }.
     }
+    mapping labelLength: int <- OptionalLabel {
+        return match (source label) { present label => label length, absent => source fallback length }.
+    }
     mapping scaledAmountJava: int <- Row { java { return source.amount() * 3 + 1; } }
     mapping manualRow: Row <- Item {
         java imports { mapdemo.adapter.outbound.dto.ClientDtos.Row; }
