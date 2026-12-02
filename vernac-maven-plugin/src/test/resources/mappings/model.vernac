@@ -1,6 +1,6 @@
 namespace mapdemo;
 id ProductId;
-value Title(String) validates { require(!self.string().isBlank(), "Title is required"); };
+value Title(String) validates { require java (!self.string().isBlank(), "Title is required"); };
 value Quantity(int);
 value Item(Title, Quantity) list Items;
 value Package(Title title, Items items, Title? note, ProductId productId);
@@ -18,7 +18,7 @@ adapter Client implements Remote {
         note <- source.note;
         identifier <- source.productId;
     }
-    behavior { public void ping() {} }
+    behavior { public void ping() java {} }
     schema Payload(String label, list<Row> rows, String? note, UUID identifier);
     schema Row(String text, int amount);
     schema Change(patch String? text, patch list<Row>? rows);

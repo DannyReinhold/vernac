@@ -28,7 +28,7 @@ adapter LocalCatalog implements CatalogSource {
             example.catalog.adapter.outbound.mapping.LocalCatalogMappings;
             java.util.List;
         }
-        public Catalog load() {
+        public Catalog load() java {
             var payload = CatalogPayload.of(List.of(ItemPayload.of("Notebook", 2)));
             return LocalCatalogMappings.toCatalog(payload);
         }
