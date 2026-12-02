@@ -43,8 +43,8 @@ class VernacTypeNavigationTest {
         source("model", "services", """
                 value Title(String);
                 service Planning behavior {
-                    public Title choose(Title) { return title; }
-                    public String choose(String text) { return text; }
+                    public Title choose(Title) java { return title; }
+                    public String choose(String text) java { return text; }
                 }
                 """);
         assertEquals("Planning", selected(find("model.domain.Planning", Map.of()).orElseThrow(), Map.of()));
@@ -141,9 +141,9 @@ class VernacTypeNavigationTest {
     @Test void overloadedBehaviorUsesExactResolvedParameterTypes() throws Exception {
         Path file = source("model", "name", """
                 value Name(String) behavior {
-                    public String show(int count) { return self.string(); }
-                    public String show(Integer count) { return self.string(); }
-                    public String choose(String? candidate) { return self.string(); }
+                    public String show(int count) java { return self.string(); }
+                    public String show(Integer count) java { return self.string(); }
+                    public String choose(String? candidate) java { return self.string(); }
                 };
                 """);
         String text = Files.readString(file);
@@ -159,8 +159,8 @@ class VernacTypeNavigationTest {
         source("model", "name", """
                 import other.Reason;
                 value Name(String) behavior {
-                    public String explain(Reason reason) { return self.string(); }
-                    public String describe(other.Reason reason) { return self.string(); }
+                    public String explain(Reason reason) java { return self.string(); }
+                    public String describe(other.Reason reason) java { return self.string(); }
                 };
                 """);
         assertTrue(member("model.domain.Name", "explain", List.of("other.domain.Reason"), Map.of()).isPresent());
@@ -172,12 +172,12 @@ class VernacTypeNavigationTest {
         source("model", "types", """
                 value Name(String) behavior {
                     public String decorated() implemented by app.NameBehavior;
-                    private String suffix() { return "!"; }
+                    private String suffix() java { return "!"; }
                 } list Names behavior {
-                    public int total() { return self.size(); }
+                    public int total() java { return self.size(); }
                 };
                 value Status = OPEN | CLOSED behavior {
-                    public boolean open() { return self == Status.OPEN; }
+                    public boolean open() java { return self == Status.OPEN; }
                 };
                 """);
         assertEquals("decorated", selected(member("model.domain.Name", "decorated", List.of(), Map.of()).orElseThrow(), Map.of()));
@@ -190,7 +190,7 @@ class VernacTypeNavigationTest {
     }
 
     @Test void liveMemberRenamesAndSignatureChangesNeverChooseOldTargets() throws Exception {
-        Path file = source("größe", "name", "value Größe(String text) behavior { public String größer(int count) { return self.text(); } };");
+        Path file = source("größe", "name", "value Größe(String text) behavior { public String größer(int count) java { return self.text(); } };");
         String edited = "// 😀 unsaved\n" + Files.readString(file);
         var overlay = Map.of(file, edited);
         assertEquals(edited.indexOf("größer(int"), member("größe.domain.Größe", "größer", List.of("int"), overlay).orElseThrow().start());
@@ -201,9 +201,9 @@ class VernacTypeNavigationTest {
     @Test void duplicateMemberSignaturesAndGetterCollisionsDoNotChooseArbitrarily() throws Exception {
         Path file = source("model", "name", """
                 value Name(String text) behavior {
-                    public String label() { return self.text(); }
-                    public String label() { return self.text(); }
-                    public String text() { return "collision"; }
+                    public String label() java { return self.text(); }
+                    public String label() java { return self.text(); }
+                    public String text() java { return "collision"; }
                 };
                 """);
         assertTrue(member("model.domain.Name", "label", List.of(), Map.of()).isEmpty());
@@ -215,8 +215,8 @@ class VernacTypeNavigationTest {
         Path file = source("model", "task", """
             id TaskId;
             entity Task[TaskId](mut int count) behavior {
-                read int current() { return self.count(); }
-                modify void increase() { self.count(self.count() + 1); }
+                read int current() java { return self.count(); }
+                modify void increase() java { self.count(self.count() + 1); }
             };
             """);
         String text = Files.readString(file);
@@ -230,8 +230,8 @@ class VernacTypeNavigationTest {
 
     @Test void everyCollectionAndItsBehaviorNavigatesToItsOwnDeclaration() throws Exception {
         Path file = source("model", "names", """
-                value Name(String) list behavior { public String role() { return "history"; } },
-                    set Selection behavior { public String role() { return "selected"; } }, list Archive;
+                value Name(String) list behavior { public String role() java { return "history"; } },
+                    set Selection behavior { public String role() java { return "selected"; } }, list Archive;
                 """);
         assertEquals("list", selected(find("model.domain.Names", Map.of()).orElseThrow(), Map.of()));
         assertEquals("Selection", selected(find("model.domain.Selection", Map.of()).orElseThrow(), Map.of()));
@@ -248,7 +248,7 @@ class VernacTypeNavigationTest {
 
 
     @Test void enumConstantsNavigateToTheirExactVocabularyToken() throws Exception {
-        var path = source("model", "states", "value State = NEW | name | String | label behavior {public String label(){return self.name();}};");
+        var path = source("model", "states", "value State = NEW | name | String | label behavior {public String label() java {return self.name();}};");
         var project = new VernacProjectLoader().loadForAnalysis(root, Map.of(), new ArrayList<>());
         var texts = Map.of(path, Files.readString(path));
         for (String constant : List.of("NEW", "name", "String", "label")) {
