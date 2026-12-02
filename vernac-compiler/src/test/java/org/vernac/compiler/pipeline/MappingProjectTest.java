@@ -9,7 +9,7 @@ class MappingProjectTest {
     @TempDir Path root;
     private void model(String mappings) throws Exception {
         Path dir=Files.createDirectories(root.resolve("demo"));
-        Files.writeString(dir.resolve("model.vernac"),"namespace demo; value Name(String); value Pair(Name first, Name? second); port Remote { void ping(); } adapter Client implements Remote { schema Dto(String required, String? maybe, long number); schema Patch(patch String? text); schema StrictPatch(patch String text); behavior { public void ping() {} } "+mappings+" }");
+        Files.writeString(dir.resolve("model.vernac"),"namespace demo; value Name(String); value Pair(Name first, Name? second); port Remote { void ping(); } adapter Client implements Remote { schema Dto(String required, String? maybe, long number); schema Patch(patch String? text); schema StrictPatch(patch String text); behavior { public void ping() java {} } "+mappings+" }");
     }
     @Test void optionalMissingIncompatibleAndUnknownFieldsAreCompilerErrors() throws Exception {
         model("mapping bad: Pair <- Dto { first <- source.maybe; second <- source.number; typo <- source.required; } mapping missing: Pair <- Dto {} mapping path: Pair <- Dto { first <- source.wrong; }");
