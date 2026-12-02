@@ -38,7 +38,7 @@ class ApplicationDefinitionTest {
     }
     @Test void checksActualPortImplementationAndPreservesContextualKeywords() throws Exception {
         Path source=root.resolve("example/model.vernac");Files.createDirectories(source.getParent());
-        Files.writeString(source,"namespace example; port Payment { void pay(); } port Other { void pay(); } adapter Provider implements Payment { behavior { public void pay() {} } } value Application(String); value Holder(String activate, String authorization); ");
+        Files.writeString(source,"namespace example; port Payment { void pay(); } port Other { void pay(); } adapter Provider implements Payment { behavior { public void pay() java {} } } value Application(String); value Holder(String activate, String authorization); ");
         var resolved=new VernacCompiler().analyzeProject(root,List.of());
         assertTrue(parse("application example.shop {bind example.Payment to example.Provider;}").diagnostics(resolved,List.of()).isEmpty());
         assertTrue(parse("application example.shop {bind example.Other to example.Provider;}").diagnostics(resolved,List.of()).stream().anyMatch(d->d.message().contains("implements")));

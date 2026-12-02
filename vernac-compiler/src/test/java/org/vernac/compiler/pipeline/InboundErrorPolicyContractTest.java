@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.vernac.compiler.analyzer.SemanticValidationException;
 import static org.junit.jupiter.api.Assertions.*;
 class InboundErrorPolicyContractTest {
-    private static final String MODEL="namespace demo; value Reason = CLOSED; usecase Run() behavior {execute {}} ";
+    private static final String MODEL="namespace demo; value Reason = CLOSED; usecase Run() behavior {execute java {}} ";
     private String api(String endpoint,String adapter) {
         return MODEL+"adapter Api inbound http uses Run run {base \"/api\"; call {POST \"/\"; execute run {} respond 204; "+endpoint+"} "+adapter+"}";
     }

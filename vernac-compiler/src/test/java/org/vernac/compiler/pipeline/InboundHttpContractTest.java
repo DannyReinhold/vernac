@@ -10,8 +10,8 @@ class InboundHttpContractTest {
     private static final String MODEL="""
         namespace example;
         id TaskId; value Title(String);
-        usecase Create(Title) returns TaskId behavior { execute {return TaskId.create();} }
-        usecase Complete(TaskId) behavior {execute {}}
+        usecase Create(Title) returns TaskId behavior { execute java {return TaskId.create();} }
+        usecase Complete(TaskId) behavior {execute java {}}
         """;
     @Test void generatesScopedControllersAndReusesAclFactories() {
         var result=compiler.compileSource(MODEL+"""
@@ -55,7 +55,7 @@ class InboundHttpContractTest {
             """));
         var error=assertThrows(SemanticValidationException.class,()->compiler.compileSource("""
             namespace example; value Text(String);
-            usecase Find() returns Text? behavior {execute {return java.util.Optional.empty();}}
+            usecase Find() returns Text? behavior {execute java {return java.util.Optional.empty();}}
             adapter A inbound http uses Find find {base "/api";get {GET "/";execute find {} respond 200 Response using output;}
                 schema Response(String text);mapping output: Response <- Text {text <- source;}}
             """));
@@ -85,7 +85,7 @@ class InboundHttpContractTest {
     @Test void invalidCrossFileUsecaseResultsProduceDiagnosticsInsteadOfNullFailures() {
         var root=java.nio.file.Path.of(".").toAbsolutePath().normalize();
         var parser=new VernacSourceParser();
-        var bad=new VernacSourceFile(root.resolve("example/bad.vernac"),parser.parse("bad.vernac","namespace example; id Id; aggregate Root[Id](); usecase Bad() returns (Root) behavior {execute {return null;}}"));
+        var bad=new VernacSourceFile(root.resolve("example/bad.vernac"),parser.parse("bad.vernac","namespace example; id Id; aggregate Root[Id](); usecase Bad() returns (Root) behavior {execute java {return null;}}"));
         var api=new VernacSourceFile(root.resolve("example/api.vernac"),parser.parse("api.vernac","namespace example; adapter Api inbound http uses Bad bad {base \"/\";get {GET \"/\";execute bad {} respond 200 Reply using output;} schema Reply(UUID id);mapping output:Reply <- Bad.Result {id <- source.root;}}"));
         var project=new VernacProjectLoader().index(root,java.util.List.of(bad,api));
         assertThrows(SemanticValidationException.class,()->new ProjectTypeResolver().resolve(project));
