@@ -6,7 +6,7 @@ term Money {
 }
 id ExternalRef;
 value Label(String) validates {
-    require(!self.string().isBlank(), "Label must not be blank");
+    require java (!self.string().isBlank(), "Label must not be blank");
 } list Labels;
 value Amount(BigDecimal);
 value Money(Amount, Currency);

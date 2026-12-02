@@ -11,7 +11,7 @@ repository AccountRepository for Account {}
 // Development fixture: no external payment is made.
 adapter DevelopmentPaymentProvider implements PaymentProvider {
     behavior {
-        public ExternalRef charge(Money money) {
+        public ExternalRef charge(Money money) java {
             return ExternalRef.create();
         }
     }

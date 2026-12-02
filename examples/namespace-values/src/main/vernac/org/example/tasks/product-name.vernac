@@ -1,7 +1,7 @@
 namespace org.example.tasks;
 
 value ProductName(String) validates {
-    require(!self.string().isBlank(), "Product name must not be blank");
+    require java (!self.string().isBlank(), "Product name must not be blank");
 } behavior {
     java imports {
         java.util.Locale;
@@ -9,11 +9,11 @@ value ProductName(String) validates {
 
     public String decorated() implemented by org.example.tasks.ProductNameBehavior;
 
-    public String displayName() {
+    public String displayName() java {
         return self.string().toUpperCase(Locale.ROOT) + suffix();
     }
 
-    private String suffix() {
+    private String suffix() java {
         return "!";
     }
 };

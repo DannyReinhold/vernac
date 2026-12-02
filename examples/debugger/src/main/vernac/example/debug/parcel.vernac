@@ -2,17 +2,17 @@ namespace example.debug;
 
 id ParcelId;
 value Units(int) validates {
-    require(self.intValue() > 0, "Units must be positive");
+    require java (self.intValue() > 0, "Units must be positive");
 };
 entity Parcel[ParcelId](Label, mut Units) validates {
-    require(self.units().intValue() <= 10, "A parcel supports at most ten units");
+    require java (self.units().intValue() <= 10, "A parcel supports at most ten units");
 } behavior {
-    read String display() {
+    read String display() java {
         String decorated = self.label().decorate("!");
         return decorated;
     }
 
-    modify void changeUnits(Units units) {
+    modify void changeUnits(Units units) java {
         self.units(units);
     }
 };

@@ -2,17 +2,17 @@ namespace example.debug;
 
 term Label {description "A parcel's human-readable label.";}
 value Label(String) behavior {
-    public String decorate(String suffix) {
+    public String decorate(String suffix) java {
         String normalized = self.string().strip();
         String result = normalized.toUpperCase(java.util.Locale.ROOT);
         return result + suffix;
     }
 
-    public String withMarker() {
+    public String withMarker() java {
         return self.string() + marker();
     }
 
-    private String marker() {
+    private String marker() java {
         return "!";
     }
 

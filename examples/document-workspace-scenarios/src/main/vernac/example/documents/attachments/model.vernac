@@ -65,7 +65,7 @@ permission AttachmentPermissions { ADD; DOWNLOAD; RETIRE; }
 usecase RegisterAttachment(WorkspaceDocumentId document, UploadVersion staged)
     requires permission AttachmentPermissions.ADD on document
     uses DocumentAttachments attachments behavior {
-    execute {
+    execute java {
         var current = self.attachments().byDocumentVersion(document, staged)
             .orElseThrow(() -> new org.vernac.runtime.AggregateNotFoundException(DocumentAttachment.class, staged));
         current.register(staged);
@@ -127,7 +127,7 @@ port AttachmentFileEffects {
 deferred listener ScanRegisteredAttachment on AttachmentRegistered
     uses DocumentAttachments attachments, AttachmentFileEffects files,
          RecordCleanAttachmentScan recordClean, RecordRejectedAttachmentScan recordRejected behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.QUARANTINED && current.uploadVersion().equals(event.version())) {
             var verdict = self.files().scan(event.version());
@@ -142,7 +142,7 @@ deferred listener ScanRegisteredAttachment on AttachmentRegistered
 
 deferred listener PromoteClearedAttachment on AttachmentCleared
     uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.CLEAN && current.uploadVersion().equals(event.version())) {
             self.files().promote(event.version());
@@ -154,7 +154,7 @@ deferred listener PromoteClearedAttachment on AttachmentCleared
 
 deferred listener DiscardRejectedAttachment on AttachmentRejected
     uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.REJECTED && current.uploadVersion().equals(event.version())) {
             self.files().discard(event.version());
@@ -177,7 +177,7 @@ usecase RetireAttachment(AttachmentId attachment)
 
 deferred listener DiscardRetiredAttachment on AttachmentRetired
     uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.RETIRED && current.uploadVersion().equals(event.version())) {
             self.files().discard(event.version());
@@ -199,7 +199,7 @@ usecase AbandonAttachmentReservation(AttachmentId attachment)
 
 deferred listener DiscardAbandonedAttachment on AttachmentAbandoned
     uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.ABANDONED && current.uploadVersion().equals(event.version())) {
             self.files().discardAbandoned(event.version());
@@ -222,7 +222,7 @@ usecase ShowAttachmentPage(WorkspaceDocumentId document) returns AttachmentPage
 usecase DownloadAttachment(WorkspaceDocumentId document, UploadVersion staged)
     returns DownloadableAttachment? requires permission AttachmentPermissions.DOWNLOAD on document
     uses DocumentAttachments attachments behavior {
-    execute {
+    execute java {
         return self.attachments().byDocumentVersion(document, staged)
             .filter(attachment -> attachment.phase() == AttachmentPhase.AVAILABLE)
             .map(attachment -> DownloadableAttachment.of(

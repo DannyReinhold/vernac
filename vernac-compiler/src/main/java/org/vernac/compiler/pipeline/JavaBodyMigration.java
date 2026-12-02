@@ -125,6 +125,7 @@ final class JavaBodyMigration {
 
         @Override
         public Void visitServiceMethod(VernacParser.ServiceMethodContext method) {
+            if (method.validationBlock() != null) visit(method.validationBlock());
             qualify(method.javaLanguage, method.javaOpen);
             return null;
         }

@@ -3,18 +3,18 @@ namespace example.debug;
 service LabelPreparation behavior {
     public Label prepare(Label label, Label suffix)
     validates {
-        require(
+        require java (
             !self.label().string().isBlank(),
             "A label is required"
         );
-    } {
+    } java {
         String normalized = label.string().strip();
         String suffixText = suffix.string();
         String result = uppercase(normalized);
         return Label.of(result + suffixText);
     }
 
-    private String uppercase(String normalized) {
+    private String uppercase(String normalized) java {
         String result = normalized.toUpperCase(java.util.Locale.ROOT);
         return result;
     }

@@ -1,16 +1,16 @@
 namespace org.example.carrier;
 
 value Destination(String) validates {
-    require(!self.string().isBlank(), "Destination must not be blank");
+    require java (!self.string().isBlank(), "Destination must not be blank");
 };
 value ParcelWeight(BigDecimal) validates {
-    require(self.bigDecimal().signum() > 0, "Weight must be positive");
+    require java (self.bigDecimal().signum() > 0, "Weight must be positive");
 };
 value Shipment(Destination destination, ParcelWeight weight);
 value QuoteReference(String);
 value CurrencyCode(String);
 value ShippingPrice(BigDecimal amount, CurrencyCode currency) validates {
-    require(self.amount().signum() >= 0, "Shipping price must not be negative");
+    require java (self.amount().signum() >= 0, "Shipping price must not be negative");
 };
 value ShippingQuote(QuoteReference reference, ShippingPrice price);
 value ShippingRejection = DESTINATION_NOT_SUPPORTED | ACCOUNT_BLOCKED;

@@ -1,7 +1,7 @@
 namespace showcase.routing;
 
-value PageNumber(int) validates { require(self.intValue() > 0, "Page number must be positive"); };
-value PageSize(int) validates { require(self.intValue() > 0, "Page size must be positive"); };
+value PageNumber(int) validates { require java (self.intValue() > 0, "Page number must be positive"); };
+value PageSize(int) validates { require java (self.intValue() > 0, "Page size must be positive"); };
 value CursorToken(String);
 value TourSummary(TourId, Title) list TourSummaries;
 
@@ -15,7 +15,7 @@ usecase ReadTourBoard(PageNumber plannedPage, PageNumber dispatchedPage, PageSiz
             org.vernac.runtime.pagination.CursorRequest;
             org.vernac.runtime.pagination.PageCursor;
         }
-        execute {
+        execute java {
             var planned = self.tourRepository().pageWithState(TourState.PLANNED)
                 .page(OffsetRequest.ofPage(plannedPage.intValue(), pageSize.intValue()))
                 .mapItems(TourSummaries::of, tour -> summarize(tour));
@@ -29,5 +29,5 @@ usecase ReadTourBoard(PageNumber plannedPage, PageNumber dispatchedPage, PageSiz
                 .mapItems(TourSummaries::of, tour -> summarize(tour));
             return Result.of(Title.of("Dispatch board"), planned, dispatched, recent);
         }
-        private TourSummary summarize(Tour tour) { return TourSummary.of(tour.id(), tour.title()); }
+        private TourSummary summarize(Tour tour) java { return TourSummary.of(tour.id(), tour.title()); }
     }
