@@ -16,7 +16,7 @@ value DocumentTitle(String);
 aggregate Document[DocumentId](mut DocumentTitle) validates {
     require self documentTitle string != "" else EmptyDocumentTitle.
 } behavior {
-    modify void renameTo(DocumentTitle title) vernac {
+    modify void renameTo(DocumentTitle title) {
         self documentTitle = title.
     }
 };
@@ -60,10 +60,10 @@ field's element type. An optional expression preserves presence or absence.
 Use `= absent.` to clear the field explicitly.
 
 ```vernac
-modify void setDueDate(DueDate? date) vernac {
+modify void setDueDate(DueDate? date) {
     self dueDate = date.
 }
-modify void clearDueDate() vernac {
+modify void clearDueDate() {
     self dueDate = absent.
 }
 ```
@@ -80,7 +80,7 @@ ID type. Lookup returns an optional. Use `orReject:` with a rejection code to ge
 entity or reject the command if the lookup misses.
 
 ```vernac
-modify void changeDelivery(StopId id, Units units) vernac {
+modify void changeDelivery(StopId id, Units units) {
     let selected = self stops by: id.
     let stop = selected orReject: StopNotOnTour.
     stop changeUnits: units.
