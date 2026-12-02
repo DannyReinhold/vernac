@@ -10,6 +10,13 @@ grammar Vernac;
     public void enableNativeBodyDefault() {
         allowImplicitJava = false;
     }
+
+    private void requireJavaMarker(Token marker, Token open, String syntax) {
+        if (!allowImplicitJava && marker == null) {
+            notifyErrorListeners(open, "Use Vernac syntax or mark Java explicitly with " + syntax
+                    + ". For older sources, run vernac migrate-java-bodies --preview <source-root>.", null);
+        }
+    }
 }
 
 applicationDefinition
@@ -157,7 +164,8 @@ behaviorMethod
       ( javaLanguage='java' javaOpen='{' rawJavaBlock '}'
       | 'implemented' 'by' implementation=qualifiedName ';'
       | nativeBehaviorBody
-      | {allowImplicitJava}? javaOpen='{' rawJavaBlock '}' )
+      | javaOpen='{' rawJavaBlock '}'
+        {requireJavaMarker(null, $javaOpen, "java { ... }");} )
     ;
 
 nativeBehaviorBody
@@ -181,7 +189,8 @@ validationBlock
     ;
 
 validationStatement
-    : 'require' (javaLanguage='java' | {allowImplicitJava}?) javaOpen='(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
+    : 'require' javaLanguage='java'? javaOpen='(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
+      {requireJavaMarker($javaLanguage, $javaOpen, "require java (...)");}
     | 'require' predicate=keywordExpression 'else' rejection=typeName ('.' | ';')
     ;
 
@@ -455,7 +464,8 @@ usecaseBehaviorMember
     : 'execute' (javaLanguage='java' javaOpen='{' rawJavaBlock '}'
       | 'implemented' 'by' implementation=qualifiedName ';'
       | nativeBehaviorBody
-      | {allowImplicitJava}? javaOpen='{' rawJavaBlock '}')
+      | javaOpen='{' rawJavaBlock '}'
+        {requireJavaMarker(null, $javaOpen, "java { ... }");})
     | behaviorMethod
     ;
 
@@ -472,7 +482,8 @@ serviceMethod
     : visibility=('public' | 'private') returnType=type name=methodName '(' parameterList? ')'
       ('validates' validationBlock)?
       (javaLanguage='java' javaOpen='{' rawJavaBlock '}'
-      | {allowImplicitJava}? javaOpen='{' rawJavaBlock '}'
+      | javaOpen='{' rawJavaBlock '}'
+        {requireJavaMarker(null, $javaOpen, "java { ... }");}
       | 'implemented' 'by' implementation=qualifiedName ';')
     ;
 

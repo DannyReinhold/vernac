@@ -105,7 +105,10 @@ class LanguageDefaultPrototypeTest {
                 MODEL.replace("behavior { public Count format(Count count) java", "behavior { public Count format(Count count)"))) {
             var parser = new VernacSourceParser().parser("prototype.vernac", invalid);
             parser.enableNativeBodyDefault();
-            assertThrows(SemanticValidationException.class, parser::compilationUnit);
+            var failure = assertThrows(SemanticValidationException.class, parser::compilationUnit);
+            assertTrue(failure.getMessage().contains("mark Java explicitly"));
+            assertTrue(failure.getMessage().contains("vernac migrate-java-bodies --preview"));
+            assertEquals("prototype.vernac", failure.diagnostics().getFirst().location().sourceName());
         }
     }
 }
