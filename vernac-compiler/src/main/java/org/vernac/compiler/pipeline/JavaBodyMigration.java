@@ -91,7 +91,7 @@ final class JavaBodyMigration {
 
     String rewrite(String sourceName, String source) {
         var parser = new VernacSourceParser().parser(sourceName, source);
-        parser.useLegacyJavaMigrationGrammar();
+        parser.allowImplicitJavaForMigration();
         var tree = parser.compilationUnit();
         var insertions = new ArrayList<Integer>();
         new BodyVisitor(insertions).visit(tree);

@@ -36,6 +36,14 @@ class JavaBodyMigrationTest {
                 usecase NativeRefresh() behavior {
                     execute vernac { let valueText = "hi". }
                 };
+                usecase BareNativeRefresh() behavior {
+                    execute { let valueText = "hi". }
+                };
+                id CounterId;
+                value Count(int);
+                aggregate Counter[CounterId](mut Count count) behavior {
+                    modify void change(Count next) { self count = next. }
+                };
                 """.replace("\n", "\r\n");
         String expected = source
                 .replace("legacy(){", "legacy() java {")
