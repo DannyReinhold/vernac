@@ -8,7 +8,7 @@ aggregate Account[AccountId](CustomerName, InvoiceId);
 repository AccountRepository for Account {}
 usecase RegisterPurchase(CustomerName) returns AccountId
     uses RecordPurchase, AccountRepository behavior {
-    execute {
+    execute java {
         var invoiceId = self.recordPurchase().execute(customerName);
         var account = Account.create(customerName, invoiceId);
         self.accountRepository().save(account);
@@ -16,12 +16,12 @@ usecase RegisterPurchase(CustomerName) returns AccountId
     }
 }
 usecase ReadCustomer(AccountId) returns CustomerName uses AccountRepository behavior {
-    execute { return self.accountRepository().byId(accountId).customerName(); }
+    execute java { return self.accountRepository().byId(accountId).customerName(); }
 }
 
 // A failure after all three writes must roll back the complete usecase transaction.
 usecase RejectPurchase(CustomerName) uses RecordPurchase, AccountRepository behavior {
-    execute {
+    execute java {
         var invoiceId = self.recordPurchase().execute(customerName);
         self.accountRepository().save(Account.create(customerName, invoiceId));
         throw new org.vernac.runtime.DomainValidationException("Demonstration: purchase rejected");
@@ -31,7 +31,7 @@ usecase RejectPurchase(CustomerName) uses RecordPurchase, AccountRepository beha
 // The application and Receipts both receive the same public module event.
 synchronous listener ObserveInvoiceOpened on InvoiceOpened behavior {
     java imports { org.slf4j.LoggerFactory; }
-    execute {
+    execute java {
         LoggerFactory.getLogger("example.shop.ObserveInvoiceOpened").info(
             "Application observed the same InvoiceOpened {} for invoice {}", event.eventId(), event.invoiceId());
     }
@@ -40,7 +40,7 @@ synchronous listener ObserveInvoiceOpened on InvoiceOpened behavior {
 // A separate delivery job and confirmation for the same persisted producer payload.
 deferred listener RecordInvoiceObservation on InvoiceOpened behavior {
     java imports { org.slf4j.LoggerFactory; }
-    execute {
+    execute java {
         LoggerFactory.getLogger("example.shop.RecordInvoiceObservation").info(
             "Application received persisted InvoiceOpened {} in its own processing transaction", event.eventId());
     }

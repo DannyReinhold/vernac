@@ -25,7 +25,9 @@ class JavaBodyMigrationTest {
                     public String external() implemented by example.NameCode;
                 };
                 service Names behavior {
-                    public String label(Name name) /* keep */ { return name.legacy(); }
+                    public String label(Name name) validates {
+                        require(!self.name().string().isBlank(), "Required");
+                    } /* keep */ { return name.legacy(); }
                 };
                 usecase Refresh() behavior {
                     execute{ }
@@ -37,6 +39,7 @@ class JavaBodyMigrationTest {
                 """.replace("\n", "\r\n");
         String expected = source
                 .replace("legacy(){", "legacy() java {")
+                .replace("require(", "require java (")
                 .replace("/* keep */ {", "/* keep */ java {")
                 .replace("execute{", "execute java {")
                 .replace("helper(Name name) {", "helper(Name name) java {");

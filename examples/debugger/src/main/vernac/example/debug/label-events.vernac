@@ -3,26 +3,26 @@ namespace example.debug;
 event LabelPrepared(Label);
 
 synchronous listener ObserveLabel on LabelPrepared behavior {
-    execute {
+    execute java {
         String text = event.label().string();
         String upper = uppercase(text);
         System.out.println(upper);
     }
 
-    private String uppercase(String text) {
+    private String uppercase(String text) java {
         String upper = text.toUpperCase(java.util.Locale.ROOT);
         return upper;
     }
 }
 
 deferred listener DeliverLabel on LabelPrepared behavior {
-    execute {
+    execute java {
         String text = event.label().string();
         String upper = uppercase(text);
         System.out.println(upper);
     }
 
-    private String uppercase(String text) {
+    private String uppercase(String text) java {
         String upper = text.toUpperCase(java.util.Locale.ROOT);
         return upper;
     }

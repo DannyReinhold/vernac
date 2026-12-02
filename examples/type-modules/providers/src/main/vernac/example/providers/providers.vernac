@@ -6,7 +6,7 @@ import example.shared.Money;
 // Both providers are development fixtures: neither makes a payment or a network call.
 adapter NoopPaymentProvider implements PaymentProvider {
     behavior {
-        public ExternalRef charge(Money money) {
+        public ExternalRef charge(Money money) java {
             return ExternalRef.create();
         }
     }
@@ -17,7 +17,7 @@ adapter ConfiguredTestPaymentProvider implements PaymentProvider {
         String apiKey from "payment-fixture.api-key";
     }
     behavior {
-        public ExternalRef charge(Money money) {
+        public ExternalRef charge(Money money) java {
             // The fixture demonstrates selected-only configuration, not a real integration.
             return ExternalRef.create();
         }

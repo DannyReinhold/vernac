@@ -22,7 +22,7 @@ port DocumentStore {
 }
 
 usecase AddDocument(DocumentTitle) returns DocumentId uses DocumentStore behavior {
-    execute {
+    execute java {
         var document = Document.create(documentTitle);
         self.documentStore().save(document.id(), document.documentTitle());
         return document.id();
@@ -48,7 +48,7 @@ port DocumentAudit {
 }
 
 usecase RecordedDeletions(DocumentId) returns DeletionCount uses DocumentAudit behavior {
-    execute { return self.documentAudit().deletions(documentId); }
+    execute java { return self.documentAudit().deletions(documentId); }
 }
 
 value DeleteVisibility = VISIBLE | HIDDEN;
@@ -59,7 +59,7 @@ port DocumentAccess {
 }
 
 usecase ShowDocument(DocumentId) returns DocumentCard uses DocumentAccess behavior {
-    execute { return DocumentCard.of(documentId, self.documentAccess().deleteVisibility(documentId)); }
+    execute java { return DocumentCard.of(documentId, self.documentAccess().deleteVisibility(documentId)); }
 }
 
 adapter DocumentWeb inbound mvc uses ShowDocument, DeleteDocument {

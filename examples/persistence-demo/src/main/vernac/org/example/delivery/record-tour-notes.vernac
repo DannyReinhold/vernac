@@ -4,7 +4,7 @@ usecase RecordTourNotes(TourId, Notes)
     returns (TourId, Notes)
     uses TourRepository
 behavior {
-    execute {
+    execute java {
         var tour = self.tourRepository().byId(tourId);
         tour.recordNotes(notes);
         self.tourRepository().save(tour);

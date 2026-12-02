@@ -9,7 +9,7 @@ value TourName(String);
 
 entity Stop[StopId](Address, mut Units)
 validates {
-    require(self.units().intValue() >= 0,
+    require java (self.units().intValue() >= 0,
             "Units must not be negative");
 }
 behavior {
