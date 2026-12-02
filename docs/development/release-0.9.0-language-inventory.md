@@ -65,6 +65,10 @@ editors. The batch is not a filesystem transaction. If a replacement fails,
 the command lists the completed replacements and can be rerun. Already
 qualified bodies and validations are unchanged on a second run.
 
+Use `--check` with the same model roots in CI to list files that still
+require Java markers. It exits with status 1 for pending changes or syntax
+diagnostics and status 0 once all input files are ready.
+
 ## MVC baseline correction
 
 Generated GET handlers with a use case already call

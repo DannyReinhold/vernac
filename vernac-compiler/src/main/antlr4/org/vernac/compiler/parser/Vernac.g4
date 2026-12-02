@@ -471,7 +471,9 @@ domainServiceDefinition
 serviceMethod
     : visibility=('public' | 'private') returnType=type name=methodName '(' parameterList? ')'
       ('validates' validationBlock)?
-      (javaLanguage='java'? javaOpen='{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';')
+      (javaLanguage='java' javaOpen='{' rawJavaBlock '}'
+      | {allowImplicitJava}? javaOpen='{' rawJavaBlock '}'
+      | 'implemented' 'by' implementation=qualifiedName ';')
     ;
 
 // ==========================================
