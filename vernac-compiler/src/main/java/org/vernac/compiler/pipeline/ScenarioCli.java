@@ -138,9 +138,15 @@ public final class ScenarioCli {
                 write(output, Map.of("revision", revision, "valid", check.valid(), "diagnostics", check.diagnostics()));
                 return check.valid() ? 0 : 1;
             }
-            var run = scenario == null ? workspace.run(revision, false) : workspace.runScenario(revision, scenario);
-            write(output, run);
-            return run.outcomes().values().stream().allMatch(value -> value == ScenarioRunSession.Outcome.PASSED) ? 0 : 1;
+            try {
+                var run = scenario == null ? workspace.run(revision, false) : workspace.runScenario(revision, scenario);
+                write(output, run);
+                return run.outcomes().values().stream().allMatch(value -> value == ScenarioRunSession.Outcome.PASSED) ? 0 : 1;
+            } catch (InProcessScenarioExecutor.CompilationFailure failure) {
+                write(output, Map.of("error", "scenario_compilation_failed", "message", failure.explanation(profile),
+                        "diagnostics", failure.diagnostics()));
+                return 2;
+            }
         } catch (SemanticValidationException failure) {
             write(output, Map.of("error", "diagnostics", "diagnostics", failure.diagnostics()));
             return 1;

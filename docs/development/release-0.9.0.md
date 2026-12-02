@@ -260,6 +260,30 @@ reconciliation that leaves the history intact. Verify the gate catches the
 storage failure before first event persistence. Run equivalent checks against
 the Axiomant migration fixture where available.
 
+## M5c · Scenario build parity across Maven, CLI and MCP
+
+- Distinguish model diagnostics, generated-Java compilation failure and
+  scenario assertion outcomes. Return a structured compilation failure
+  with the selected profile, generated source and javac diagnostics in
+  CLI and MCP. Explain likely dependency issues and the explicit classpath
+  override. A model check can succeed even when a scenario cannot compile.
+- Derive the effective source roots, resources, output directories, Maven
+  test dependencies and reactor/module artifacts from the same project
+  build configuration Maven uses. Avoid inferring dependency versions
+  directly from a raw POM or assuming default paths for custom layouts.
+  Keep explicit overrides for unusual setups. A normal Maven project
+  should require no separate connector-only classpath configuration.
+- Share build inputs across warm and cold CLI checks and tests, MCP saved
+  and overlay execution, and the editor integration where applicable.
+  Refresh warm artifacts when effective dependencies, outputs or build
+  inputs change. Report an unavailable build context with a concrete next
+  step. Keep model-only analysis available without executing Maven.
+- **Exit:** Use a Maven fixture with a generated MVC adapter and a domain
+  scenario. Exercise custom paths, test-only dependencies, stale warm
+  inputs and a missing Spring dependency. Verify Maven, CLI and MCP
+  produce matching scenario outcomes with the same build inputs and
+  require no explicit classpath override in the conventional fixture.
+
 ## M6 · Release candidate verification
 
 - M1 starts after M0. M2 and the independent parts of M5 can proceed once

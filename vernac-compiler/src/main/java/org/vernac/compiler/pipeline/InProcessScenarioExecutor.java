@@ -17,6 +17,7 @@ import org.vernac.compiler.persistence.SchemaModel;
 import org.vernac.compiler.pipeline.ScenarioRunSession.Outcome;
 import org.vernac.runtime.NativeBehaviorSources;
 
+import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -36,6 +37,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -168,7 +170,36 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
             var options = List.of("--release", "21", "-proc:none", "-classpath", dependencies, "-d", classes.toString());
             if (!Boolean.TRUE.equals(javac.getTask(null, manager, diagnostics, options, null,
                     manager.getJavaFileObjectsFromPaths(javaPaths)).call()))
-                throw new IOException("Could not compile generated scenario classes: " + diagnostics.getDiagnostics());
+                throw new CompilationFailure(sources, diagnostics.getDiagnostics());
+        }
+    }
+
+    record JavaDiagnostic(String source, long line, long column, String code, String message) { }
+
+    static final class CompilationFailure extends IOException {
+        private final List<JavaDiagnostic> diagnostics;
+
+        CompilationFailure(Path root, List<Diagnostic<? extends JavaFileObject>> problems) {
+            super("Scenario was not executed: could not compile generated "
+                    + (root.getFileName().toString().equals("app-sources") ? "application" : "test") + " classes.");
+            diagnostics = problems.stream().filter(problem -> problem.getKind() == Diagnostic.Kind.ERROR)
+                    .map(problem -> new JavaDiagnostic(problem.getSource() == null ? ""
+                                    : root.relativize(Path.of(problem.getSource().toUri())).toString().replace(File.separatorChar, '/'),
+                            problem.getLineNumber(), problem.getColumnNumber(),
+                            problem.getCode(), problem.getMessage(Locale.ROOT)))
+                    .toList();
+        }
+
+        List<JavaDiagnostic> diagnostics() { return diagnostics; }
+
+        String explanation(String profile) {
+            var message = getMessage() + " Profile: " + (profile == null ? "default" : profile) + ".";
+            if (diagnostics.stream().anyMatch(problem -> problem.code().equals("compiler.err.doesnt.exist")
+                    || problem.code().equals("compiler.err.cant.access"))) {
+                message += " Check the project dependencies and compiled outputs. "
+                        + "Supply the Maven test classpath via VERNAC_PROJECT_CLASSPATH if needed.";
+            }
+            return message;
         }
     }
 

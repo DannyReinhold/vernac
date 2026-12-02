@@ -377,6 +377,9 @@ final class WarmWorkspace {
                 } catch (IllegalArgumentException failure) {
                     reply = Map.of("error", request.operation().equals("inspect") ? "invalid_request" : "execution_error",
                             "message", String.valueOf(failure.getMessage()));
+                } catch (InProcessScenarioExecutor.CompilationFailure failure) {
+                    reply = Map.of("error", "scenario_compilation_failed", "message", failure.explanation(profile),
+                            "diagnostics", failure.diagnostics());
                 } catch (IOException | RuntimeException failure) {
                     reply = Map.of("error", "execution_error", "message", String.valueOf(failure.getMessage()));
                 }
