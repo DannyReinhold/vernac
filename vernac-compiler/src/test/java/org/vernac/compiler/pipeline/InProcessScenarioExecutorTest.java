@@ -33,6 +33,33 @@ class InProcessScenarioExecutorTest {
     @TempDir Path root;
 
     @Test
+    void reportsMissingMvcDependenciesBeforeRunningTheScenario() throws Exception {
+        var model = Files.createDirectories(root.resolve("example")).resolve("pages.vernac");
+        Files.writeString(model, """
+                namespace example;
+                adapter Pages inbound mvc {
+                    access public;
+                    home { GET "/"; render "home"; }
+                }
+                """);
+        var project = new VernacCompiler().analyzeProject(root);
+        var bridge = JavaFile.builder("proof", TypeSpec.classBuilder("ScenarioBridge").build()).build();
+        var execution = new ScenarioRunSession.Execution(0, project, bridge, List.of(),
+                org.junit.platform.engine.CancellationToken.create());
+        var executor = new InProcessScenarioExecutor(List.of());
+
+        var failure = assertThrows(InProcessScenarioExecutor.CompilationFailure.class,
+                () -> executor.execute(execution));
+        assertTrue(failure.explanation("domain").contains("Scenario was not executed"));
+        assertTrue(failure.explanation("domain").contains("Profile: domain"));
+        assertTrue(failure.explanation("domain").contains("VERNAC_PROJECT_CLASSPATH"));
+        assertTrue(failure.diagnostics().stream().anyMatch(diagnostic ->
+                diagnostic.source().endsWith("/Pages.java")
+                        && diagnostic.code().equals("compiler.err.doesnt.exist")
+                        && diagnostic.message().contains("org.springframework")));
+    }
+
+    @Test
     void junitDoesNotStartFurtherScenariosAfterCancellation() throws Exception {
         var sources = new VersionedSources(root, Map.of());
         var planning = new ScenarioPlanningSession(root, Map.of(), List.of());
