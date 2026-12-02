@@ -3,6 +3,11 @@ grammar Vernac;
 @parser::members {
     // M0 prototype: opt in before parsing a compilation unit.
     private boolean nativeBodyDefault;
+    private boolean legacyJavaMigration;
+
+    public void useLegacyJavaMigrationGrammar() {
+        legacyJavaMigration = true;
+    }
 
     public void enableNativeBodyDefault() {
         nativeBodyDefault = true;
@@ -152,9 +157,9 @@ javaImports
 behaviorMethod
     : (visibility=('public' | 'private') | effect=('read' | 'modify')) returnType=type name=methodName '(' parameterList? ')'
       ( javaLanguage='java' javaOpen='{' rawJavaBlock '}'
-      | {!nativeBodyDefault}? javaOpen='{' rawJavaBlock '}'
       | 'implemented' 'by' implementation=qualifiedName ';'
-      | nativeBehaviorBody[nativeBodyDefault] )
+      | nativeBehaviorBody[!legacyJavaMigration]
+      | {!nativeBodyDefault}? javaOpen='{' rawJavaBlock '}' )
     ;
 
 nativeBehaviorBody[boolean allowBare]
@@ -450,9 +455,9 @@ usecaseDefinition
     ;
 usecaseBehaviorMember
     : 'execute' (javaLanguage='java' javaOpen='{' rawJavaBlock '}'
-      | {!nativeBodyDefault}? javaOpen='{' rawJavaBlock '}'
       | 'implemented' 'by' implementation=qualifiedName ';'
-      | nativeBehaviorBody[nativeBodyDefault])
+      | nativeBehaviorBody[!legacyJavaMigration]
+      | {!nativeBodyDefault}? javaOpen='{' rawJavaBlock '}')
     | behaviorMethod
     ;
 

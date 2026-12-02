@@ -32,6 +32,13 @@ class LanguageDefaultPrototypeTest {
             """;
 
     @Test
+    void regularCompilerAcceptsBareNativeBodiesDuringMigration() {
+        var generated = new VernacCompiler().compileSource(MODEL);
+        var output = InMemoryJavaCompiler.compile(generated);
+        assertTrue(output.success(), output.diagnostics().toString());
+    }
+
+    @Test
     void nativeDefaultAndExplicitJavaRunThroughTheGeneratedAggregate() throws Exception {
         var source = new VernacSourceParser();
         var parser = source.parser("prototype.vernac", MODEL);
