@@ -10,20 +10,20 @@ value Tag(String) list Tags;
 value TagGroup(Tags) list TagGroups;
 entity Parcel[ParcelId](Title) set Parcels;
 entity Stop[StopId](mut Title title, mut Parcels parcels, Tags tags) behavior {
-    modify void rename(Title title) {self.title(title);}
-    modify void replaceParcels(Parcels parcels) { self.parcels(parcels); }
+    modify void rename(Title title) java {self.title(title);}
+    modify void replaceParcels(Parcels parcels) java { self.parcels(parcels); }
 } list Stops;
 tenant aggregate Invoice[InvoiceId](Title title, mut Stops stops, mut Stops favorites, mut Stop? preferred, TagGroups groups) behavior {
-    modify void clearParcels(StopId id) { self.stops().by(id).orElseThrow().replaceParcels(Parcels.empty()); }
-    modify void renameStop(StopId id, Title title) { self.stops().by(id).orElseThrow().rename(title); }
-    modify void replace(Stops stops, Stops favorites, Stop? preferred) {
+    modify void clearParcels(StopId id) java { self.stops().by(id).orElseThrow().replaceParcels(Parcels.empty()); }
+    modify void renameStop(StopId id, Title title) java { self.stops().by(id).orElseThrow().rename(title); }
+    modify void replace(Stops stops, Stops favorites, Stop? preferred) java {
         self.stops(stops); self.favorites(favorites); self.preferred(preferred);
     }
 } list Invoices;
 tenant aggregate Audit[AuditId](Title) list Audits;
 global aggregate Catalog[CatalogId](Title) list Catalogs;
 global aggregate Archive[ArchiveId](mut Stop) behavior {
-    modify void replace(Stop stop) { self.stop(stop); }
+    modify void replace(Stop stop) java { self.stop(stop); }
 };
 repository InvoiceRepository for Invoice {
     find Invoices all() order by title;

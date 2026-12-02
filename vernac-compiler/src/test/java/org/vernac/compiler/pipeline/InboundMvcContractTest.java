@@ -19,9 +19,9 @@ class InboundMvcContractTest {
             """
             namespace example;
             id ItemId; value Text(String); value Reason = ALREADY_DONE;
-            usecase Read() returns Text behavior { execute { return Text.of("page"); } }
-            usecase Write(Text) returns ItemId behavior { execute { return ItemId.create(); } }
-            usecase Nothing() behavior { execute {} }
+            usecase Read() returns Text behavior { execute java { return Text.of("page"); } }
+            usecase Write(Text) returns ItemId behavior { execute java { return ItemId.create(); } }
+            usecase Nothing() behavior { execute java {} }
             """;
 
     private String adapter(String endpoints) {
@@ -70,7 +70,7 @@ class InboundMvcContractTest {
                 value Download(UUID version);
                 value Lookup(UUID uuid);
                 usecase Read(Lookup lookup) returns Download behavior {
-                    execute { return Download.of(lookup.uuid()); }
+                    execute java { return Download.of(lookup.uuid()); }
                 }
                 adapter Web inbound mvc uses Read read {
                     base "/";
@@ -113,9 +113,9 @@ class InboundMvcContractTest {
                 value Reservation(UUID version);
                 value Lookup(UUID uuid);
                 usecase Reserve(Lookup lookup) returns Reservation behavior {
-                    execute { return Reservation.of(lookup.uuid()); }
+                    execute java { return Reservation.of(lookup.uuid()); }
                 }
-                usecase Register(Lookup lookup) behavior { execute {} }
+                usecase Register(Lookup lookup) behavior { execute java {} }
                 adapter Web inbound mvc uses Reserve allocate, Register register {
                     base "/";
                     access authenticated;
@@ -208,7 +208,7 @@ class InboundMvcContractTest {
         String source = """
                 namespace example;
                 value Line(String title, int quantity) list Lines;
-                usecase Write(Lines lines) behavior { execute {} }
+                usecase Write(Lines lines) behavior { execute java {} }
                 adapter Page inbound mvc uses Write write {
                     error view "problem";
                     save { POST "/"; form rows 5 Line lines;
@@ -357,7 +357,7 @@ class InboundMvcContractTest {
     void optionalResultsRequireExplicitAbsentViewsAndRoutesCollideWithJson() {
         String optional =
                 MODEL
-                        + "usecase Maybe() returns Text? behavior {execute {return"
+                        + "usecase Maybe() returns Text? behavior {execute java {return"
                         + " java.util.Optional.empty();}}";
         String endpoint =
                 "adapter Web inbound mvc uses Maybe maybe {base \"/\";error view \"problem\"; x"
