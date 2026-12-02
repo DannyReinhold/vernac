@@ -76,8 +76,11 @@ Handwritten controllers still own their model contract.
 
 ## M0 evaluator contracts and acceptance owners
 
-The target spellings below are implementation targets. The executable prototype
-keeps ordinary compiler entry points on the transitional behavior until M1.
+The target spellings below are implementation targets. During the transition,
+ordinary compiler entry points accept bare native method and execute bodies,
+while still accepting legacy unmarked Java. The migration command continues
+to parse inputs as 0.8-style source and is intended for projects upgrading
+from 0.8. Run it before introducing unmarked native bodies.
 
 | Surface | Bindings, result, effects and backend | Target spelling and acceptance owner |
 | --- | --- | --- |
