@@ -1,16 +1,14 @@
 grammar Vernac;
 
 @parser::members {
-    // M0 prototype: opt in before parsing a compilation unit.
-    private boolean nativeBodyDefault;
-    private boolean legacyJavaMigration;
+    private boolean allowImplicitJava = true;
 
-    public void useLegacyJavaMigrationGrammar() {
-        legacyJavaMigration = true;
+    public void allowImplicitJavaForMigration() {
+        allowImplicitJava = true;
     }
 
     public void enableNativeBodyDefault() {
-        nativeBodyDefault = true;
+        allowImplicitJava = false;
     }
 }
 
@@ -158,12 +156,12 @@ behaviorMethod
     : (visibility=('public' | 'private') | effect=('read' | 'modify')) returnType=type name=methodName '(' parameterList? ')'
       ( javaLanguage='java' javaOpen='{' rawJavaBlock '}'
       | 'implemented' 'by' implementation=qualifiedName ';'
-      | nativeBehaviorBody[!legacyJavaMigration]
-      | {!nativeBodyDefault}? javaOpen='{' rawJavaBlock '}' )
+      | nativeBehaviorBody
+      | {allowImplicitJava}? javaOpen='{' rawJavaBlock '}' )
     ;
 
-nativeBehaviorBody[boolean allowBare]
-    : ('vernac' | {$allowBare}?)
+nativeBehaviorBody
+    : 'vernac'?
       '{' nativeBehaviorStatement+ '}'
     ;
 
@@ -183,7 +181,7 @@ validationBlock
     ;
 
 validationStatement
-    : 'require' (javaLanguage='java' | {!nativeBodyDefault}?) javaOpen='(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
+    : 'require' (javaLanguage='java' | {allowImplicitJava}?) javaOpen='(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
     | 'require' predicate=keywordExpression 'else' rejection=typeName ('.' | ';')
     ;
 
@@ -456,8 +454,8 @@ usecaseDefinition
 usecaseBehaviorMember
     : 'execute' (javaLanguage='java' javaOpen='{' rawJavaBlock '}'
       | 'implemented' 'by' implementation=qualifiedName ';'
-      | nativeBehaviorBody[!legacyJavaMigration]
-      | {!nativeBodyDefault}? javaOpen='{' rawJavaBlock '}')
+      | nativeBehaviorBody
+      | {allowImplicitJava}? javaOpen='{' rawJavaBlock '}')
     | behaviorMethod
     ;
 
