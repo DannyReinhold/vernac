@@ -23,6 +23,13 @@ class LanguageDefaultPrototypeTest {
                 modify void change(Count next) { self count = next. }
                 read int current() java { return self.count().intValue(); }
             };
+            service Formatting behavior {
+                public Count format(Count count) java { return count; }
+            };
+            port CounterReader { Count format(Count count); }
+            adapter LocalCounterReader implements CounterReader {
+                behavior { public Count format(Count count) java { return count; } }
+            };
             usecase ReadCount(Count) returns Count behavior {
                 execute { return count. }
             };
@@ -93,7 +100,9 @@ class LanguageDefaultPrototypeTest {
         for (String invalid : java.util.List.of(
                 MODEL.replace("current() java", "current()"),
                 MODEL.replace("execute java { return count; }", "execute { return count; }"),
-                MODEL.replace("require java (", "require ("))) {
+                MODEL.replace("require java (", "require ("),
+                MODEL.replaceFirst("public Count format\\(Count count\\) java", "public Count format(Count count)"),
+                MODEL.replace("behavior { public Count format(Count count) java", "behavior { public Count format(Count count)"))) {
             var parser = new VernacSourceParser().parser("prototype.vernac", invalid);
             parser.enableNativeBodyDefault();
             assertThrows(SemanticValidationException.class, parser::compilationUnit);
