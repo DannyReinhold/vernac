@@ -12,7 +12,7 @@ class PortProjectTest {
         Path model=root.resolve("domain/model.vernac"), port=root.resolve("domain/port.vernac"), adapter=root.resolve("infra/adapter.vernac");
         String modelText="namespace domain; value Text(String);";
         String portText="namespace domain; port Archive { Text load(Text); }";
-        String text="namespace infra; import domain.*; adapter LocalArchive implements Archive { behavior { public Text load(Text) { return text; } } }";
+        String text="namespace infra; import domain.*; adapter LocalArchive implements Archive { behavior { public Text load(Text) java { return text; } } }";
         Files.writeString(model,modelText);Files.writeString(port,portText);Files.writeString(adapter,text);
         var compiler=new VernacCompiler();
         assertThat(compiler.compileProject(root).generatedFiles().toString()).contains("implements Archive");
