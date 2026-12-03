@@ -47,7 +47,7 @@ final class WarmWorkspace {
     private static final int START_MILLIS = 10_000;
     private static final int REPLY_MILLIS = 60_000;
     private static final int MAX_REPLY = 16 * 1024 * 1024;
-    private static final String PROTOCOL = "vernac-workspace-v5";
+    private static final String PROTOCOL = "vernac-workspace-v6";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HexFormat HEX = HexFormat.of();
 
@@ -125,7 +125,9 @@ final class WarmWorkspace {
     private static Path directory(Path root, String profile) throws IOException {
         var key = new StringBuilder(PROTOCOL).append('\n').append(root).append('\n').append(profile)
                 .append('\n').append(System.getProperty("java.home")).append('\n').append(Runtime.version());
-        for (Path entry : ScenarioDaemonLauncher.classpath()) {
+        var effective = java.util.stream.Stream.concat(MavenScenarioClasspath.read(root).stream(),
+                ScenarioDaemonLauncher.classpath().stream()).distinct().toList();
+        for (Path entry : effective) {
             key.append('\n').append(entry.toAbsolutePath().normalize());
             if (Files.isRegularFile(entry))
                 key.append('\n').append(Files.size(entry)).append('\n').append(Files.getLastModifiedTime(entry));
@@ -300,7 +302,7 @@ final class WarmWorkspace {
 
     private static void serve(ServerSocket server, Endpoint endpoint, Path root, String profile) throws IOException {
         ScenarioWorkspace workspace = null;
-        var executor = ScenarioDaemonLauncher.executor(root, ScenarioDaemonLauncher.classpath());
+        var executor = ScenarioDaemonLauncher.executor(root, ScenarioDaemonLauncher.classpath(), MavenScenarioClasspath.read(root));
         Map<Path, ProjectOutput> previousOutputs = null;
         long revisionBase = 0;
         boolean changedOutputs = false;
