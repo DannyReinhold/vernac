@@ -24,11 +24,11 @@ public class BehaviorContractTest {
         var output = compile("""
                 value PersonName(String) behavior {
                     java imports { java.util.Locale; }
-                    public String upper() { return self.string().toUpperCase(Locale.ROOT) + suffix(2); }
-                    private String suffix(int count) { return "!".repeat(count); }
-                    public String? alternative() { return Optional.empty(); }
+                    public String upper() java { return self.string().toUpperCase(Locale.ROOT) + suffix(2); }
+                    private String suffix(int count) java { return "!".repeat(count); }
+                    public String? alternative() java { return Optional.empty(); }
                 } list Names behavior {
-                    public int total() { return self.size(); }
+                    public int total() java { return self.size(); }
                 };
                 """);
         var name = output.loadClass("behavior.tests.domain.PersonName");
@@ -63,7 +63,7 @@ public class BehaviorContractTest {
     @Test void inlineCodeCannotReadPrivateStateOrBypassTheConstructor() {
         for (String expression : new String[]{"self.string", "new PersonName(\"Hans\").string()"}) {
             var output = InMemoryJavaCompiler.compile(generate(
-                    "value PersonName(String) behavior { public String bad() { return " + expression + "; } };"));
+                    "value PersonName(String) behavior { public String bad() java { return " + expression + "; } };"));
             assertFalse(output.success());
             assertTrue(output.diagnostics().stream().anyMatch(d -> d.getMessage(java.util.Locale.ROOT).contains("private")));
         }
@@ -72,8 +72,8 @@ public class BehaviorContractTest {
     @Test void badNonNullAndOptionalResultsFailAtTheBehaviorBoundary() throws Exception {
         var output = compile("""
                 value Name(String) behavior {
-                    public String bad() { return null; }
-                    public String? missing() { return null; }
+                    public String bad() java { return null; }
+                    public String? missing() java { return null; }
                 };
                 """);
         var name = output.loadClass("behavior.tests.domain.Name");
@@ -93,7 +93,7 @@ public class BehaviorContractTest {
                     require self start intValue <= self finish intValue else InvertedDates.
                     require self start intValue == 0 || 12 / self start intValue >= 1 else OutsideWindow.
                 } behavior {
-                    modify void move(Day start, Day finish) { self.start(start); self.finish(finish); }
+                    modify void move(Day start, Day finish) java { self.start(start); self.finish(finish); }
                 };
                 """);
         var day = output.loadClass("behavior.tests.domain.Day");
@@ -406,7 +406,7 @@ public class BehaviorContractTest {
     @Test void rejectsInvalidBehaviorDeclarationsBeforeJavac() {
         for (String model : new String[]{
                 "value Name(String) behavior { protected String bad() { return self.string(); } };",
-                "value Name(String) behavior { public String bad(String self) { return self; } };",
+                "value Name(String) behavior { public String bad(String self) java { return self; } };",
                 "value Name(String) behavior { public @Nullable String bad() { return null; } };",
                 "value Name(String) behavior { java imports { java.util.*; } };",
                 "value Name(String) behavior { private String bad() implemented by x.Impl; };",
@@ -422,8 +422,8 @@ public class BehaviorContractTest {
                 namespace view;
                 import model.Name;
                 value Text(String) behavior {
-                    public String echo() { return Name.of(self.string()).string(); }
-                    public String choose(String? alternative) {
+                    public String echo() java { return Name.of(self.string()).string(); }
+                    public String choose(String? alternative) java {
                         return alternative == null ? self.string() : alternative;
                     }
                 };
@@ -445,8 +445,8 @@ public class BehaviorContractTest {
     @Test void rejectsLoweredHelperCollisionAndKnownRepositoryImport() {
         var lowered = assertThrows(SemanticValidationException.class, () -> generate("""
                 value Name(String) behavior {
-                    public String label(String suffix) { return suffix; }
-                    private String label(Name receiver, String suffix) { return suffix; }
+                    public String label(String suffix) java { return suffix; }
+                    private String label(Name receiver, String suffix) java { return suffix; }
                 };
                 """));
         assertTrue(lowered.getMessage().contains("after adding the self receiver"));
@@ -494,8 +494,8 @@ public class BehaviorContractTest {
             java.nio.file.Files.writeString(source, """
                     namespace behavior.tests;
                     value Name(String) behavior {
-                        public String label() { return self.string(); }
-                        private String suffix() { return "!"; }
+                        public String label() java { return self.string(); }
+                        private String suffix() java { return "!"; }
                     };
                     """);
             var files = new VernacCompiler().compileProject(root).generatedFiles();
@@ -511,7 +511,7 @@ public class BehaviorContractTest {
     }
 
     @Test void inMemoryBehaviorPreservesItsSyntheticSourceName() {
-        String generated = generate("value Name(String) behavior { public String label() { return self.string(); } };")
+        String generated = generate("value Name(String) behavior { public String label() java { return self.string(); } };")
                 .generatedFiles().stream().map(Object::toString)
                 .collect(java.util.stream.Collectors.joining("\n"));
         assertTrue(generated.contains("<memory>:"));

@@ -26,7 +26,7 @@ class ScenarioDaemonLauncherTest {
         Files.writeString(model, """
                 namespace app;
                 value Counter(int) behavior {
-                    public int echo() { System.out.println("scenario fixture output"); return self.intValue(); }
+                    public int echo() java { System.out.println("scenario fixture output"); return self.intValue(); }
                 };
                 """);
         var cases = Files.createDirectories(root.resolve("src/test/vernac/app")).resolve("checks.vernac");

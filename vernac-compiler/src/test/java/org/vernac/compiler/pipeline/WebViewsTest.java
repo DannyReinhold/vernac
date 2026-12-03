@@ -21,8 +21,8 @@ class WebViewsTest {
             value RoomName(String);
             aggregate Room[RoomId](RoomName name);
             value RoomSummary(String name);
-            usecase Read() returns RoomSummary behavior { execute { return RoomSummary.of("Kitchen"); } }
-            usecase Add(RoomName name) behavior { execute {} }
+            usecase Read() returns RoomSummary behavior { execute java { return RoomSummary.of("Kitchen"); } }
+            usecase Add(RoomName name) behavior { execute java {} }
 
             component Name(String value) { text value; }
             view Rooms(RoomModel rooms) {
@@ -124,9 +124,9 @@ class WebViewsTest {
                 value Choice(String code, String caption) list Choices;
                 value FormData(Choices, String title, String? description, boolean accepted);
                 usecase Read() returns FormData behavior {
-                    execute { return FormData.of(Choices.of(Choice.of("kitchen", "Kitchen")), "Draft", true); }
+                    execute java { return FormData.of(Choices.of(Choice.of("kitchen", "Kitchen")), "Draft", true); }
                 }
-                usecase StoreRoom() behavior { execute {} }
+                usecase StoreRoom() behavior { execute java {} }
                 adapter House inbound mvc uses Read, StoreRoom {
                     base "/rooms";
                     error view "problem";
@@ -193,7 +193,7 @@ class WebViewsTest {
                 id RoomId;
                 value Card(RoomId, String filter, boolean editable);
                 usecase Details(RoomId) returns Card behavior {
-                    execute { return Card.of(roomId, "active", true); }
+                    execute java { return Card.of(roomId, "active", true); }
                 }
                 adapter House inbound mvc uses Details {
                     base "/rooms";
