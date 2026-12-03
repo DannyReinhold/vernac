@@ -10,7 +10,7 @@ class SchemaProjectTest {
     @TempDir Path root;
     private void source(String schemas) throws Exception {
         Path dir=Files.createDirectories(root.resolve("sample"));
-        Files.writeString(dir.resolve("model.vernac"),"namespace sample; port Remote { void ping(); } adapter RemoteClient implements Remote { behavior { public void ping() {} } "+schemas+" }");
+        Files.writeString(dir.resolve("model.vernac"),"namespace sample; port Remote { void ping(); } adapter RemoteClient implements Remote { behavior { public void ping() java {} } "+schemas+" }");
     }
     @Test void resolvesLocalForwardReferencesWithoutDomainImports() throws Exception {
         source("schema Response(list<Item> items, int? count); schema Item(String sku);");
