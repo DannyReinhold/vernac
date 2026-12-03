@@ -20,8 +20,6 @@ import java.util.Set;
 
 /** Harness-selected permissions for a single MCP connection. */
 record McpAgentRole(String name, Set<Area> writable, Set<String> tools) {
-    private static final Path MAIN = Path.of("src/main/vernac");
-    private static final Path TESTS = Path.of("src/test/vernac");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     enum Area { MAIN, TESTS, DOMAIN, VIEWS, MVC, APPLICATION, INTEGRATIONS, AUTHORIZATION, VOCABULARY }
@@ -109,7 +107,7 @@ record McpAgentRole(String name, Set<Area> writable, Set<String> tools) {
         return "MCP agent role '" + name + "' cannot call " + tool + ". " + instructions();
     }
 
-    void checkPaths(Path workspace, List<VersionedSources.Edit> edits) {
+    void checkPaths(Path workspace, Path main, Path tests, List<VersionedSources.Edit> edits) {
         Path root = workspace.toAbsolutePath().normalize();
         for (var edit : edits) {
             var paths = switch (edit) {
@@ -119,8 +117,8 @@ record McpAgentRole(String name, Set<Area> writable, Set<String> tools) {
             };
             for (Path path : paths) {
                 Path target = root.resolve(path).normalize();
-                if (canEditMain() && target.startsWith(root.resolve(MAIN))
-                        || allowsArea(Area.TESTS) && target.startsWith(root.resolve(TESTS))) continue;
+                if (canEditMain() && target.startsWith(main)
+                        || allowsArea(Area.TESTS) && target.startsWith(tests)) continue;
                 String location = target.startsWith(root) ? root.relativize(target).toString() : "outside the workspace";
                 throw new Denied("MCP agent role '" + name + "' cannot edit " + location + ". " + instructions());
             }
@@ -131,11 +129,11 @@ record McpAgentRole(String name, Set<Area> writable, Set<String> tools) {
         return canEditMain() && !writable.contains(Area.MAIN);
     }
 
-    void checkDeclarations(Path root, Map<Path, String> before, Map<Path, String> after) {
+    void checkDeclarations(Path root, Path main, Map<Path, String> before, Map<Path, String> after) {
         var paths = new java.util.TreeSet<Path>(before.keySet());
         paths.addAll(after.keySet());
         for (Path path : paths) {
-            if (!path.startsWith(root.resolve(MAIN))) continue;
+            if (!path.startsWith(main)) continue;
             String previous = before.get(path);
             String proposed = after.get(path);
             if (Objects.equals(previous, proposed)) continue;

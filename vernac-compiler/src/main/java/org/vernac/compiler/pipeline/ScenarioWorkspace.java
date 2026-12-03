@@ -49,16 +49,24 @@ public final class ScenarioWorkspace {
             throws IOException {
         var root = workspaceRoot.toRealPath();
         if (!Files.isDirectory(root)) throw new IOException("Expected a workspace directory: " + root);
-        var saved = readSavedFiles(root);
+        var roots = MavenScenarioClasspath.read(root).sourceRoots(root);
+        var saved = readSavedFiles(root, roots.main(), roots.tests());
         return new ScenarioWorkspace(root, saved.sources(), saved.configuration(),
-                ModuleArtifacts.editorModules(root.resolve("src/main/vernac")), executor, profile);
+                ModuleArtifacts.editorModules(roots.main()), executor, profile, roots.main(), roots.tests());
     }
 
     public ScenarioWorkspace(Path root, Map<Path, String> initialSources, Map<Path, String> configuration,
                              List<ModuleDescriptor> modules, ScenarioRunSession.Executor executor, String profile) {
+        this(root, initialSources, configuration, modules, executor, profile,
+                root.resolve("src/main/vernac"), root.resolve("src/test/vernac"));
+    }
+
+    private ScenarioWorkspace(Path root, Map<Path, String> initialSources, Map<Path, String> configuration,
+                              List<ModuleDescriptor> modules, ScenarioRunSession.Executor executor, String profile,
+                              Path main, Path tests) {
         this.root = root.toAbsolutePath().normalize();
-        main = this.root.resolve("src/main/vernac");
-        tests = this.root.resolve("src/test/vernac");
+        this.main = main.toAbsolutePath().normalize();
+        this.tests = tests.toAbsolutePath().normalize();
         this.configuration = Map.copyOf(configuration);
         this.modules = List.copyOf(modules);
         this.profile = profile;
@@ -72,7 +80,7 @@ public final class ScenarioWorkspace {
     public Overlay openOverlay(long baseRevision, ScenarioRunSession.Executor executor) {
         var snapshot = sources.snapshot(baseRevision);
         return new Overlay(snapshot.revision(),
-                new ScenarioWorkspace(root, snapshot.sources(), configuration, modules, executor, profile));
+                new ScenarioWorkspace(root, snapshot.sources(), configuration, modules, executor, profile, main, tests));
     }
 
     public long revision() {
@@ -82,18 +90,20 @@ public final class ScenarioWorkspace {
     /** Publishes a complete saved-source scan against the expected shared revision. */
     long refreshSavedSources(long revision) throws IOException {
         sources.snapshot(revision);
-        var saved = readSavedFiles(root);
+        var roots = MavenScenarioClasspath.read(root).sourceRoots(root);
+        if (!main.equals(roots.main()) || !tests.equals(roots.tests())) throw new ConfigurationChanged();
+        var saved = readSavedFiles(root, main, tests);
         if (!configuration.equals(saved.configuration()) || !modules.equals(ModuleArtifacts.editorModules(main))) {
             throw new ConfigurationChanged();
         }
         return sources.reconcile(revision, saved.sources()).revision();
     }
 
-    private static SavedFiles readSavedFiles(Path root) throws IOException {
+    private static SavedFiles readSavedFiles(Path root, Path main, Path tests) throws IOException {
         var sources = new LinkedHashMap<Path, String>();
         var configuration = new LinkedHashMap<Path, String>();
-        capture(root.resolve("src/main/vernac"), sources, configuration);
-        capture(root.resolve("src/test/vernac"), sources, new LinkedHashMap<>());
+        capture(main, sources, configuration);
+        capture(tests, sources, new LinkedHashMap<>());
         for (String name : List.of(ApplicationDefinition.FILE, ModuleDefinition.FILE)) {
             var path = root.resolve(name);
             if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) configuration.put(path, Files.readString(path));
@@ -124,11 +134,11 @@ public final class ScenarioWorkspace {
     }
 
     void checkAgentEdits(McpAgentRole role, long revision, List<VersionedSources.Edit> edits) {
-        role.checkPaths(root, edits);
+        role.checkPaths(root, main, tests, edits);
         if (role.checksDeclarations()) {
             var before = sources.snapshot(revision);
             var after = sources.preview(revision, validatedBatch(revision, edits));
-            role.checkDeclarations(root, before.sources(), after.sources());
+            role.checkDeclarations(root, main, before.sources(), after.sources());
         }
     }
 

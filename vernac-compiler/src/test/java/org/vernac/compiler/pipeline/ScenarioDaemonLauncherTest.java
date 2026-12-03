@@ -165,10 +165,11 @@ class ScenarioDaemonLauncherTest {
         Path workspace = root.resolve("workspace");
         Path customClasses = Files.createDirectories(workspace.resolve("custom-build/main"));
         Path customTests = Files.createDirectories(workspace.resolve("custom-build/tests"));
-        new MavenScenarioClasspath(List.of(), List.of(customTests.toString(), customClasses.toString())).write(workspace);
-        Path model = Files.createDirectories(workspace.resolve("src/main/vernac/app")).resolve("model.vernac");
+        new MavenScenarioClasspath(List.of(), List.of(customTests.toString(), customClasses.toString()),
+                "models/main", "models/tests").write(workspace);
+        Path model = Files.createDirectories(workspace.resolve("models/main/app")).resolve("model.vernac");
         Files.writeString(model, "namespace app; value Counter(int);");
-        Path tests = Files.createDirectories(workspace.resolve("src/test/vernac/app")).resolve("checks.vernac");
+        Path tests = Files.createDirectories(workspace.resolve("models/tests/app")).resolve("checks.vernac");
         String source = """
                 namespace app;
                 suite Checks {
