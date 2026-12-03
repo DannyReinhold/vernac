@@ -12,36 +12,36 @@ class AggregateInvariantBaselineTest {
                 namespace inquiry;
                 id TourId; id LegId; id StopId; value Units(int);
                 entity Stop[StopId](mut Units units)
-                validates { require(self.units().intValue() >= 0, "negative"); }
-                behavior { modify void change(Units n) { self.units(n); } };
+                validates { require java (self.units().intValue() >= 0, "negative"); }
+                behavior { modify void change(Units n) java { self.units(n); } };
                 entity Leg[LegId](Stop stop, Units limit)
-                validates { require(self.stop().units().intValue() <= self.limit().intValue(), "leg limit"); };
+                validates { require java (self.stop().units().intValue() <= self.limit().intValue(), "leg limit"); };
                 aggregate Route[TourId](mut Leg? first, mut Leg? second)
                 behavior {
-                    modify void deliver(Units units) { self.first().orElseThrow().stop().change(units); }
-                    modify void replaceFirst(Leg? next) { self.first(next); }
-                    modify void detach() { self.first(null); self.second(null); }
-                    modify void attachAndChange(Leg leg, Leg second, Units next) {
+                    modify void deliver(Units units) java { self.first().orElseThrow().stop().change(units); }
+                    modify void replaceFirst(Leg? next) java { self.first(next); }
+                    modify void detach() java { self.first(null); self.second(null); }
+                    modify void attachAndChange(Leg leg, Leg second, Units next) java {
                         self.first(leg); self.second(second); leg.stop().change(next);
                     }
-                    modify void failAttach(Leg leg) {
+                    modify void failAttach(Leg leg) java {
                         self.first(leg); throw new IllegalArgumentException("rejected");
                     }
                 };
                 aggregate Tour[TourId](Leg leg, Stop primaryStop, mut Units capacity)
                 validates { require self leg stop units intValue <= self capacity intValue else TourLimit. }
                 behavior {
-                    modify void deliver(Units n) { self.leg().stop().change(n); }
+                    modify void deliver(Units n) java { self.leg().stop().change(n); }
                     modify void deliverNative(Units n) vernac {
                         self primaryStop change: n.
                     }
-                    read int accidentalWrite(Units n) { self.leg().stop().change(n); return self.leg().stop().units().intValue(); }
-                    modify void swallowReadWrite(Units n) {
+                    read int accidentalWrite(Units n) java { self.leg().stop().change(n); return self.leg().stop().units().intValue(); }
+                    modify void swallowReadWrite(Units n) java {
                         self.capacity(n);
                         try { self.accidentalWrite(n); }
                         catch (IllegalStateException expected) { }
                     }
-                    modify void catchBadInput(Units n) {
+                    modify void catchBadInput(Units n) java {
                         self.capacity(n);
                         try { self.leg().stop().change(null); }
                         catch (org.vernac.runtime.DomainValidationException e) { }

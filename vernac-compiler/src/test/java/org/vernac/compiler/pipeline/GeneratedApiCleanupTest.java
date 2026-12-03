@@ -27,9 +27,9 @@ class GeneratedApiCleanupTest {
             value StopRead(String);
             value StopAccess(String);
             value NameRead(String);
-            value Name(String, NameRead? extra) validates { require(!self.string().isBlank(), "blank"); };
+            value Name(String, NameRead? extra) validates { require java (!self.string().isBlank(), "blank"); };
             entity Stop[StopId](Name, mut Name? note, StopAccess? extra, StopRead? readValue) behavior {
-                modify void annotate(Name? note) { self.note(note); }
+                modify void annotate(Name? note) java { self.note(note); }
             };
             aggregate Tour[TourId](Stop);
             """);
