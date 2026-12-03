@@ -284,6 +284,19 @@ the Axiomant migration fixture where available.
   produce matching scenario outcomes with the same build inputs and
   require no explicit classpath override in the conventional fixture.
 
+## M5d · Move the full release baseline to Java 25
+
+- Start after the previously scheduled 0.9.0 implementation work. Require
+  JDK 25 for builds and Java 25 for released tooling, runtime artifacts and
+  generated JVM applications. Remove Java 21 as a supported release target.
+- Align Maven compiler settings, scenario compilation, the standalone runner,
+  wizard templates, example projects, consumer checks and publish workflows.
+  Update the contributor, migration and AI documentation to use one baseline.
+- **Exit:** Verify Java 25 class files through Maven plugin descriptor
+  generation, clean and warm builds, scenario tests through Maven, CLI and
+  MCP, and a generated application's build and startup. Verify the IntelliJ
+  plugin, example projects and release artifact smoke tests on JDK 25.
+
 ## M6 · Release candidate verification
 
 - M1 starts after M0. M2 and the independent parts of M5 can proceed once
