@@ -194,8 +194,12 @@ An allowed inspection tool can still return information across write areas.
 
 Read tool data from `structuredContent`. A stale revision returns a tool error containing
 `currentRevision`; inspect and reconcile the current source before retrying an edit. A failed
-scenario is a case outcome in a successful tool response. For Maven-backed JVM fixtures, prepare
-the project and supply its dependency classpath in `VERNAC_PROJECT_CLASSPATH`. A warm scenario
+scenario is a case outcome in a successful tool response. For Maven-backed JVM fixtures, run
+`mvn test-compile` with the project's Vernac `test-compile` goal bound. Vernac
+records Maven's resolved test classpath in `target/vernac-scenario-classpath.json`.
+CLI and MCP scenario runners read that snapshot automatically. Rebuild after
+changing dependencies or Maven profiles. Use `VERNAC_PROJECT_CLASSPATH` to
+supply additional entries or to support a project without the snapshot. A warm scenario
 that cannot compile reports `scenario_compilation_failed` with the selected
 profile and generated Java diagnostics. It has no assertion outcomes.
 
