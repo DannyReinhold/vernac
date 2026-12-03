@@ -27,7 +27,7 @@ class AuthorizationEditorSymbolsTest {
         assertTrue(symbols.hover(app,at(model,"Rights.VI")).contains("PERMISSION"));
     }
     @Test void incompleteKeysCompleteVisibleNominalPermissionsInsideNestedGroups() {
-        String model=header+"usecase Read(InvoiceId) requires all {any {permission Rights.VI;}} behavior {execute {}}";
+        String model=header+"usecase Read(InvoiceId) requires all {any {permission Rights.VI;}} behavior {execute java {}}";
         assertEquals(Set.of("Rights.VIEW"),choices(model,"Rights.VI"));
         assertTrue(choices(model.replace("Rights.VI","Ri"),"permission Ri").contains("Rights.EXPORT"));
         assertEquals(Set.of("Rights.EXPORT","Rights.String","Rights.VIEW"),choices(model.replace("Rights.VI","Rights."),"Rights."));
@@ -36,13 +36,13 @@ class AuthorizationEditorSymbolsTest {
         assertEquals(Set.of("library.Rights.EXPORT"),choices(qualified,"library.Rights.EX"));
     }
     @Test void resourcesIncludeOnlyRequiredNominalInputsWithImplicitAndExplicitNames() {
-        String model=header+"port Store {void save(InvoiceId);}"+"usecase Read(InvoiceId, Label title, Label? optional, Labels labels) requires permission Rights.VIEW on tit uses Store store behavior {execute {}}";
+        String model=header+"port Store {void save(InvoiceId);}"+"usecase Read(InvoiceId, Label title, Label? optional, Labels labels) requires permission Rights.VIEW on tit uses Store store behavior {execute java {}}";
         assertEquals(Set.of("title"),choices(model,"on tit"));
         var all=choices(model.replace("on tit","on "),"on ");
         assertEquals(Set.of("invoiceId","title"),all);
     }
     @Test void navigatesTypeMemberAndResourceAndExplainsTheirDifferentMeaning() {
-        String model=header+"usecase Read(InvoiceId invoice) requires permission Rights.VIEW on invoice behavior {execute {}}";
+        String model=header+"usecase Read(InvoiceId invoice) requires permission Rights.VIEW on invoice behavior {execute java {}}";
         var symbols=symbols(model);
         var type=symbols.definition(app,at(model,"permission Rig")).getFirst();
         assertEquals(library.indexOf("permission Rights")+11,type.getRange().getStart().getCharacter());
@@ -54,9 +54,9 @@ class AuthorizationEditorSymbolsTest {
         assertTrue(symbols.hover(app,at(model,"on invo")).contains("not an ownership grant"));
     }
     @Test void missingAmbiguousOrWrongKindKeysDoNotAcquireGuessedTargets() {
-        String model=header.replace("import library.Rights;", "")+"usecase Read() requires permission Rights.VI behavior {execute {}}";
+        String model=header.replace("import library.Rights;", "")+"usecase Read() requires permission Rights.VI behavior {execute java {}}";
         assertTrue(choices(model,"Rights.VI").isEmpty());
-        String wrong=header.replace("import library.Rights;","import library.Status;")+"usecase Read() requires permission Status.VI behavior {execute {}}";
+        String wrong=header.replace("import library.Rights;","import library.Status;")+"usecase Read() requires permission Status.VI behavior {execute java {}}";
         assertTrue(choices(wrong,"Status.VI").isEmpty());
         var maps=Map.of(keys,library,root.resolve("other/keys.vernac"),"namespace other; permission Rights {VIEW;}",app,
             model.replace("namespace app;","namespace app; import library.*; import other.*;"));
@@ -64,7 +64,7 @@ class AuthorizationEditorSymbolsTest {
         assertTrue(ambiguous.complete(app,at(maps.get(app),"Rights.VI")).isEmpty());
     }
     @Test void liveEditsRefreshKeysAndInvalidResourcesHaveNoNavigation() {
-        String model=header+"usecase Read(InvoiceId? invoiceId) requires permission Rights.VIEW on invoiceId behavior {execute {}}";
+        String model=header+"usecase Read(InvoiceId? invoiceId) requires permission Rights.VIEW on invoiceId behavior {execute java {}}";
         assertTrue(symbols(model).definition(app,at(model,"on invo")).isEmpty());
         String edited=library.replace("VIEW; EXPORT; String;","NEW;");
         var symbols=new VernacProjectSymbols(root,Map.of(keys,edited,app,model.replace("Rights.VIEW","Rights.N")));

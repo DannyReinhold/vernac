@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SchemaSymbolsTest {
     @Test void localSchemaTypesCompleteAndNavigateWithoutLeakingToTheDomain() {
         Path root=Path.of("schema-workspace").toAbsolutePath(),path=root.resolve("demo/model.vernac");
-        String text="namespace demo; value Secret(String); port Remote { void ping(); } adapter Client implements Remote { schema Response(list<Item> items); behavior { public void ping() {} } schema Item(String code); } adapter Other implements Remote { schema OtherResponse(int count); behavior { public void ping() {} } }";
+        String text="namespace demo; value Secret(String); port Remote { void ping(); } adapter Client implements Remote { schema Response(list<Item> items); behavior { public void ping() java {} } schema Item(String code); } adapter Other implements Remote { schema OtherResponse(int count); behavior { public void ping() java {} } }";
         var symbols=new VernacProjectSymbols(root,Map.of(path,text));
         var at=new Position(0,text.indexOf("<Item>")+1);
         var choices=symbols.complete(path,at).stream().map(c->c.getLabel()).toList();

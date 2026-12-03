@@ -208,7 +208,7 @@ class VernacProjectDiagnosticsTest {
         open(model);
         assertTrue(diagnostics(model).stream().anyMatch(d -> d.getMessage().contains("conflicts with")));
         change(model, "namespace names; value Name(String) behavior { java imports { java.util.Locale; } "
-                + "public String upper() { return self.string().toUpperCase(Locale.ROOT); } };", 2);
+                + "public String upper() java { return self.string().toUpperCase(Locale.ROOT); } };", 2);
         assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
     }
 
@@ -230,10 +230,10 @@ class VernacProjectDiagnosticsTest {
                 constants.add(lines[line].substring(column, column + tokens.get(i + 2)));
         }
         assertEquals(List.of("MeinTyp", "String", "name", "values", "toString", "custom", "Größe"), constants);
-        change(model, "namespace enums; value Status = name behavior { public String name() { return \"x\"; } };", 2);
+        change(model, "namespace enums; value Status = name behavior { public String name() java { return \"x\"; } };", 2);
         assertTrue(diagnostics(model).stream().anyMatch(d -> d.getMessage().contains("name()")
                 && d.getMessage().contains("conflicts with")));
-        change(model, "namespace enums; value Status = name behavior { public String toString() { return name(); } };", 3);
+        change(model, "namespace enums; value Status = name behavior { public String toString() java { return name(); } };", 3);
         assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
     }
 
