@@ -80,7 +80,7 @@ class AdapterConfigurationProjectTest {
         file,
         "namespace demo; port Remote { void ping(); } adapter Client implements Remote {"
             + " configuration { String ping from \"remote.ping\"; } behavior { public void ping()"
-            + " {} } }");
+            + " java {} } }");
     assertThatThrownBy(() -> new VernacCompiler().compileProject(root))
         .hasMessageContaining("conflicts with dependency accessor");
   }
