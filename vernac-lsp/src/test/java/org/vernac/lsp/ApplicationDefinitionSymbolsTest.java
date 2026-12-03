@@ -13,7 +13,7 @@ class ApplicationDefinitionSymbolsTest {
     @TempDir Path root;
     private org.vernac.compiler.modules.ModuleDescriptor internalModule() throws Exception {
         Path file=root.resolve("producer/support/model.vernac");Files.createDirectories(file.getParent());
-        Files.writeString(file,"namespace support; service Internal behavior {public String text(){return \"ok\";}}");
+        Files.writeString(file,"namespace support; service Internal behavior {public String text() java {return \"ok\";}}");
         var compiler=new org.vernac.compiler.pipeline.VernacCompiler();var resolved=compiler.analyzeProject(root.resolve("producer"));
         return org.vernac.compiler.modules.ModuleContracts.publish(
             org.vernac.compiler.modules.ModuleDefinition.parse(root.resolve("producer/module.vmodule"),"module example.support {}"),
