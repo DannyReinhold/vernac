@@ -12,7 +12,7 @@ class EventSymbolsTest {
     final Path domain=root.resolve("model/events.vernac"), listener=root.resolve("handlers/listener.vernac");
     final String events="namespace model; id TourId; value Title(String); event Changed(Title);";
     @Test void completesOnlyEventTargetsAndNavigatesAcrossNamespaces() {
-        String source="namespace handlers; import model.*; synchronous listener Observe on Changed behavior { execute {} }";
+        String source="namespace handlers; import model.*; synchronous listener Observe on Changed behavior { execute java {} }";
         var symbols=new VernacProjectSymbols(root,Map.of(domain,events,listener,source));
         var at=new Position(0,source.indexOf("on Changed")+5);
         var choices=symbols.complete(listener,at);

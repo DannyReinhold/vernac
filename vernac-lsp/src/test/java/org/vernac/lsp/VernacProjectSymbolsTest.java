@@ -169,8 +169,8 @@ class VernacProjectSymbolsTest {
         file("tasks", "title", "value Title(String value);");
         var current = file("tasks", "draft", """
                 // value Phantom(String value);
-                value Draft(String value) validates { require(!self.value().isBlank(), "Title"); } behavior {
-                    public String example() { return "Title"; }
+                value Draft(String value) validates { require java (!self.value().isBlank(), "Title"); } behavior {
+                    public String example() java { return "Title"; }
                 }
                 """);
         assertEquals(List.of(), definition(current, "\"Titl"));
