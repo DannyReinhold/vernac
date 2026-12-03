@@ -62,9 +62,9 @@ public final class ScenarioDaemonLauncher {
         return ScenarioWorkspace.openSaved(root, executor(root, classpath, MavenScenarioClasspath.read(root)), profile);
     }
 
-    static InProcessScenarioExecutor executor(Path root, List<Path> classpath, List<Path> projectClasspath) {
-        var effective = java.util.stream.Stream.concat(projectClasspath.stream(), classpath.stream()).toList();
+    static InProcessScenarioExecutor executor(Path root, List<Path> classpath, MavenScenarioClasspath projectClasspath) {
+        var effective = java.util.stream.Stream.concat(projectClasspath.classpath().stream(), classpath.stream()).toList();
         return new InProcessScenarioExecutor(effective,
-                List.of(root.resolve("target/test-classes"), root.resolve("target/classes")));
+                projectClasspath.outputs(root));
     }
 }

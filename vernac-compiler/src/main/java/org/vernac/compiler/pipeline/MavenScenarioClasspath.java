@@ -12,11 +12,12 @@ import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 /** Effective test classpath from the most recent Maven Vernac test compilation. */
-public record MavenScenarioClasspath(List<String> entries) {
+public record MavenScenarioClasspath(List<String> entries, List<String> outputDirectories) {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public MavenScenarioClasspath {
         entries = List.copyOf(entries);
+        outputDirectories = outputDirectories == null ? List.of() : List.copyOf(outputDirectories);
     }
 
     private static Path file(Path root) {
@@ -35,15 +36,27 @@ public record MavenScenarioClasspath(List<String> entries) {
         }
     }
 
-    static List<Path> read(Path root) throws IOException {
+    static MavenScenarioClasspath read(Path root) throws IOException {
         var path = file(root);
         try {
             var snapshot = JSON.readValue(Files.readAllBytes(path), MavenScenarioClasspath.class);
-            return snapshot.entries().stream().map(Path::of).toList();
+            snapshot.classpath();
+            snapshot.outputs(root);
+            return snapshot;
         } catch (java.nio.file.NoSuchFileException absent) {
-            return List.of();
+            return new MavenScenarioClasspath(List.of(), List.of());
         } catch (tools.jackson.core.JacksonException | IllegalArgumentException invalid) {
             throw new IOException("Invalid Maven scenario classpath snapshot. Rerun Maven test-compile.", invalid);
         }
+    }
+
+    List<Path> classpath() {
+        return entries.stream().map(Path::of).toList();
+    }
+
+    List<Path> outputs(Path root) {
+        if (outputDirectories.isEmpty())
+            return List.of(root.resolve("target/test-classes"), root.resolve("target/classes"));
+        return outputDirectories.stream().map(Path::of).distinct().toList();
     }
 }

@@ -70,7 +70,10 @@ public final class VernacTestCompileMojo extends AbstractMojo {
                     .collect(Collectors.toUnmodifiableSet());
             int count = compiler.generateSelected(root, sources, main, output, profile, selected);
             project.addTestCompileSourceRoot(output.toString());
-            new MavenScenarioClasspath(project.getTestClasspathElements()).write(project.getBasedir().toPath());
+            var build = project.getBuild();
+            new MavenScenarioClasspath(project.getTestClasspathElements(),
+                    List.of(build.getTestOutputDirectory(), build.getOutputDirectory()))
+                    .write(project.getBasedir().toPath());
             getLog().info("Selected " + count + " Vernac scenario(s) for " + (profile == null ? "the default profiles" : profile) + ".");
         } catch (SemanticValidationException e) {
             throw new MojoFailureException(e.getMessage(), e);
