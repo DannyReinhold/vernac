@@ -86,8 +86,8 @@ class ScenarioDaemonTest {
                 value Internal(int units) validates { require self units > 0 else InternalRule. };
                 service Price behavior {
                     public int limit(int amount) validates {
-                        require(self.amount() >= 0, "Nonnegative amount");
-                    } { return amount; }
+                        require java (self.amount() >= 0, "Nonnegative amount");
+                    } java { return amount; }
                 }
                 """);
         var compiler = new VernacCompiler();

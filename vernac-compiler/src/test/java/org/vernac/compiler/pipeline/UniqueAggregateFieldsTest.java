@@ -134,7 +134,7 @@ class UniqueAggregateFieldsTest {
                 project(
                         "value unique(String); value Existing(LoginKey unique); aggregate"
                             + " Claim[ClaimId](unique) behavior { read String unique(int ignored)"
-                            + " {return \"ok\";} };");
+                            + " java {return \"ok\";} };");
         assertFalse(fields(p).getFirst().isUnique());
         var failure =
                 assertThrows(

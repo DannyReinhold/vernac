@@ -25,7 +25,7 @@ class UnicodeCompilationTest {
                 import de.aufträge.Titel;
                 import de.aufträge.AuftragId;
                 value Bestellung(AuftragId id, Titel titel) behavior {
-                    public String beschreibung() { return self.titel().größe().text(); }
+                    public String beschreibung() java { return self.titel().größe().text(); }
                 }
                 value Zustand = GEÖFFNET | 完了;
                 """);
@@ -72,12 +72,12 @@ class UnicodeCompilationTest {
 
     @Test void rejectsInvisibleCharactersWithCodePointDiagnostics() {
         for (String body : new String[]{"id Na\u200Bme;", "value V(String na\u0000me);", "value V = A\u202EB;",
-                "value V(String value) behavior { public String na\u200Dme() { return value; } }"}) {
+                "value V(String value) behavior { public String na\u200Dme() java { return value; } }"}) {
             var error = assertThrows(SemanticValidationException.class,
                     () -> new VernacCompiler().compileSource("namespace org.test; " + body));
             assertTrue(error.getMessage().contains("U+"), error.getMessage());
         }
         assertDoesNotThrow(() -> new VernacSourceParser().parse("test.vernac",
-                "namespace org.test; /* \u200B */ value V(String value) validates { require(!self.value().isBlank(), \"\u200B\"); };"));
+                "namespace org.test; /* \u200B */ value V(String value) validates { require java (!self.value().isBlank(), \"\u200B\"); };"));
     }
 }
