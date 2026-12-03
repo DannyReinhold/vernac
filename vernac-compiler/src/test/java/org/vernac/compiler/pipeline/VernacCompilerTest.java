@@ -28,16 +28,16 @@ class VernacCompilerTest {
                 id ProjectId;
                 id TaskId;
                 value ProjectName(String value) validates {
-                    require(self.value().length() <= 50, "Name too long");
+                    require java (self.value().length() <= 50, "Name too long");
                 };
                 value Money(BigDecimal amount, Currency currency);
                 
                 event ProjectCreated(ProjectId projectId, ProjectName name);
                 
                 aggregate Project[ProjectId](ProjectName name, mut Money budget) validates {
-                    require(self.budget().amount().compareTo(BigDecimal.ZERO) >= 0, "Budget cannot be negative");
+                    require java (self.budget().amount().compareTo(BigDecimal.ZERO) >= 0, "Budget cannot be negative");
                 } behavior {
-                    modify void assignBudget(Money newBudget) {
+                    modify void assignBudget(Money newBudget) java {
                         self.budget(newBudget);
                     }
                 };
@@ -50,7 +50,7 @@ class VernacCompilerTest {
                 }
                 adapter LocalProjectService implements ProjectExternalService {
                     behavior {
-                        public ProjectName? fetchExternalData() { return Optional.empty(); }
+                        public ProjectName? fetchExternalData() java { return Optional.empty(); }
                     }
                 }
                 """;

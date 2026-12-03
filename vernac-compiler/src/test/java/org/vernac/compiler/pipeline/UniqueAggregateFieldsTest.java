@@ -111,7 +111,7 @@ class UniqueAggregateFieldsTest {
                         "event Bad(unique LoginKey);",
                         "entity Bad[ClaimId](unique LoginKey);",
                         "port Bad { void call(unique LoginKey); }",
-                        "usecase Bad(unique LoginKey) behavior { execute {} }",
+                        "usecase Bad(unique LoginKey) behavior { execute java {} }",
                         "service Bad uses unique LoginKey key behavior {}")) {
             var failure =
                     assertThrows(SemanticValidationException.class, () -> project(declaration));
@@ -134,7 +134,7 @@ class UniqueAggregateFieldsTest {
                 project(
                         "value unique(String); value Existing(LoginKey unique); aggregate"
                             + " Claim[ClaimId](unique) behavior { read String unique(int ignored)"
-                            + " {return \"ok\";} };");
+                            + " java {return \"ok\";} };");
         assertFalse(fields(p).getFirst().isUnique());
         var failure =
                 assertThrows(
