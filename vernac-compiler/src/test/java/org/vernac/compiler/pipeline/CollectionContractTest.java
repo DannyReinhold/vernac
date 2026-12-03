@@ -26,8 +26,8 @@ class CollectionContractTest {
     @Test void listsSupportAllOccurrencesQueriesAndOwnMethods() throws Exception {
         var output = compile("""
                 value Name(String value) list Names behavior {
-                    public boolean hasDuplicates() { return !self.duplicates().isEmpty(); }
-                    private int answer() { return 42; }
+                    public boolean hasDuplicates() java { return !self.duplicates().isEmpty(); }
+                    private int answer() java { return 42; }
                 };
                 value Status = OPEN | DONE set Statuses;
                 id TaskId list;
@@ -149,10 +149,10 @@ class CollectionContractTest {
                 "value Name(String) list Names; value Names(String);",
                 "value Name(String) list String;",
                 "value Name(String) collection;",
-                "value Name(String) list behavior { public int size() { return 0; } };",
-                "value Name(String) list behavior { public int count(Name other) { return 0; } };",
-                "value Name(String) list behavior { public String duplicates() { return \"x\"; } };",
-                "id TaskId; value NumberValue(int); entity Task[TaskId](NumberValue value) list behavior { public String by(TaskId id) { return \"x\"; } };"))
+                "value Name(String) list behavior { public int size() java { return 0; } };",
+                "value Name(String) list behavior { public int count(Name other) java { return 0; } };",
+                "value Name(String) list behavior { public String duplicates() java { return \"x\"; } };",
+                "id TaskId; value NumberValue(int); entity Task[TaskId](NumberValue value) list behavior { public String by(TaskId id) java { return \"x\"; } };"))
             assertThrows(SemanticValidationException.class, () -> new VernacCompiler().compileSource("namespace collections; " + body), body);
     }
 
@@ -160,9 +160,9 @@ class CollectionContractTest {
         var output = compile("""
                 value Name(String value) list behavior {
                     java imports { java.util.Locale; }
-                    public String role() { return "history".toUpperCase(Locale.ROOT); }
+                    public String role() java { return "history".toUpperCase(Locale.ROOT); }
                 }, set SelectedNames behavior {
-                    public String role() { return "selection"; }
+                    public String role() java { return "selection"; }
                 }, list ArchivedNames;
                 value Selection(Names history, SelectedNames selected);
                 """);
@@ -214,7 +214,7 @@ class CollectionContractTest {
                 "value Name(String) list History, list History;",
                 "value Name(String) list History, set String;",
                 "value Name(String) list History, set Selected; value Selected(String);",
-                "value Name(String) list History, set Selected behavior { public int size() { return 0; } };",
+                "value Name(String) list History, set Selected behavior { public int size() java { return 0; } };",
                 "id TaskId; entity Task[TaskId]() list Tasks, set SelectedTasks; value Invalid(SelectedTasks);",
                 "id TaskId; aggregate Task[TaskId]() list Tasks, set SelectedTasks; entity Owner[TaskId](SelectedTasks);"))
             assertThrows(SemanticValidationException.class,
