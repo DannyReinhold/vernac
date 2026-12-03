@@ -72,7 +72,8 @@ public final class VernacTestCompileMojo extends AbstractMojo {
             project.addTestCompileSourceRoot(output.toString());
             var build = project.getBuild();
             new MavenScenarioClasspath(project.getTestClasspathElements(),
-                    List.of(build.getTestOutputDirectory(), build.getOutputDirectory()))
+                    List.of(build.getTestOutputDirectory(), build.getOutputDirectory()),
+                    sourceDirectory.getAbsolutePath(), testSourceDirectory.getAbsolutePath())
                     .write(project.getBasedir().toPath());
             getLog().info("Selected " + count + " Vernac scenario(s) for " + (profile == null ? "the default profiles" : profile) + ".");
         } catch (SemanticValidationException e) {

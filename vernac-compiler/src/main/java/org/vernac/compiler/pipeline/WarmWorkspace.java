@@ -47,7 +47,7 @@ final class WarmWorkspace {
     private static final int START_MILLIS = 10_000;
     private static final int REPLY_MILLIS = 60_000;
     private static final int MAX_REPLY = 16 * 1024 * 1024;
-    private static final String PROTOCOL = "vernac-workspace-v7";
+    private static final String PROTOCOL = "vernac-workspace-v8";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HexFormat HEX = HexFormat.of();
 
@@ -126,6 +126,8 @@ final class WarmWorkspace {
         var key = new StringBuilder(PROTOCOL).append('\n').append(root).append('\n').append(profile)
                 .append('\n').append(System.getProperty("java.home")).append('\n').append(Runtime.version());
         var project = MavenScenarioClasspath.read(root);
+        var roots = project.sourceRoots(root);
+        key.append("\nmain:").append(roots.main()).append("\ntests:").append(roots.tests());
         for (var output : project.outputs(root)) key.append("\noutput:").append(output);
         var effective = java.util.stream.Stream.concat(project.classpath().stream(),
                 ScenarioDaemonLauncher.classpath().stream()).distinct().toList();

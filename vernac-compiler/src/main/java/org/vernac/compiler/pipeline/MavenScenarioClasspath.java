@@ -12,12 +12,32 @@ import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 /** Effective test classpath from the most recent Maven Vernac test compilation. */
-public record MavenScenarioClasspath(List<String> entries, List<String> outputDirectories) {
+public record MavenScenarioClasspath(List<String> entries, List<String> outputDirectories, String mainSourceDirectory, String testSourceDirectory) {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public MavenScenarioClasspath {
         entries = List.copyOf(entries);
         outputDirectories = outputDirectories == null ? List.of() : List.copyOf(outputDirectories);
+    }
+
+    public MavenScenarioClasspath(List<String> entries, List<String> outputDirectories) {
+        this(entries, outputDirectories, null, null);
+    }
+
+    record SourceRoots(Path main, Path tests) { }
+
+    SourceRoots sourceRoots(Path root) throws IOException {
+        var main = root.resolve(mainSourceDirectory == null ? "src/main/vernac" : mainSourceDirectory).normalize();
+        var tests = root.resolve(testSourceDirectory == null ? "src/test/vernac" : testSourceDirectory).normalize();
+        if (!main.startsWith(root) || !tests.startsWith(root) || main.startsWith(tests) || tests.startsWith(main))
+            throw new IOException("Vernac scenario source roots must be distinct, non-overlapping directories inside " + root);
+        for (var directory : List.of(main, tests)) {
+            for (var candidate = directory; !candidate.equals(root); candidate = candidate.getParent()) {
+                if (Files.isSymbolicLink(candidate))
+                    throw new IOException("Vernac scenario source root traverses a symbolic link: " + candidate);
+            }
+        }
+        return new SourceRoots(main, tests);
     }
 
     private static Path file(Path root) {
