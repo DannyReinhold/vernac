@@ -26,7 +26,7 @@ class MemberNamingContractTest {
                 value Reference(TaskId);
                 value Amount(int);
                 value Behavior(String) behavior {
-                    public String join(String) { return self.string() + string; }
+                    public String join(String) java { return self.string() + string; }
                 }
                 """));
         assertTrue(output.success(), output.diagnostics().toString());
@@ -85,21 +85,21 @@ class MemberNamingContractTest {
         String error = failure("""
                 value Title(String value);
                 value Example(String text) behavior {
-                    public String accept(Title first) { return text; }
-                    public int accept(naming.Title second) { return 0; }
+                    public String accept(Title first) java { return text; }
+                    public int accept(naming.Title second) java { return 0; }
                 }
                 """);
         assertTrue(error.contains("accept(naming.domain.Title)"), error);
         for (String declaration : List.of(
-                "value Example(String text) behavior { public String text() { return text; } }",
-                "value Example(String value) behavior { public String value() { return value; } }",
-                "value Example(String text) behavior { public int toString() { return 0; } }",
-                "value Example(String text) behavior { public String of(String text) { return text; } }",
-                "value Example(String text, Integer? other) behavior { public String of(String text) { return text; } }",
-                "value Example(String text) validates { require(!self.text().isEmpty(), \"required\"); } behavior { public void validate() {} }",
-                "value Example(String text) behavior { public void wait(long duration, int nanos) {} }",
-                "value Example(String text) behavior { private String clone() { return text; } }",
-                "value Example(String text) behavior { private void finalize() {} }")) {
+                "value Example(String text) behavior { public String text() java { return text; } }",
+                "value Example(String value) behavior { public String value() java { return value; } }",
+                "value Example(String text) behavior { public int toString() java { return 0; } }",
+                "value Example(String text) behavior { public String of(String text) java { return text; } }",
+                "value Example(String text, Integer? other) behavior { public String of(String text) java { return text; } }",
+                "value Example(String text) validates { require java (!self.text().isEmpty(), \"required\"); } behavior { public void validate() java {} }",
+                "value Example(String text) behavior { public void wait(long duration, int nanos) java {} }",
+                "value Example(String text) behavior { private String clone() java { return text; } }",
+                "value Example(String text) behavior { private void finalize() java {} }")) {
             assertTrue(failure(declaration).contains("conflicts with"), declaration);
         }
     }
@@ -107,10 +107,10 @@ class MemberNamingContractTest {
     @Test void permitsLegalOverloadsAndPrivateBehaviorHelpers() throws Exception {
         var output = InMemoryJavaCompiler.compile(compile("""
                 value Example(String equals) behavior {
-                    public boolean equals(String other) { return self.equals().equals(other); }
-                    public String toString(int ignored) { return self.equals(); }
-                    public String clone() { return self.equals(); }
-                    private String label(Example receiver) { return receiver.equals(); }
+                    public boolean equals(String other) java { return self.equals().equals(other); }
+                    public String toString(int ignored) java { return self.equals(); }
+                    public String clone() java { return self.equals(); }
+                    private String label(Example receiver) java { return receiver.equals(); }
                 }
                 value CloneField(String clone);
                 """));
@@ -125,13 +125,13 @@ class MemberNamingContractTest {
     @Test void parameterNamesAndNullabilityDoNotDistinguishSignatures() {
         assertTrue(failure("""
                 value Example(String value) behavior {
-                    public String accept(String first) { return first; }
-                    public String accept(String? second) { return value; }
+                    public String accept(String first) java { return first; }
+                    public String accept(String? second) java { return value; }
                 }
                 """).contains("accept(java.lang.String)"));
         assertTrue(failure("""
                 value Example(String value) behavior {
-                    public String accept(String, String) { return value; }
+                    public String accept(String, String) java { return value; }
                 }
                 """).contains("Duplicate parameter name 'string'"));
     }
@@ -145,8 +145,8 @@ class MemberNamingContractTest {
                 namespace consumer;
                 import model.Title;
                 value Example(Title) behavior {
-                    public String useTitle(Title first) { return first.value(); }
-                    public String useTitle(model.Title second) { return second.value(); }
+                    public String useTitle(Title first) java { return first.value(); }
+                    public String useTitle(model.Title second) java { return second.value(); }
                 }
                 """);
         String error = assertThrows(SemanticValidationException.class,
@@ -157,8 +157,8 @@ class MemberNamingContractTest {
     @Test void idSyntaxRejectsCustomization() {
         assertDoesNotThrow(() -> compile("id TaskId;"));
         for (String declaration : List.of("id TaskId(UUID other);", "id TaskId(String value);",
-                "id TaskId { public String label() { return \"x\"; } }",
-                "id TaskId validates { require(true, \"x\"); }"))
+                "id TaskId { public String label() java { return \"x\"; } }",
+                "id TaskId validates { require java (true, \"x\"); }"))
             assertThrows(SemanticValidationException.class, () -> compile(declaration));
     }
 }

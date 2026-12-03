@@ -16,7 +16,7 @@ class AdapterConfigurationProjectTest {
         "namespace example.configuration; value Text(String); port Archive { Text load(Text); }"
             + " adapter LocalArchive implements Archive { configuration { "
             + fields
-            + " } behavior { public Text load(Text) { "
+            + " } behavior { public Text load(Text) java { "
             + body
             + " } } }");
     return new VernacCompiler().compileProject(root);
