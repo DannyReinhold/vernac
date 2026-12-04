@@ -5,6 +5,7 @@ package org.vernac.compiler.pipeline;
 import com.palantir.javapoet.ClassName;
 import org.vernac.compiler.ast.AggregateNode;
 import org.vernac.compiler.ast.EntityNode;
+import org.vernac.compiler.ast.ValueObjectNode;
 import org.vernac.compiler.ast.FieldNode;
 import org.vernac.compiler.ast.KeywordExpression;
 import org.vernac.compiler.ast.ListenerNode;
@@ -80,6 +81,7 @@ public final class NativeBehaviorSourceMaps {
             String namespace = source.unit().namespace();
             for (var definition : source.unit().definitions()) {
                 switch (definition) {
+                    case ValueObjectNode value -> writeMethods(output, literals, namespace, value.name(), relative, value.methods());
                     case EntityNode entity -> writeMethods(output, literals, namespace, entity.name(), relative, entity.methods());
                     case AggregateNode aggregate -> writeMethods(output, literals, namespace, aggregate.name(), relative, aggregate.methods());
                     case UseCaseNode useCase -> writeOperation(output, literals, namespace, ".usecase", relative, useCase);

@@ -39,6 +39,33 @@ class LanguageDefaultPrototypeTest {
             """;
 
     @Test
+    void nativeValueMethodsReadFieldsAndSendKeywordMessages() throws Exception {
+        var generated = new VernacCompiler().compileSource("""
+                namespace values;
+                value Count(int) behavior {
+                    public int plus(int amount) { return self intValue + amount. }
+                    public int increase(int amount) { return self plus: amount. }
+                    public int doubled() { return self intValue * 2. }
+                    public int combinedDouble(Count other) { return (self doubled) + (other doubled). }
+                    public int combine(Count other, int amount) {
+                        return other plus: (self plus: amount).
+                    }
+                    public int legacy(int amount) java { return self.intValue() + amount; }
+                };
+                """);
+        var output = InMemoryJavaCompiler.compile(generated);
+        assertTrue(output.success(), output.diagnostics().toString());
+        var count = output.loadClass("values.domain.Count");
+        var factory = count.getMethod("of", int.class);
+        var original = factory.invoke(null, 4);
+        var other = factory.invoke(null, 9);
+        assertEquals(7, count.getMethod("increase", int.class).invoke(original, 3));
+        assertEquals(26, count.getMethod("combinedDouble", count).invoke(original, other));
+        assertEquals(16, count.getMethod("combine", count, int.class).invoke(original, other, 3));
+        assertEquals(7, count.getMethod("legacy", int.class).invoke(original, 3));
+    }
+
+    @Test
     void regularCompilerAcceptsBareNativeBodies() {
         var generated = new VernacCompiler().compileSource(MODEL);
         var output = InMemoryJavaCompiler.compile(generated);
@@ -109,15 +136,15 @@ class LanguageDefaultPrototypeTest {
         }
     }
     @Test
-    void unsupportedNativeValueBehaviorReportsItsDeclarationInsteadOfCrashing() {
+    void privateNativeValueBehaviorReportsItsDeclaration() {
         var failure = assertThrows(SemanticValidationException.class, () -> new VernacCompiler().compileSource("""
                 namespace example;
                 value Counter(int) behavior {
-                    public int echo() { return 1. }
+                    private int echo() { return 1. }
                 };
                 """));
         var diagnostic = failure.diagnostics().getFirst();
-        assertTrue(diagnostic.message().contains("Native behavior currently requires"), diagnostic.message());
+        assertTrue(diagnostic.message().contains("Native value behavior requires a public method"), diagnostic.message());
         assertEquals(3, diagnostic.location().line());
         assertEquals(5, diagnostic.location().column());
     }
