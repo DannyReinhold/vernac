@@ -131,7 +131,7 @@ public final class VernacProjectTemplate {
                 if (relativePath.endsWith("tasks.vernac")) {
                     content = ("namespace " + basePackage + ";\n\nid TaskId;\n"
                             + "value Title(String) validates {\n"
-                            + "    require(!self.string().isBlank(), \"Title must not be blank\");\n"
+                            + "    require java (!self.string().isBlank(), \"Title must not be blank\");\n"
                             + "} list Titles;\n").getBytes(StandardCharsets.UTF_8);
                 } else if (relativePath.equals("pom.xml")) {
                     String pom = new String(content, StandardCharsets.UTF_8);

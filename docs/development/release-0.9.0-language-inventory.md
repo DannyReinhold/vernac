@@ -80,10 +80,10 @@ Handwritten controllers still own their model contract.
 
 ## M0 evaluator contracts and acceptance owners
 
-The target spellings below are implementation targets. During the transition,
-ordinary compiler entry points accept bare native method and execute bodies,
-while still accepting legacy unmarked Java. The migration command explicitly
-allows implicit Java and recognizes native bodies in the same source file.
+Ordinary compiler entry points use Vernac for unmarked bodies. Embedded
+Java requires an explicit marker, such as `java { ... }` for a method body
+or `require java (...)` for a Java validation. The migration command reads
+legacy unmarked Java and recognizes native bodies in the same source file.
 It leaves both marked and unmarked native bodies intact.
 
 | Surface | Bindings, result, effects and backend | Target spelling and acceptance owner |

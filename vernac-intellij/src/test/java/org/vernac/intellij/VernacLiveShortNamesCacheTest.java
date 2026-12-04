@@ -32,7 +32,7 @@ class VernacLiveShortNamesCacheTest {
     @Test void invalidValuesAndTechnicalReadViewsAreNotOffered() throws Exception {
         Path source = root.resolve("sample/model.vernac");
         Files.createDirectories(source.getParent());
-        Files.writeString(source, "namespace sample; value Valid(int) validates { require(self.intValue() > 0); }; value Invalid(Missing);");
+        Files.writeString(source, "namespace sample; value Valid(int) validates { require java (self.intValue() > 0); }; value Invalid(Missing);");
         var project = new VernacProjectLoader().loadForAnalysis(root, Map.of(), new ArrayList<>());
         var api = new EditorValueObjects().build(project);
         assertEquals(Set.of("sample.domain.Valid"), VernacLiveScope.completionClasses(project, api, source));
