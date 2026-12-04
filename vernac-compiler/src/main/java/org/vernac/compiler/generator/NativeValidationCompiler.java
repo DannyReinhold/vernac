@@ -63,6 +63,10 @@ public final class NativeValidationCompiler {
         this(owner, project, validationParameters(owner), List.of(), List.of(), false, null);
     }
 
+    NativeValidationCompiler(DomainServiceNode owner, ResolvedProject project, List<FieldNode> parameters) {
+        this(owner, project, parameters, List.of(), List.of(), false, null);
+    }
+
     private NativeValidationCompiler(TopLevelDefinition owner, ResolvedProject project,
                                      List<FieldNode> parameters, List<Binding> bindings, List<LocalSlot> locals,
                                      boolean invocation, Editor editor) {
@@ -134,6 +138,25 @@ public final class NativeValidationCompiler {
                         emitUseCase(MethodSpec.methodBuilder("execute"), TypeSpec.classBuilder("Check"), access, useCase, project, editor);
                     } catch (SemanticValidationException failure) {
                         diagnostics.addAll(failure.diagnostics());
+                    }
+                }
+                var operationOwner = switch (definition) {
+                    case DomainServiceNode service -> service;
+                    case OutboundAdapterNode adapter -> adapter.behavior();
+                    default -> null;
+                };
+                if (operationOwner != null) {
+                    for (var operation : operationOwner.methods()) {
+                        var compiler = new NativeValidationCompiler(operationOwner, project,
+                                operation.method().parameters(), List.of(), List.of(), false, editor);
+                        for (var rule : operation.validations()) {
+                            if (rule.nativeRule().isEmpty()) continue;
+                            try {
+                                compiler.compile(rule.nativeRule().orElseThrow().predicate());
+                            } catch (SemanticValidationException failure) {
+                                diagnostics.addAll(failure.diagnostics());
+                            }
+                        }
                     }
                 }
                 var compiler = new NativeValidationCompiler(definition, project, validationParameters(definition), List.of(), List.of(), false, editor);
@@ -743,6 +766,8 @@ public final class NativeValidationCompiler {
     }
 
     private Typed call(KeywordExpression.Message message, MethodNode.Mode effect) {
+        if (owner instanceof DomainServiceNode && !invocation)
+            throw error(message, "A native precondition cannot call an application dependency or behavior");
         if (effect == MethodNode.Mode.MODIFY) {
             var rows = rowListParameter(message.receiver());
             if (rows != null && atCursor(message.parts().getFirst().location()))
@@ -1003,7 +1028,8 @@ public final class NativeValidationCompiler {
     }
 
     private org.vernac.compiler.symbols.FileTypeScope scopeFor(TopLevelDefinition definition) {
-        return project.project().sources().stream().filter(s -> s.unit().definitions().contains(definition))
+        return project.project().sources().stream().filter(s -> s.unit().definitions().stream().anyMatch(node -> node.equals(definition)
+                || node instanceof OutboundAdapterNode adapter && adapter.behavior().equals(definition)))
                 .findFirst().map(s -> project.scopes().get(s.path())).orElseThrow();
     }
 
@@ -1296,7 +1322,8 @@ public final class NativeValidationCompiler {
             return new Read(CodeBlock.of("$L.id()", target.code()),
                     new FieldNode(id.location(), id.type(), "id", false));
         }
-        var field = fields(target.definition()).stream().filter(f -> f.name().equals(expression.selector()))
+        var readable = target.definition() == owner && owner instanceof DomainServiceNode ? parameters : fields(target.definition());
+        var field = readable.stream().filter(f -> f.name().equals(expression.selector()))
                 .findFirst().orElseThrow(() -> error(expression, "Unknown readable field '" + expression.selector() + "'"));
         reference(expression.location(), expression.selector(), field.location());
         return new Read(CodeBlock.of("$L.$N()", target.code(), field.name()), field);

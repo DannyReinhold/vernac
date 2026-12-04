@@ -537,7 +537,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                     m.rawJavaBlock() == null ? "" : extractRawSource(m.rawJavaBlock()),
                     Optional.ofNullable(m.implementation).map(ParserRuleContext::getText)),
                 m.validationBlock() == null ? List.of() : m.validationBlock().validationStatement().stream()
-                    .map(this::javaValidation).toList())).toList();
+                    .map(this::stateValidation).toList())).toList();
         var configuration = ctx.configurationBlock() == null ? List.<AdapterConfigurationNode>of() :
             ctx.configurationBlock().configurationEntry().stream().map(c -> new AdapterConfigurationNode(
                 toLocation(c), c.configType.getText(), c.name.getText(), unquote(c.property.getText()))).toList();
@@ -838,7 +838,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                         m.rawJavaBlock() == null ? "" : extractRawSource(m.rawJavaBlock()),
                         Optional.ofNullable(m.implementation).map(ParserRuleContext::getText)),
                 m.validationBlock() == null ? List.of() : m.validationBlock().validationStatement().stream()
-                        .map(this::javaValidation).toList())).toList();
+                        .map(this::stateValidation).toList())).toList();
         return new DomainServiceNode(toLocation(ctx), ctx.name.getText(), dependencies, imports, methods);
     }
 

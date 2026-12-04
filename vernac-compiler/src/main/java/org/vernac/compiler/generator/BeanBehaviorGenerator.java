@@ -139,18 +139,36 @@ final class BeanBehaviorGenerator {
         var validation = TypeSpec.classBuilder("__VernacValidation_" + service.name()).addModifiers(Modifier.FINAL).addAnnotation(NullMarked.class)
                 .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
         boolean hasValidation = false;
+        int nativeIndex = 0;
         for (int i = 0; i < service.methods().size(); i++) {
             var operation = service.methods().get(i);
             if (operation.validations().isEmpty()) continue;
             hasValidation = true;
             var validate = MethodSpec.methodBuilder("validate" + i).addModifiers(Modifier.STATIC).addParameter(access.nestedClass("Input" + i), "self");
-            for (var rule : operation.validations()) validate.beginControlFlow("if ($L)", ConditionUtils.negate(rule.condition()))
-                    .addStatement("throw new $T($S)", DomainValidationException.class, rule.message().isBlank() ? service.name() + "." + operation.method().name() + ": precondition failed" : rule.message()).endControlFlow();
+            var compiler = new NativeValidationCompiler(service, project, operation.method().parameters());
+            for (var rule : operation.validations()) {
+                if (rule.nativeRule().isPresent()) {
+                    var nativeRule = rule.nativeRule().orElseThrow();
+                    String field = "nativeRule" + nativeIndex++;
+                    validation.addField(FieldSpec.builder(
+                                    ParameterizedTypeName.get(ClassName.get(NativeValidation.Expression.class), access.nestedClass("Input" + i)),
+                                    field, Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                            .initializer(compiler.compile(nativeRule.predicate())).build());
+                    validate.beginControlFlow("if (!(boolean) $N.evaluate(self))", field)
+                            .addStatement("throw new $T($S)", NativeValidation.Rejection.class, nativeRule.rejection())
+                            .endControlFlow();
+                } else {
+                    validate.beginControlFlow("if ($L)", ConditionUtils.negate(rule.condition()))
+                            .addStatement("throw new $T($S)", DomainValidationException.class,
+                                    rule.message().isBlank() ? service.name() + "." + operation.method().name() + ": precondition failed" : rule.message())
+                            .endControlFlow();
+                }
+            }
             validation.addMethod(validate.build());
         }
         if (hasValidation) {
             new BehaviorGenerator().addBodyImports(validation, owner, service.javaImports(), unit, project, service.methods().toString());
-            if(adapter == null) BehaviorGenerator.addDebugFingerprint(validation,file(owner.packageName(),validation),unit,project);
+            BehaviorGenerator.addDebugFingerprint(validation, file(owner.packageName(), validation), unit, project);
             files.add(file(owner.packageName(), validation));
         }
         bean.addType(delegate.build());

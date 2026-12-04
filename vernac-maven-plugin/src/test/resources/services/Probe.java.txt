@@ -17,7 +17,8 @@ public final class Probe {
             assertEquals(Title.of("x!!"), context.getBean(Decorate.class).execute(Title.of("x")));
             assertTrue(planning.optional(null).isEmpty());
             assertEquals(Title.of("x"), planning.optional(Title.of("x")).orElseThrow());
-            assertThrows(DomainValidationException.class, () -> planning.optional(Title.of(" ")));
+            assertEquals("BLANK_TITLE", assertThrows(NativeValidation.Rejection.class, () -> planning.optional(Title.of(" "))).code());
+            assertEquals("BLANK_DECORATION", assertThrows(NativeValidation.Rejection.class, () -> planning.decorate(Title.of(" "))).code());
             assertTrue(planning.external(null).isEmpty());
             assertEquals(Title.of("x!"), planning.external(Title.of("x")).orElseThrow());
             assertThrows(BehaviorContractException.class, () -> planning.external(Title.of("NULL")));

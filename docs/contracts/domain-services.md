@@ -84,13 +84,17 @@ optional primitive types require a boxed type or domain wrapper.
 
 ## Per-operation preconditions
 
-A public operation may place `validates { require(...); }` between its signature
+A public operation may place `validates { require predicate else CODE. }` between its signature
 and its inline body or implemented-by clause. Preconditions run after input null
 checks and before delegation, for both implementation forms.
 
-In validations, self is an input view, NOT the service Access view. It exposes
-only parameter getters; optional parameters return Optional. It has no dependency
-getters or service operations. Bare parameter references receive a Vernac diagnostic.
+Native rules can read named parameters directly or via `self`. Use `match`
+with `present` and `absent` for optional inputs. A failed native rule raises
+a domain rejection carrying `CODE`. The input view exposes parameter getters
+only. Service dependencies and operations are unavailable to native rules.
+
+An explicit `require java (predicate, "message");` uses Java parameter getters,
+for example `self.title()`. Optional getters return `Optional`.
 The generated input interfaces are nested technical types within ServiceAccess;
 their numbered names are not an application API and can change when methods move.
 

@@ -43,12 +43,21 @@ class ValidationSourceMapTest {
                 service Policy behavior {
                     private Name helper(Name name) java { return name; }
                     public Name check(Name name)
-                    validates { require java (self.name().string().length() > 1, "Too short"); } java {
+                    validates { require (!(name string isBlank)) else BLANK_NAME. } java {
                         return helper(name);
                     }
                     public Name check(Name first, Name second)
-                    validates { require java (!self.first().equals(self.second()), "Different names required"); } java {
+                    validates { require (!(first string isBlank)) else BLANK_FIRST. } java {
                         return first;
+                    }
+                }
+                port Archive { Name save(Name name); }
+                adapter ArchiveAdapter implements Archive {
+                    behavior {
+                        public Name save(Name name)
+                        validates { require (!(name string isBlank)) else BLANK_ARCHIVE_NAME. } java {
+                            return name;
+                        }
                     }
                 }
                 """
@@ -59,7 +68,7 @@ class ValidationSourceMapTest {
                 result.debugMap().entries().stream()
                         .filter(e -> e.javaClass().contains(".__VernacValidation_"))
                         .toList();
-        assertEquals(7, entries.size(), "Exactly one breakpoint entry per require");
+        assertEquals(8, entries.size(), "Exactly one breakpoint entry per require");
         assertEquals(
                 Set.of("validate1", "validate2"),
                 new HashSet<>(
@@ -68,12 +77,12 @@ class ValidationSourceMapTest {
                                 .map(BehaviorSourceMap.Entry::method)
                                 .toList()));
         assertEquals(
-                5, entries.stream().map(BehaviorSourceMap.Entry::javaClass).distinct().count());
+                6, entries.stream().map(BehaviorSourceMap.Entry::javaClass).distinct().count());
         assertEquals(
-                7,
+                8,
                 entries.stream().map(e -> e.javaClass() + ":" + e.javaLine()).distinct().count());
         for (var entry : entries) {
-            assertTrue(text.lines().toList().get(entry.sourceLine() - 1).contains("require java ("));
+            assertTrue(text.lines().toList().get(entry.sourceLine() - 1).contains("require "));
             String java =
                     result.generatedFiles().stream()
                             .filter(
