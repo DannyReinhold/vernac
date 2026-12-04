@@ -244,7 +244,7 @@ input from an optional-result method; wrap the result explicitly.
 
 Prefer native validation before behavior, for example
 `validates { require self amount > 0 else NonPositiveAmount. }`.
-Use the Java-expression form `require(condition, "message");` when extending
+Use the Java-expression form `require java (condition, "message");` when extending
 an existing Java-backed model. Java conditions use explicit self getters. Operators
 are `!`, `&&`, `||`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, calls,
 member access, literals and parentheses. Use parentheses for intended grouping.
@@ -343,7 +343,7 @@ usecase Name(params) [returns Type | returns (resultFields)]
     [validates {...}]
 behavior {
     [java imports {...}]
-    execute { Java statements }
+    execute java { Java statements }
     // OR execute implemented by example.JavaClass;
     [private helpers]
 }
@@ -386,7 +386,7 @@ transaction/context cannot emit successfully just because its Access has emit.
 ```text
 (synchronous | deferred) listener Name on EventType [uses ...] behavior {
     [java imports {...}]
-    execute { Java using event and self }
+    execute java { Java using event and self }
     [private helpers]
 }
 ```
