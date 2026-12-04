@@ -23,7 +23,7 @@ behavior {
 
 synchronous listener PrintRename on TaskRenamed
 behavior {
-    execute {
+    execute java {
         System.out.println("Renamed " + event.taskId().asString()
                 + " to " + event.title().string());
     }

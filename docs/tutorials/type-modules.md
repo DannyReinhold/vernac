@@ -477,10 +477,10 @@ For a small, database-independent billing module, use this complete model in
 namespace example.billing;
 value Receipt(String);
 service ReceiptFactory behavior {
-    public Receipt accepted() { return Receipt.of("accepted"); }
+    public Receipt accepted() java { return Receipt.of("accepted"); }
 }
 usecase ConfirmPayment() returns Receipt uses ReceiptFactory receiptFactory behavior {
-    execute { return self.receiptFactory().accepted(); }
+    execute java { return self.receiptFactory().accepted(); }
 }
 ```
 
@@ -509,7 +509,7 @@ namespace example.shop;
 import example.billing.ConfirmPayment;
 import example.billing.Receipt;
 usecase Checkout() returns Receipt uses ConfirmPayment confirmPayment behavior {
-    execute { return self.confirmPayment().execute(); }
+    execute java { return self.confirmPayment().execute(); }
 }
 ```
 

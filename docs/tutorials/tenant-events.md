@@ -34,7 +34,7 @@ recorded event InvoiceIssued(InvoiceId);
 
 usecase IssueInvoice(Title) returns InvoiceId
     uses InvoiceRepository invoiceRepository behavior {
-    execute {
+    execute java {
         var invoice = Invoice.create(title, DeliveryState.WAITING);
         self.invoiceRepository().save(invoice);
         self.emit(InvoiceIssued.create(invoice.id()));
@@ -44,7 +44,7 @@ usecase IssueInvoice(Title) returns InvoiceId
 
 deferred listener ObserveInvoice on InvoiceIssued
     uses InvoiceRepository invoiceRepository behavior {
-    execute {
+    execute java {
         var invoice = self.invoiceRepository().byId(event.invoiceId());
         invoice.markObserved();
         self.invoiceRepository().save(invoice);

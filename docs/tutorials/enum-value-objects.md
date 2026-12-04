@@ -12,7 +12,7 @@ Create `src/main/vernac/example/tasks/status.vernac`:
 namespace example.tasks;
 
 value Status = PENDING | IN_PROGRESS | COMPLETED behavior {
-    public boolean isComplete() {
+    public boolean isComplete() java {
         return self == Status.COMPLETED;
     }
 };

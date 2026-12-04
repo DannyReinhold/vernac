@@ -20,10 +20,10 @@ value Title(String) validates {
     require !(self string isBlank) else BlankText.
 };
 usecase CreateTask(Title) returns TaskId behavior {
-    execute { return TaskId.create(); }
+    execute java { return TaskId.create(); }
 }
 usecase CompleteTask(TaskId) behavior {
-    execute { System.out.println("Completed " + taskId.asString()); }
+    execute java { System.out.println("Completed " + taskId.asString()); }
 }
 
 adapter TaskApi inbound http uses CreateTask createTask, CompleteTask completeTask {

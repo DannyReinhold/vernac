@@ -28,7 +28,7 @@ tenant aggregate Invoice[InvoiceId](CustomerName);
 repository InvoiceRepository for Invoice {}
 
 usecase IssueInvoice(CustomerName) returns InvoiceId uses InvoiceRepository behavior {
-    execute {
+    execute java {
         var invoice = Invoice.create(customerName);
         self.invoiceRepository().save(invoice);
         return invoice.id();
@@ -84,7 +84,7 @@ repository OrderRepository for Order {}
 
 usecase Purchase(CustomerName) returns OrderId
     uses IssueInvoice issueInvoice, OrderRepository orderRepository behavior {
-    execute {
+    execute java {
         var invoiceId = self.issueInvoice().execute(customerName);
         var order = Order.create(customerName, invoiceId);
         self.orderRepository().save(order);
