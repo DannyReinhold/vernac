@@ -68,7 +68,7 @@ class DomainCollectionGeneratorTest {
         String src = """
                 namespace com.example;
                 value Money(BigDecimal amount) list MoneyTransactions behavior {
-                    public Money sum() {
+                    public Money sum() java {
                         return null;
                     }
                 };

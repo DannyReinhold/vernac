@@ -10,9 +10,9 @@ class ListenerGeneratorTest {
         var files=new VernacCompiler().compileSource("""
                 namespace example.energy;
                 event Overheated();
-                service Notifications behavior { public void send() {} }
+                service Notifications behavior { public void send() java {} }
                 synchronous listener Alert on Overheated uses Notifications behavior {
-                    execute { self.notifications().send(); }
+                    execute java { self.notifications().send(); }
                 }
                 synchronous listener Log on Overheated behavior { execute implemented by custom.Log; }
                 """).generatedFiles();
@@ -24,8 +24,8 @@ class ListenerGeneratorTest {
     }
     @Test void rejectsCustomPackageAndGeneratesDeferredDelivery() {
         var compiler=new VernacCompiler();
-        assertThatThrownBy(() -> compiler.compileSource("namespace example; event Ping(); synchronous listener Alert on Ping behavior { package custom; execute {} }"));
-        assertThat(compiler.compileSource("namespace example; event Ping(); deferred listener Alert on Ping behavior { execute {} }").generatedFiles().toString())
+        assertThatThrownBy(() -> compiler.compileSource("namespace example; event Ping(); synchronous listener Alert on Ping behavior { package custom; execute java {} }"));
+        assertThat(compiler.compileSource("namespace example; event Ping(); deferred listener Alert on Ping behavior { execute java {} }").generatedFiles().toString())
                 .contains("boolean deferred()", "return true", "JdbcPingEvents");
     }
 }
