@@ -46,7 +46,7 @@ usecase CompleteTask(TaskId) uses TaskRepository tasks behavior {
 }
 
 synchronous listener ObserveCompletion on TaskCompleted behavior {
-    execute { System.out.println("Task completed: " + event.taskId().asString()); }
+    execute java { System.out.println("Task completed: " + event.taskId().asString()); }
 }
 ```
 

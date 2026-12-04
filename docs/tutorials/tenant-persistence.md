@@ -29,7 +29,7 @@ repository NoteRepository for Note {
 repository PlanRepository for Plan {}
 
 usecase AddNote(Text) returns NoteId uses NoteRepository behavior {
-    execute {
+    execute java {
         var note = Note.create(text);
         self.noteRepository().save(note);
         return note.id();

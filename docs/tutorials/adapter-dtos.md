@@ -30,7 +30,7 @@ port Archive {
 
 adapter LocalArchive implements Archive {
     behavior {
-        public void ping() {
+        public void ping() java {
             // A minimal operation while we explore the DTO contract.
         }
     }

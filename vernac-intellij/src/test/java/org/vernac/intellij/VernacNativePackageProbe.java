@@ -101,14 +101,14 @@ public final class VernacNativePackageProbe {
       var source = root.resolve("sample/model.vernac");
       java.nio.file.Files.createDirectories(source.getParent());
       java.nio.file.Files.writeString(source, "namespace sample; value EditorTest(int); id TaskId list TaskIds; value State = NEW | DONE set States; value Label(String) list Labels, set UniqueLabels; "
-          + "entity Entry[TaskId](mut Label) behavior {read Label caption(){return self.label();} modify void rename(Label label){self.label(label);}} list Entries, set SelectedEntries; "
-          + "aggregate Folder[TaskId](mut Entries) behavior {modify void replace(Entries entries){self.entries(entries);}} list Folders; "
+          + "entity Entry[TaskId](mut Label) behavior {read Label caption() java {return self.label();} modify void rename(Label label) java {self.label(label);}} list Entries, set SelectedEntries; "
+          + "aggregate Folder[TaskId](mut Entries) behavior {modify void replace(Entries entries) java {self.entries(entries);}} list Folders; "
           + "event Changed(Label); port Notices {void send(Label);} "
-          + "service Policy uses Notices behavior {public Label choose(Label label){return label;}} "
-          + "usecase Choose(Label) returns (Label) uses Policy behavior {execute {return Result.of(label);}} "
-          + "repository FolderRepository for Folder {} synchronous listener Alert on Changed uses FolderRepository behavior {execute {}} "
-          + "adapter LocalNotices implements Notices {schema Payload(String text); behavior {public void send(Label label){}}} "
-          + "usecase ReadCaption() returns Label behavior {execute {return Label.of(\"caption\");}} "
+          + "service Policy uses Notices behavior {public Label choose(Label label) java {return label;}} "
+          + "usecase Choose(Label) returns (Label) uses Policy behavior {execute java {return Result.of(label);}} "
+          + "repository FolderRepository for Folder {} synchronous listener Alert on Changed uses FolderRepository behavior {execute java {}} "
+          + "adapter LocalNotices implements Notices {schema Payload(String text); behavior {public void send(Label label) java {}}} "
+          + "usecase ReadCaption() returns Label behavior {execute java {return Label.of(\"caption\");}} "
           + "adapter Api inbound http uses ReadCaption read {base \"/api\"; get {GET \"/\"; execute read {} respond 200 Reply using output;} "
           + "schema Reply(String text); mapping output: Reply <- Label {text <- source;}} "
           + "adapter Web inbound mvc uses ReadCaption read {base \"/web\"; error view \"problem\"; board {GET \"/\"; execute read {} render \"board\" model caption;}}");

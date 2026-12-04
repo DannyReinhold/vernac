@@ -39,7 +39,7 @@ class LanguageDefaultPrototypeTest {
             """;
 
     @Test
-    void regularCompilerAcceptsBareNativeBodiesDuringMigration() {
+    void regularCompilerAcceptsBareNativeBodies() {
         var generated = new VernacCompiler().compileSource(MODEL);
         var output = InMemoryJavaCompiler.compile(generated);
         assertTrue(output.success(), output.diagnostics().toString());
@@ -49,7 +49,6 @@ class LanguageDefaultPrototypeTest {
     void nativeDefaultAndExplicitJavaRunThroughTheGeneratedAggregate() throws Exception {
         var source = new VernacSourceParser();
         var parser = source.parser("prototype.vernac", MODEL);
-        parser.enableNativeBodyDefault();
         var tree = parser.compilationUnit();
         source.validateNames("prototype.vernac", tree);
         var unit = new AstBuilderVisitor("prototype.vernac").visitCompilationUnit(tree);
@@ -91,12 +90,11 @@ class LanguageDefaultPrototypeTest {
         assertTrue(migrated.contains("execute java { return count; }"));
         assertTrue(migrated.contains("require java (self.count()"));
         var parser = new VernacSourceParser().parser("migrated.vernac", migrated);
-        parser.enableNativeBodyDefault();
         assertDoesNotThrow(parser::compilationUnit);
     }
 
     @Test
-    void prototypeModeDoesNotFallBackToJavaForUnmarkedBodiesOrValidations() {
+    void defaultRejectsUnmarkedJavaBodiesAndValidations() {
         for (String invalid : java.util.List.of(
                 MODEL.replace("current() java", "current()"),
                 MODEL.replace("execute java { return count; }", "execute { return count; }"),
@@ -104,7 +102,6 @@ class LanguageDefaultPrototypeTest {
                 MODEL.replaceFirst("public Count format\\(Count count\\) java", "public Count format(Count count)"),
                 MODEL.replace("behavior { public Count format(Count count) java", "behavior { public Count format(Count count)"))) {
             var parser = new VernacSourceParser().parser("prototype.vernac", invalid);
-            parser.enableNativeBodyDefault();
             var failure = assertThrows(SemanticValidationException.class, parser::compilationUnit);
             assertTrue(failure.getMessage().contains("mark Java explicitly"));
             assertTrue(failure.getMessage().contains("vernac migrate-java-bodies --preview"));

@@ -244,7 +244,7 @@ input from an optional-result method; wrap the result explicitly.
 
 Prefer native validation before behavior, for example
 `validates { require self amount > 0 else NonPositiveAmount. }`.
-Use the Java-expression form `require(condition, "message");` when extending
+Use the Java-expression form `require java (condition, "message");` when extending
 an existing Java-backed model. Java conditions use explicit self getters. Operators
 are `!`, `&&`, `||`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, calls,
 member access, literals and parentheses. Use parentheses for intended grouping.
@@ -343,7 +343,7 @@ usecase Name(params) [returns Type | returns (resultFields)]
     [validates {...}]
 behavior {
     [java imports {...}]
-    execute { Java statements }
+    execute java { Java statements }
     // OR execute implemented by example.JavaClass;
     [private helpers]
 }
@@ -386,7 +386,7 @@ transaction/context cannot emit successfully just because its Access has emit.
 ```text
 (synchronous | deferred) listener Name on EventType [uses ...] behavior {
     [java imports {...}]
-    execute { Java using event and self }
+    execute java { Java using event and self }
     [private helpers]
 }
 ```
@@ -726,10 +726,10 @@ and several explicit collections. Reference it from another namespace.
 namespace ai.people;
 
 value PersonName(String text) validates {
-    require(!self.text().isBlank(), "Name must not be blank");
+    require java (!self.text().isBlank(), "Name must not be blank");
 } behavior {
     java imports { java.util.Locale; }
-    public String upper() { return self.text().toUpperCase(Locale.ROOT); }
+    public String upper() java { return self.text().toUpperCase(Locale.ROOT); }
     public int length() implemented by ai.helpers.NameBehavior;
 } list PersonNames, set UniquePersonNames, list ArchivedPersonNames;
 
@@ -744,7 +744,7 @@ import ai.people.PersonProfile;
 
 value Greeting(String);
 usecase Greet(PersonProfile) returns Greeting behavior {
-    execute {
+    execute java {
         var name = personProfile.nickname().orElse(personProfile.legalName());
         return Greeting.of("Hello " + name.upper());
     }
@@ -787,20 +787,20 @@ value Label(String);
 entity Stop[StopId](Label) list Stops;
 
 aggregate Route[RouteId](mut Stops) behavior {
-    modify void add(Stop stop) { self.stops(self.stops().plus(stop)); }
-    read int stopCount() { return self.stops().size(); }
+    modify void add(Stop stop) java { self.stops(self.stops().plus(stop)); }
+    read int stopCount() java { return self.stops().size(); }
 } list Routes;
 
 repository RouteRepository for Route {}
 
 service RouteInspection behavior {
-    public int count(Route route) { return route.stopCount(); }
+    public int count(Route route) java { return route.stopCount(); }
 }
 
 usecase AddStop(RouteId, Label) returns (StopId, Label)
 uses RouteRepository routes
 behavior {
-    execute {
+    execute java {
         var route = self.routes().byId(routeId);
         var stop = Stop.create(label);
         route.add(stop);
@@ -835,7 +835,7 @@ repository EntryRepository for Entry {
     find Entry? titled(Caption caption) where caption = :caption;
 }
 usecase CaptionFor(EntryId) returns Caption uses EntryRepository entries behavior {
-    execute { return self.entries().byId(entryId).caption(); }
+    execute java { return self.entries().byId(entryId).caption(); }
 }
 ```
 
@@ -925,7 +925,7 @@ port Catalog { ProductTitle title(); }
 adapter LocalCatalog implements Catalog {
     behavior {
         java imports { ai.catalog.adapter.outbound.mapping.LocalCatalogMappings; }
-        public ProductTitle title() {
+        public ProductTitle title() java {
             return LocalCatalogMappings.normalize("notebook");
         }
     }
@@ -1027,13 +1027,13 @@ namespace ai.http;
 
 id EntryId;
 value Label(String) validates {
-    require(!self.string().isBlank(), "Label must not be blank");
+    require java (!self.string().isBlank(), "Label must not be blank");
 };
 usecase CreateEntry(Label) returns (EntryId, Label) behavior {
-    execute { return Result.of(EntryId.create(), label); }
+    execute java { return Result.of(EntryId.create(), label); }
 }
 usecase ConfirmEntry(EntryId) behavior {
-    execute { System.out.println("Confirmed " + entryId.asString()); }
+    execute java { System.out.println("Confirmed " + entryId.asString()); }
 }
 
 adapter EntryApi inbound http uses CreateEntry createEntry, ConfirmEntry confirmEntry {
@@ -1366,7 +1366,7 @@ namespace example.observer;
 import example.billing.InvoiceOpened;
 synchronous listener ObserveInvoiceOpened on InvoiceOpened behavior {
     java imports { org.slf4j.LoggerFactory; }
-    execute {
+    execute java {
         LoggerFactory.getLogger("example.observer").info("Invoice {} opened", event.invoiceId());
     }
 }
@@ -1580,10 +1580,10 @@ A complete database-free **title preview**, not a persistence application:
 ```vernac
 namespace example.preview;
 value Title(String) validates {
-    require(!self.string().isBlank(), "A title is required.");
+    require java (!self.string().isBlank(), "A title is required.");
 };
 usecase PreviewTitle(Title) returns Title behavior {
-    execute { return title; }
+    execute java { return title; }
 }
 adapter PreviewWeb inbound mvc uses PreviewTitle {
     base "/preview";

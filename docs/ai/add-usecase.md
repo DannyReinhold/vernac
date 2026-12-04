@@ -11,7 +11,7 @@ alias `tasks` gives the behavior its `self.tasks()` accessor.
  id TaskId;
  value TaskState = OPEN | DONE;
  aggregate Task[TaskId](mut TaskState) behavior {
-     modify void complete() { self.taskState(TaskState.DONE); }
+     modify void complete() java { self.taskState(TaskState.DONE); }
  }
  repository TaskRepository for Task {}
 +usecase CompleteTask(TaskId) uses TaskRepository tasks behavior {

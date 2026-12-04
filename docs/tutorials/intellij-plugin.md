@@ -482,7 +482,7 @@ Add an ordinary VO to a namespace already used by your project. For example:
 ```vernac
 namespace example.live;
 value DraftCount(int) validates {
-    require(self.intValue() >= 0, "Count must not be negative");
+    require java (self.intValue() >= 0, "Count must not be negative");
 };
 ```
 
@@ -603,10 +603,10 @@ namespace example.live;
 value Caption(String);
 event CaptionSelected(Caption);
 service CaptionPolicy behavior {
-    public Caption choose(Caption caption) { return caption; }
+    public Caption choose(Caption caption) java { return caption; }
 }
 usecase SelectCaption(Caption) returns (Caption) uses CaptionPolicy behavior {
-    execute {
+    execute java {
         var chosen = self.captionPolicy().choose(caption);
         self.emit(CaptionSelected.create(chosen));
         return Result.of(chosen);

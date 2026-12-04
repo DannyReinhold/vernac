@@ -46,7 +46,7 @@ adapter HttpCatalog implements CatalogSource {
             org.vernac.runtime.http.HttpAdapterClient http;
         }
 
-        public Title load() {
+        public Title load() java {
             return self.http().required(self.invocation(),
                 () -> HttpRequest.newBuilder(self.base().resolve("/catalog")).GET().build(),
                 response -> HttpCatalogMappings.toTitle(HttpJson.read(response, Payload.class)),
@@ -63,14 +63,14 @@ adapter HttpCatalog implements CatalogSource {
                 });
         }
 
-        public Title? lookup() {
+        public Title? lookup() java {
             return self.http().optionalOn404(self.invocation(),
                 () -> HttpRequest.newBuilder(self.base().resolve("/catalog")).GET().build(),
                 response -> HttpCatalogMappings.toTitle(HttpJson.read(response, Payload.class)),
                 HttpFailures::defaultFailure);
         }
 
-        public void rename(Title title) {
+        public void rename(Title title) java {
             self.http().execute(self.invocation(),
                 () -> HttpRequest.newBuilder(self.base().resolve("/catalog"))
                     .header("Content-Type", "application/json")

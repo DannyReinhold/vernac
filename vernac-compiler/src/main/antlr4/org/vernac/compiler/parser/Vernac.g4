@@ -1,14 +1,10 @@
 grammar Vernac;
 
 @parser::members {
-    private boolean allowImplicitJava = true;
+    private boolean allowImplicitJava;
 
     public void allowImplicitJavaForMigration() {
         allowImplicitJava = true;
-    }
-
-    public void enableNativeBodyDefault() {
-        allowImplicitJava = false;
     }
 
     private void requireJavaMarker(Token marker, Token open, String syntax) {

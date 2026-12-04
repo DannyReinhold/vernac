@@ -26,17 +26,17 @@ namespace example.debug;
 
 term Label {description "A parcel's human-readable label.";}
 value Label(String) behavior {
-    public String decorate(String suffix) {
+    public String decorate(String suffix) java {
         String normalized = self.string().strip();
         String result = normalized.toUpperCase(java.util.Locale.ROOT);
         return result + suffix;
     }
 
-    public String withMarker() {
+    public String withMarker() java {
         return self.string() + marker();
     }
 
-    private String marker() {
+    private String marker() java {
         return "!";
     }
 
@@ -242,17 +242,17 @@ namespace example.debug;
 
 id ParcelId;
 value Units(int) validates {
-    require(self.intValue() > 0, "Units must be positive");
+    require java (self.intValue() > 0, "Units must be positive");
 };
 entity Parcel[ParcelId](Label, mut Units) validates {
-    require(self.units().intValue() <= 10, "A parcel supports at most ten units");
+    require java (self.units().intValue() <= 10, "A parcel supports at most ten units");
 } behavior {
-    read String display() {
+    read String display() java {
         String decorated = self.label().decorate("!");
         return decorated;
     }
 
-    modify void changeUnits(Units units) {
+    modify void changeUnits(Units units) java {
         self.units(units);
     }
 };
@@ -278,19 +278,19 @@ namespace example.debug;
 
 usecase FormatLabel(Label label, Label suffix) returns Label
 validates {
-    require(
+    require java (
         !self.label().string().isBlank(),
         "A label is required"
     );
 } behavior {
-    execute {
+    execute java {
         String normalized = label.string().strip();
         String suffixText = suffix.string();
         String result = uppercase(normalized);
         return Label.of(result + suffixText);
     }
 
-    private String uppercase(String normalized) {
+    private String uppercase(String normalized) java {
         String result = normalized.toUpperCase(java.util.Locale.ROOT);
         return result;
     }
@@ -331,18 +331,18 @@ namespace example.debug;
 service LabelPreparation behavior {
     public Label prepare(Label label, Label suffix)
     validates {
-        require(
+        require java (
             !self.label().string().isBlank(),
             "A label is required"
         );
-    } {
+    } java {
         String normalized = label.string().strip();
         String suffixText = suffix.string();
         String result = uppercase(normalized);
         return Label.of(result + suffixText);
     }
 
-    private String uppercase(String normalized) {
+    private String uppercase(String normalized) java {
         String result = normalized.toUpperCase(java.util.Locale.ROOT);
         return result;
     }
@@ -424,26 +424,26 @@ namespace example.debug;
 event LabelPrepared(Label);
 
 synchronous listener ObserveLabel on LabelPrepared behavior {
-    execute {
+    execute java {
         String text = event.label().string();
         String upper = uppercase(text);
         System.out.println(upper);
     }
 
-    private String uppercase(String text) {
+    private String uppercase(String text) java {
         String upper = text.toUpperCase(java.util.Locale.ROOT);
         return upper;
     }
 }
 
 deferred listener DeliverLabel on LabelPrepared behavior {
-    execute {
+    execute java {
         String text = event.label().string();
         String upper = uppercase(text);
         System.out.println(upper);
     }
 
-    private String uppercase(String text) {
+    private String uppercase(String text) java {
         String upper = text.toUpperCase(java.util.Locale.ROOT);
         return upper;
     }
@@ -509,12 +509,12 @@ adapter LocalLabelArchive implements LabelArchive {
             example.debug.adapter.outbound.dto.LocalLabelArchiveDtos.Payload;
             example.debug.adapter.outbound.mapping.LocalLabelArchiveMappings;
         }
-        public Label load(Label label) {
+        public Label load(Label label) java {
             String text = normalize(label.string());
             var payload = Payload.of(text);
             return LocalLabelArchiveMappings.toLabel(payload);
         }
-        private String normalize(String text) {
+        private String normalize(String text) java {
             String normalized = text.strip();
             return normalized;
         }
@@ -533,7 +533,7 @@ adapter LocalLabelArchive implements LabelArchive {
 }
 
 event LabelChecked(Label) validates {
-    require(!self.label().string().isBlank(), "A checked label is required");
+    require java (!self.label().string().isBlank(), "A checked label is required");
 };
 ```
 

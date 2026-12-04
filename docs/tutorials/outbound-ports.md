@@ -25,7 +25,7 @@ adapter SystemObservationClock implements ObservationClock {
             java.time.Clock clock;
         }
 
-        public ReadingTime now() {
+        public ReadingTime now() java {
             return ReadingTime.of(self.clock().instant());
         }
     }
