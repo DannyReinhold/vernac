@@ -4,6 +4,11 @@ package org.vernac.compiler.pipeline;
 
 import org.vernac.compiler.analyzer.CompilerDiagnostic;
 import org.vernac.compiler.application.ApplicationDefinition;
+import org.vernac.compiler.application.ApplicationBindings;
+import org.vernac.compiler.ast.SourceLocation;
+import org.vernac.compiler.persistence.SchemaBuilder;
+import org.vernac.compiler.persistence.SchemaHistory;
+import org.vernac.compiler.persistence.SchemaModel;
 import org.vernac.compiler.modules.ModuleArtifacts;
 import org.vernac.compiler.modules.ModuleDefinition;
 import org.vernac.compiler.modules.ModuleDescriptor;
@@ -15,6 +20,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -209,7 +215,47 @@ public final class ScenarioWorkspace {
     }
 
     public ScenarioPlanningSession.Diagnostics check(long revision) throws IOException {
-        return planning.check(inputs(revision));
+        var input = inputs(revision);
+        var check = planning.check(input);
+        if (!"postgres".equals(profile) || !check.valid()) return check;
+
+        var project = planning.model(input);
+        var location = new SourceLocation(root.resolve("src/main/vernac-schema/history").toString(), 0, 0);
+        var diagnostics = new ArrayList<>(check.diagnostics());
+        boolean publishing = configuration.containsKey(root.resolve(ModuleDefinition.FILE));
+        var application = root.resolve(ApplicationDefinition.FILE);
+        String applicationSource = configuration.get(application);
+        try {
+            var history = new SchemaHistory(root.resolve("src/main/vernac-schema/history"),
+                    root.resolve(publishing ? "src/main/vernac-schema/migration" : "src/main/resources/db/migration"));
+            SchemaModel previous = SchemaModel.empty();
+            try {
+                previous = history.read();
+            } catch (IOException | RuntimeException failure) {
+                diagnostics.add(CompilerDiagnostic.warning(location,
+                        "PostgreSQL migration history could not be verified. Check the history and its SQL, then run vernac:schema-check."));
+            }
+            boolean applicationDelivery = !publishing && applicationSource != null
+                    && ApplicationBindings.requiresDelivery(ApplicationDefinition.parse(application, applicationSource), project, modules);
+            var expected = new SchemaBuilder(project, previous, Map.of(),
+                    new SchemaBuilder.Options(publishing, applicationDelivery)).build();
+            var eventTables = expected.tables().stream()
+                    .filter(table -> table.eventIsolation() != null || table.origin().equals("@event-delivery"))
+                    .toList();
+            var recorded = previous.tables();
+            for (var table : eventTables) {
+                if (!recorded.contains(table))
+                    diagnostics.add(CompilerDiagnostic.warning(location, "PostgreSQL storage required: "
+                            + table.origin() + " (" + table.namespace() + "/" + table.name()
+                            + ") has no matching migration snapshot. Review the migration and run vernac:schema-check."));
+            }
+            if (!eventTables.isEmpty())
+                diagnostics.add(CompilerDiagnostic.warning(location,
+                        "PostgreSQL event storage catalog was not checked. Run vernac:schema-check against disposable PostgreSQL."));
+        } catch (IllegalArgumentException failure) {
+            diagnostics.add(CompilerDiagnostic.error(location, "PostgreSQL schema model: " + failure.getMessage()));
+        }
+        return new ScenarioPlanningSession.Diagnostics(check.revision(), diagnostics);
     }
 
     /** Captures the requested revision before entering the runner, so concurrent edits cannot change this run. */

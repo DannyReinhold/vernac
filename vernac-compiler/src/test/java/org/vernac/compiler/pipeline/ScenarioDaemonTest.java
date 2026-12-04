@@ -28,6 +28,40 @@ class ScenarioDaemonTest {
     @TempDir Path root;
 
     @Test
+    void postgresCheckReportsRequiredStorageAndReadsUpdatedHistoryWithoutARestart() throws Exception {
+        Path source = root.resolve("src/main/vernac/app/model.vernac");
+        Files.createDirectories(source.getParent());
+        Files.writeString(source, """
+                namespace app;
+                event RunStateChanged();
+                deferred listener Observe on RunStateChanged behavior { execute java {} }
+                """);
+        ScenarioRunSession.Executor unused = request -> fail("check must not execute tests");
+        var postgres = ScenarioWorkspace.openSaved(root, unused, "postgres");
+        var domain = ScenarioWorkspace.openSaved(root, unused, "domain");
+        var missing = postgres.check(postgres.revision());
+        assertTrue(missing.valid());
+        var messages = missing.diagnostics().stream().map(d -> d.message()).toList();
+        assertTrue(messages.stream().anyMatch(text -> text.contains("app/@event:RunStateChanged")));
+        assertTrue(messages.stream().anyMatch(text -> text.contains("vernac/@delivery")));
+        assertTrue(messages.stream().anyMatch(text -> text.contains("catalog was not checked")));
+        assertTrue(domain.check(domain.revision()).diagnostics().isEmpty());
+
+        var previous = org.vernac.compiler.persistence.SchemaModel.empty();
+        var project = new VernacCompiler().analyzeProject(root.resolve("src/main/vernac"));
+        var next = new org.vernac.compiler.persistence.SchemaBuilder(project, previous).build();
+        var history = new org.vernac.compiler.persistence.SchemaHistory(
+                root.resolve("src/main/vernac-schema/history"), root.resolve("src/main/resources/db/migration"));
+        var planner = new org.vernac.compiler.persistence.MigrationPlanner();
+        history.append("20261204170000000", "event_storage", previous, next,
+                planner.plan(previous, next, org.vernac.compiler.persistence.MigrationPlanner.Options.safe()));
+        var recorded = postgres.check(postgres.revision());
+        assertEquals(1, recorded.diagnostics().size(), recorded.diagnostics().toString());
+        assertTrue(recorded.diagnostics().getFirst().message().contains("catalog was not checked"));
+    }
+
+
+    @Test
     void inspectsAndAppliesModelPreviewsAgainstOnePrivateRevision() throws Exception {
         var source = Path.of("src/main/vernac/app/amount.vernac");
         var amount = "namespace app; value Amount(int units);";
