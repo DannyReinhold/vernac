@@ -21,7 +21,7 @@ class AuthorizationModuleTest {
         permission Rights { VIEW; EDIT; }
         usecase Submit(InvoiceId) returns InvoiceId
             requires permission Rights.VIEW on invoiceId
-        behavior {execute {return invoiceId;}}
+        behavior {execute java {return invoiceId;}}
         """;
     private static final String EXPORTS="export library.core.InvoiceId; export library.core.Rights; export library.core.Submit;";
     private ModuleDescriptor publish(String folder,String model,String exports,String version,List<ModuleDescriptor> dependencies) throws Exception {
@@ -53,7 +53,7 @@ class AuthorizationModuleTest {
     @Test void importsRestoreGuardsAndPermissionTypesWithoutRegeneratingProducerCode() throws Exception {
         var module=provider(MODEL,"1");
         Path source=root.resolve("consumer/src/main/vernac/app/model.vernac"); Files.createDirectories(source.getParent());
-        Files.writeString(source,"namespace app; import library.core.InvoiceId; import library.core.Rights; usecase Read(InvoiceId) requires permission Rights.VIEW on invoiceId behavior {execute {}}");
+        Files.writeString(source,"namespace app; import library.core.InvoiceId; import library.core.Rights; usecase Read(InvoiceId) requires permission Rights.VIEW on invoiceId behavior {execute java {}}");
         var compiler=new VernacCompiler(); var resolved=compiler.analyzeProject(root.resolve("consumer/src/main/vernac"),List.of(module));
         var producer=resolved.project().sources().stream().filter(VernacSourceFile::external).findFirst().orElseThrow();
         var operation=producer.unit().useCases().getFirst();
@@ -88,7 +88,7 @@ class AuthorizationModuleTest {
         var before=provider(MODEL,"1");
         var noise=provider(MODEL.replace("namespace library.core;","namespace library.core; // comment\n")
                 .replace("Rights.VIEW on invoiceId", "library.core.Rights.VIEW on invoiceId")
-                .replace("execute {return invoiceId;}","execute {return helper(invoiceId);} private InvoiceId helper(InvoiceId input) {return input;}"),"1.1");
+                .replace("execute java {return invoiceId;}","execute java {return helper(invoiceId);} private InvoiceId helper(InvoiceId input) java {return input;}"),"1.1");
         assertEquals(definition(before,"USE_CASE").fingerprint(),definition(noise,"USE_CASE").fingerprint());
         var changed=provider(MODEL.replace("requires permission Rights.VIEW on invoiceId","requires authenticated"),"2");
         assertTrue(ModuleContracts.difference(definition(before,"USE_CASE"),definition(changed,"USE_CASE")).orElseThrow().contains("authorization"));
@@ -103,11 +103,11 @@ class AuthorizationModuleTest {
             namespace library.core;
             id InvoiceId;
             permission SecretRights { VIEW; EDIT; }
-            usecase PrivateStep(InvoiceId) requires permission SecretRights.VIEW on invoiceId behavior {execute {}}
-            usecase Facade(InvoiceId) returns InvoiceId requires public behavior {execute {return invoiceId;}}
+            usecase PrivateStep(InvoiceId) requires permission SecretRights.VIEW on invoiceId behavior {execute java {}}
+            usecase Facade(InvoiceId) returns InvoiceId requires public behavior {execute java {return invoiceId;}}
             """;
         var before=publish("producer",model,"export library.core.InvoiceId;export library.core.Facade;","1",List.of());
-        var consumer=publish("consumer","namespace app; import library.core.InvoiceId; import library.core.Facade; usecase Relay(InvoiceId) returns InvoiceId uses Facade behavior {execute {return self.facade().execute(invoiceId);}}",
+        var consumer=publish("consumer","namespace app; import library.core.InvoiceId; import library.core.Facade; usecase Relay(InvoiceId) returns InvoiceId uses Facade behavior {execute java {return self.facade().execute(invoiceId);}}",
                 "export app.Relay;","1",List.of(before));
         assertEquals(2,consumer.externalContracts().getFirst().usecaseAccess().size());
         var after=publish("producer",model.replace("SecretRights.VIEW on", "SecretRights.EDIT on"),"export library.core.InvoiceId;export library.core.Facade;","2",List.of());
@@ -120,7 +120,7 @@ class AuthorizationModuleTest {
     }
     @Test void transitivePublicRequirementClosureIsPreservedWithoutForeignReexports() throws Exception {
         var provider=provider(MODEL,"1");
-        var relay=publish("relay","namespace relay; import library.core.InvoiceId; import library.core.Rights; usecase Submit(InvoiceId) requires permission Rights.VIEW on invoiceId behavior {execute {}}",
+        var relay=publish("relay","namespace relay; import library.core.InvoiceId; import library.core.Rights; usecase Submit(InvoiceId) requires permission Rights.VIEW on invoiceId behavior {execute java {}}",
                 "export relay.Submit;","1",List.of(provider));
         assertTrue(relay.externalContracts().stream().flatMap(r->r.definitions().stream()).anyMatch(d->d.kind().equals("PERMISSION")));
         ModuleContracts.checkDependencies(List.of(provider,relay));
