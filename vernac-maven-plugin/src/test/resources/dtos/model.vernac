@@ -11,7 +11,7 @@ adapter Client implements Remote {
         String? reason absent as null,
         String URLValue named "url"
     );
-    behavior { java imports { dtodemo.adapter.outbound.dto.ClientDtos.Empty; } public void ping() { Empty.of(); } }
+    behavior { java imports { dtodemo.adapter.outbound.dto.ClientDtos.Empty; } public void ping() java { Empty.of(); } }
     schema Item(String productCode, list<String> labels);
     schema Update(patch String name, patch String? comment, patch list<Item>? items);
     schema Matrices(list<list<String>> values);
@@ -20,6 +20,6 @@ adapter Client implements Remote {
     schema Empty();
 }
 adapter OtherClient implements Remote {
-    behavior { public void ping() {} }
+    behavior { public void ping() java {} }
     schema Item(int count);
 }

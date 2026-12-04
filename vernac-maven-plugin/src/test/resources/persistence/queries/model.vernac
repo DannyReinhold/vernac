@@ -8,21 +8,21 @@ value Price(BigDecimal);
 value Status = ACTIVE | CLOSED;
 recorded event StopRenamed(Title title);
 deferred listener PublishStopRename on StopRenamed behavior {
-    execute { throw new AssertionError("Deferred handler ran synchronously"); }
+    execute java { throw new AssertionError("Deferred handler ran synchronously"); }
 }
 entity Stop[StopId](mut Title) validates {
-    require(self.title().string().length() > 0, "Stop title must not be empty");
+    require java (self.title().string().length() > 0, "Stop title must not be empty");
 } behavior {
-    modify void rename(Title title) { self.title(title); }
+    modify void rename(Title title) java { self.title(title); }
 } list Stops;
 global aggregate Tour[TourId](Title title, Title? reference, Price price, Status status, mut Stops stops) behavior {
-    modify void renameStop(StopId id, Title title) { self.stops().by(id).orElseThrow().rename(title); }
-    modify void renameAndAnnounce(StopId id, Title title) {
+    modify void renameStop(StopId id, Title title) java { self.stops().by(id).orElseThrow().rename(title); }
+    modify void renameAndAnnounce(StopId id, Title title) java {
         self.emit(StopRenamed.create(Title.of("First")));
         self.stops().by(id).orElseThrow().rename(title);
         self.emit(StopRenamed.create(Title.of("Second")));
     }
-    modify void removeStop(StopId id) { self.stops(self.stops().minusId(id)); }
+    modify void removeStop(StopId id) java { self.stops(self.stops().minusId(id)); }
 } list Tours;
 repository TourRepository for Tour {
     find cursor Tours following(String text) where title starts with :text order by price desc, title asc, id desc;
@@ -62,7 +62,7 @@ port RenameNotice { void publish(Title title); }
 usecase RenamePair(TourId first, TourId second, StopId firstStop, StopId secondStop, Title title)
 requires authenticated
 uses TourRepository, RenameNotice behavior {
-    execute {
+    execute java {
         var firstTour = self.tourRepository().byId(first);
         var secondTour = self.tourRepository().byId(second);
         firstTour.renameStop(firstStop, title);

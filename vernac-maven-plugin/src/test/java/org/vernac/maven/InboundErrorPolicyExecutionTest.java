@@ -31,7 +31,7 @@ class InboundErrorPolicyExecutionTest {
                 org.vernac.runtime.ports.IntegrationCategory;
                 org.vernac.runtime.DomainValidationException;
             }
-            execute {
+            execute java {
                 switch(mode.string()) {
                     case "reject" -> throw new PortRejectedException(AdapterInvocation.create("Port","Adapter","run"), Reason.CLOSED,"secret rejection");
                     case "timeout" -> throw new RemoteIntegrationException(AdapterInvocation.create("Port","Adapter","run"),IntegrationCategory.TIMEOUT,"secret upstream");
