@@ -56,6 +56,10 @@ Thymeleaf files and Java source files remain independently authored artifacts.
 
 ## M1 · Language resolution, native coverage, and migration
 
+The [language freeze and diagnostic parity plan](release-0.9.0-language-freeze.md)
+adds the pre-release audit findings as required 0.9.0 work. It defines four
+implementation and acceptance PRs and extends M1, M5c and M6.
+
 - Use a single language-resolution contract across parser, semantic model,
   generators and editor consumers. Target bare native bodies, explicit
   `vernac` as a compatible spelling, and explicit `java` where Java is
