@@ -108,7 +108,7 @@ class AuthorizationLanguageTest {
         }
     }
     @Test void newSoftKeywordsRemainUsableAsFieldAndMethodNames() {
-        assertTrue(code("namespace sample; value Label(String permission, String requires, String authenticated, String all, String any) behavior {public String permission(String requires) {return self.all();}}").contains("String permission(String requires)"));
+        assertTrue(code("namespace sample; value Label(String permission, String requires, String authenticated, String all, String any) behavior {public String permission(String requires) java {return self.all();}}").contains("String permission(String requires)"));
     }
     @Test void nativeAndJavaNavigationLocatePermissionDeclarationsAndMembers() throws Exception {
         String text = "// 😀 Unicode source offsets\nnamespace sample; permission Rights {VIEW;} id InvoiceId; usecase Read(InvoiceId) requires permission Rights.VIEW on invoiceId behavior {execute java {}}";
