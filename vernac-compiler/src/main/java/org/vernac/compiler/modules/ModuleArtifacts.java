@@ -174,7 +174,7 @@ public final class ModuleArtifacts {
                 text.append(d.kind().toLowerCase(Locale.ROOT)).append(" ").append(simple(d.identity())).append("[").append(d.element()).append("](")
                     .append(d.fields().stream().map(f->(f.unique()?"unique ":"")+(f.mutable()?"mut ":"")+typeText(f.type())+" "+f.name()+(f.referenceTarget()==null?"":" references "+f.referenceTarget())).collect(java.util.stream.Collectors.joining(", "))).append(")");
                 if(!d.methods().isEmpty()) {
-                    text.append(" behavior {\n");for(var m:d.methods())text.append("    ").append(m.mode().toLowerCase(Locale.ROOT)).append(" ").append(typeText(m.returns())).append(" ").append(m.name()).append("(").append(m.parameters().stream().map(f->typeText(f.type())+" "+f.name()+(f.referenceTarget()==null?"":" references "+f.referenceTarget())).collect(java.util.stream.Collectors.joining(", "))).append(") { throw new UnsupportedOperationException(); }\n");text.append("}");
+                    text.append(" behavior {\n");for(var m:d.methods())text.append("    ").append(m.mode().toLowerCase(Locale.ROOT)).append(" ").append(typeText(m.returns())).append(" ").append(m.name()).append("(").append(m.parameters().stream().map(f->typeText(f.type())+" "+f.name()+(f.referenceTarget()==null?"":" references "+f.referenceTarget())).collect(java.util.stream.Collectors.joining(", "))).append(") java { throw new UnsupportedOperationException(); }\n");text.append("}");
                 }
                 appendCollections(text,module,d.identity());
                 text.append(";\n");continue;
@@ -187,7 +187,7 @@ public final class ModuleArtifacts {
             if(d.kind().equals("DOMAIN_SERVICE")) {
                 text.append("service ").append(simple(d.identity())).append(" behavior {\n");
                 for(var method:d.methods())text.append(" public ").append(typeText(method.returns())).append(" ").append(method.name()).append("(")
-                    .append(method.parameters().stream().map(f->typeText(f.type())+" "+f.name()+(f.referenceTarget()==null?"":" references "+f.referenceTarget())).collect(java.util.stream.Collectors.joining(", "))).append(") {throw new UnsupportedOperationException();}\n");
+                    .append(method.parameters().stream().map(f->typeText(f.type())+" "+f.name()+(f.referenceTarget()==null?"":" references "+f.referenceTarget())).collect(java.util.stream.Collectors.joining(", "))).append(") java { throw new UnsupportedOperationException();}\n");
                 text.append("}\n");continue;
             }
             if(d.kind().equals("PERMISSION")) {
@@ -201,7 +201,7 @@ public final class ModuleArtifacts {
                 else if(!execute.returns().name().equals("void"))text.append(" returns ").append(typeText(execute.returns()));
                 String authorization=ModuleAuthorization.source(d.authorization());
                 if(!authorization.isEmpty())text.append(" requires ").append(authorization);
-                text.append(" behavior {execute {throw new UnsupportedOperationException();}}\n");continue;
+                text.append(" behavior {execute java {throw new UnsupportedOperationException();}}\n");continue;
             }
             if(d.kind().equals("OUTBOUND_ADAPTER")) {
                 text.append("adapter ").append(simple(d.identity())).append(" implements ").append(d.element());
@@ -210,7 +210,7 @@ public final class ModuleArtifacts {
                 for(var method:d.methods())text.append("    public ").append(method.returns().name()).append(method.returns().optional()?"?":"")
                     .append(" ").append(method.name()).append("(").append(method.parameters().stream()
                     .map(f->f.type().name()+(f.type().optional()?"?":"")+" "+f.name()).collect(java.util.stream.Collectors.joining(", ")))
-                    .append(") { throw new UnsupportedOperationException(\"Read-only dependency contract view\"); }\n");
+                    .append(") java { throw new UnsupportedOperationException(\"Read-only dependency contract view\"); }\n");
                 text.append("} }\n");continue;
             }
             if(d.kind().equals("EVENT")) {
