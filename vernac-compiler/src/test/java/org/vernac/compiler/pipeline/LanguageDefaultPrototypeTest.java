@@ -108,4 +108,18 @@ class LanguageDefaultPrototypeTest {
             assertEquals("prototype.vernac", failure.diagnostics().getFirst().location().sourceName());
         }
     }
+    @Test
+    void unsupportedNativeValueBehaviorReportsItsDeclarationInsteadOfCrashing() {
+        var failure = assertThrows(SemanticValidationException.class, () -> new VernacCompiler().compileSource("""
+                namespace example;
+                value Counter(int) behavior {
+                    public int echo() { return 1. }
+                };
+                """));
+        var diagnostic = failure.diagnostics().getFirst();
+        assertTrue(diagnostic.message().contains("Native behavior currently requires"), diagnostic.message());
+        assertEquals(3, diagnostic.location().line());
+        assertEquals(5, diagnostic.location().column());
+    }
+
 }
