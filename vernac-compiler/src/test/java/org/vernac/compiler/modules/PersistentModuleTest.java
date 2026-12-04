@@ -16,8 +16,8 @@ class PersistentModuleTest {
         id InvoiceId; id LineId;
         value Reference(String); value Amount(BigDecimal);
         entity Line[LineId](Reference, mut Amount) behavior {
-            modify void changeAmount(Amount amount){self.amount(amount);}
-            read Amount total(){return self.amount();}
+            modify void changeAmount(Amount amount) java {self.amount(amount);}
+            read Amount total() java {return self.amount();}
         } list Lines;
         aggregate Invoice[InvoiceId](Reference, mut Lines) list Invoices;
         repository InvoiceRepository for Invoice {

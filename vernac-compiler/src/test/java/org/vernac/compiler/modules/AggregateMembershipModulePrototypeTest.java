@@ -30,7 +30,7 @@ class AggregateMembershipModulePrototypeTest {
                 id StopId;
                 value Units(int);
                 entity Stop[StopId](mut Units) behavior {
-                    modify void change(Units units) { self.units(units); }
+                    modify void change(Units units) java { self.units(units); }
                 };
                 """);
         var resolved = compiler.analyzeProject(producer);
@@ -47,7 +47,7 @@ class AggregateMembershipModulePrototypeTest {
                 import shipping.Units;
                 id TourId;
                 aggregate Tour[TourId](Stop stop) behavior {
-                    modify void deliver(Units units) { self.stop().change(units); }
+                    modify void deliver(Units units) java { self.stop().change(units); }
                 };
                 """);
         var legacy = ModuleDescriptor.JSON.valueToTree(descriptor);
