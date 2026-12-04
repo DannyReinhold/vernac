@@ -110,7 +110,7 @@ public final class WebViews {
                         error(view.location(), "A theme must be an application-local CSS resource.");
                     else html.append("<link rel=\"stylesheet\" th:href=\"@{").append(theme).append("}\">");
                 });
-                html.append("</head><body><main");
+                html.append("</head><body><main th:fragment=\"content\"");
                 view.layout().ifPresent(layout -> html.append(" class=\"").append(escape(layout)).append('\"'));
                 html.append(">\n").append("<p role=\"status\" th:if=\"${notice != null}\" th:text=\"${notice}\"></p>\n")
                         .append("<p role=\"alert\" th:if=\"${error != null}\" th:text=\"${error.message()}\"></p>\n");
@@ -143,7 +143,8 @@ public final class WebViews {
 
     private void checkErrorView(String name, SourceLocation location) {
         if (!name.startsWith(WebViewNode.TEMPLATE_PREFIX)) return;
-        var view = declared.get(name);
+        var view = declared.get(name.endsWith(" :: content")
+                ? name.substring(0, name.length() - " :: content".length()) : name);
         if (view == null || view.component() || view.model().isPresent())
             error(location, "An MVC error view requires a declared page without a model: " + name);
     }

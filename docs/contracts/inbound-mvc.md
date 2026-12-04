@@ -319,3 +319,12 @@ fragment. Use a regular render or redirect on a separate endpoint when a
 full-page response is needed. A fragment response applies to every request
 matched by its endpoint. For htmx to swap a response with status 409, configure
 the client to allow swaps for that status.
+
+Use `render fragment PlanningPage model page;` to render the main content
+of a Vernac-owned page. The compiler checks the same page reference and
+model type as a full render. An error rule can render the fragment of a
+Vernac page declared without a model.
+
+Append `message key "planning.budget"` after an error rule's public code
+and fallback text to resolve localized text through Spring's message source.
+The configured literal text is used if no translation is available.

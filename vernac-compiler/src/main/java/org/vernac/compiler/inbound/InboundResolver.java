@@ -108,7 +108,17 @@ public final class InboundResolver {
                     || !names.add(endpoint.name())) error(endpoint.location(),"Invalid or duplicate inbound endpoint name: "+endpoint.name());
             route(endpoint.location(),endpoint.route(),true);
             String signature=endpoint.verb()+" "+join(adapter.base(),endpoint.route()).replaceAll("\\{[^}]+}","{}");
-            if(!routes.add(signature))error(endpoint.location(),"Duplicate HTTP route: "+signature);
+            if (routes.contains(signature)) error(endpoint.location(), "Duplicate HTTP route: " + signature);
+            else {
+                for (String other : routes.stream().sorted().toList()) {
+                    String preferred = literalRouteWinner(signature, other);
+                    if (preferred != null)
+                        errors.add(CompilerDiagnostic.warning(endpoint.location(),
+                                "Overlapping HTTP routes " + other + " and " + signature
+                                        + ". When both match, the more specific path wins: " + preferred));
+                }
+                routes.add(signature);
+            }
             if(endpoint.status()<200 || endpoint.status()>299)error(endpoint.location(),"Success response status must be 2xx.");
             if(endpoint.status()==204 || endpoint.status()==205) {
                 if(endpoint.responseType().isPresent())error(endpoint.location(),"204/205 responses cannot contain a body.");
@@ -466,6 +476,24 @@ public final class InboundResolver {
         String result=base.replaceAll("/+$","")+(route.equals("/")?"":route);
         return result.isEmpty()?"/":result;
     }
+    private static String literalRouteWinner(String route, String other) {
+        String[] segments = route.split("/", -1);
+        String[] peer = other.split("/", -1);
+        if (segments.length != peer.length) return null;
+        int direction = 0;
+        for (int i = 0; i < segments.length; i++) {
+            if (segments[i].equals(peer[i])) continue;
+            if (segments[i].equals("{}") && !peer[i].contains("{}")) {
+                if (direction > 0) return null;
+                direction = -1;
+            } else if (peer[i].equals("{}") && !segments[i].contains("{}")) {
+                if (direction < 0) return null;
+                direction = 1;
+            } else return null;
+        }
+        return direction > 0 ? route : direction < 0 ? other : null;
+    }
+
     private void route(SourceLocation at,String path,boolean placeholders) {
         if(!path.startsWith("/") || path.contains("//") || path.contains("?") || path.contains("#") || path.contains("*") || path.contains("\\")
                 || Arrays.stream(path.split("/")).anyMatch(s->s.equals(".") || s.equals(".."))

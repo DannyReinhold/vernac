@@ -38,6 +38,14 @@ final class MvcContracts {
     }
 
     void validate(InboundHttpAdapterNode adapter) {
+        var rules = java.util.stream.Stream.concat(adapter.errorRules().stream(),
+                adapter.endpoints().stream().flatMap(endpoint -> endpoint.errorRules().stream()));
+        rules.filter(rule -> rule.messageKey().isPresent()).forEach(rule -> {
+            if (!adapter.mvc())
+                error(rule.location(), "Message keys are supported only in MVC error rules.");
+            else if (!rule.messageKey().orElseThrow().matches("[A-Za-z0-9_.-]+"))
+                error(rule.location(), "An MVC message key must be a non-empty literal identifier.");
+        });
         if (!adapter.mvc()) {
             if (adapter.errorView().isPresent()
                     || adapter.endpoints().stream().anyMatch(e -> e.view().isPresent())
@@ -115,7 +123,7 @@ final class MvcContracts {
                                     } else if (reply.attachmentName().isPresent() || !reply.attachment().orElseThrow().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,100}\\.txt"))
                                         error(endpoint.location(), "Text exports require a simple .txt filename.");
                                 } else {
-                                    view(endpoint.location(), reply.template(), reply.fragment());
+                                    view(endpoint.location(), reply.viewName(), reply.fragment());
                                     if (endpoint.status() == 204 || endpoint.status() == 205)
                                         error(
                                                 endpoint.location(),

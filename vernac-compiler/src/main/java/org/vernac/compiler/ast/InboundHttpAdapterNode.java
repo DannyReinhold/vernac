@@ -63,6 +63,10 @@ public record InboundHttpAdapterNode(
             boolean binary,
             boolean generated,
             boolean fragment) {
+        public String viewName() {
+            return generated && fragment ? template + " :: content" : template;
+        }
+
         public boolean fileResponse() {
             return attachment.isPresent() || attachmentName.isPresent();
         }
@@ -142,6 +146,7 @@ public record InboundHttpAdapterNode(
             int status,
             Optional<String> code,
             Optional<String> message,
+            Optional<String> messageKey,
             Optional<ErrorView> view) {
         public ErrorRule(
                 SourceLocation location,
@@ -163,6 +168,7 @@ public record InboundHttpAdapterNode(
                     status,
                     code,
                     message,
+                    Optional.empty(),
                     Optional.empty());
         }
     }

@@ -424,14 +424,14 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
 
     private Optional<InboundHttpAdapterNode.View> inboundView(
             VernacParser.InboundHttpAdapterDefinitionContext adapter, VernacParser.InboundEndpointContext endpoint) {
-        if (endpoint.view == null && endpoint.fragmentView == null && endpoint.generatedView == null && endpoint.redirect == null
+        if (endpoint.view == null && endpoint.generatedView == null && endpoint.redirect == null
                 && endpoint.redirectEndpoint == null && endpoint.absentView == null && endpoint.attachment == null
                 && endpoint.attachmentName == null)
             return Optional.empty();
         var location = toLocation(endpoint);
         String template = endpoint.view == null ? "" : errorString(endpoint.view.getText(), location);
-        if (endpoint.fragmentView != null) {
-            template = fragmentTemplate(endpoint.fragmentView, toLocation(endpoint));
+        if (endpoint.fragmentMarker != null && endpoint.view != null) {
+            template = fragmentTemplate(endpoint.view, location);
         }
         if (endpoint.generatedView != null) {
             var unit = (VernacParser.CompilationUnitContext) adapter.getParent().getParent();
@@ -452,7 +452,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 Optional.ofNullable(endpoint.contentField).map(ParserRuleContext::getText),
                 Optional.ofNullable(endpoint.attachmentName).map(ParserRuleContext::getText),
                 endpoint.binary != null,
-                endpoint.generatedView != null, endpoint.fragmentView != null));
+                endpoint.generatedView != null, endpoint.fragmentMarker != null));
     }
 
     private Optional<InboundHttpAdapterNode.RedirectChoice> redirectChoice(
@@ -492,11 +492,14 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 selector.category == null ? "" : selector.category.getText(), httpStatus(rule.status.getText()),
                 Optional.ofNullable(rule.code).map(t -> errorString(t.getText(), toLocation(rule))),
                 Optional.ofNullable(rule.message).map(t -> errorString(t.getText(), toLocation(rule))),
-                rule.view == null && rule.fragmentView == null && rule.generatedView == null && rule.reload == null && rule.errorFields.isEmpty() ? Optional.empty() : Optional.of(new InboundHttpAdapterNode.ErrorView(
-                        rule.fragmentView == null ? viewTemplate(rule.view, rule.generatedView, rule)
-                                : Optional.of(fragmentTemplate(rule.fragmentView, toLocation(rule))),
+                Optional.ofNullable(rule.messageKey).map(t -> errorString(t.getText(), toLocation(rule))),
+                rule.view == null && rule.generatedView == null && rule.reload == null && rule.errorFields.isEmpty() ? Optional.empty() : Optional.of(new InboundHttpAdapterNode.ErrorView(
+                        rule.fragmentMarker == null ? viewTemplate(rule.view, rule.generatedView, rule)
+                                : rule.generatedView == null
+                                        ? Optional.of(fragmentTemplate(rule.view, toLocation(rule)))
+                                        : viewTemplate(null, rule.generatedView, rule).map(name -> name + " :: content"),
                         Optional.ofNullable(rule.reload).map(ParserRuleContext::getText),
-                        rule.errorFields.stream().map(ParserRuleContext::getText).toList(), rule.fragmentView != null)));
+                        rule.errorFields.stream().map(ParserRuleContext::getText).toList(), rule.fragmentMarker != null)));
         }).toList();
     }
     private String fragmentTemplate(Token literal, SourceLocation location) {

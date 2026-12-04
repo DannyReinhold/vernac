@@ -75,6 +75,22 @@ class WebViewsTest {
     }
 
     @Test
+    void generatedPageFragmentUsesThePageModelContract() throws IOException {
+        var file = directory.resolve("house/rooms.vernac");
+        Files.createDirectories(file.getParent());
+        var source = SOURCE.replace("render Rooms model", "render fragment Rooms model");
+        Files.writeString(file, source);
+        var compiler = new VernacCompiler();
+        var result = compiler.compileProject(directory);
+        assertTrue(result.generatedFiles().toString().contains("vernac-generated/house/Rooms :: content"));
+        assertTrue(compiler.analyzeProject(directory).webTemplates()
+                .get("vernac-generated/house/Rooms.html").contains("th:fragment=\"content\""));
+        Files.writeString(file, source.replace("fragment Rooms", "fragment UnknownPage"));
+        var failure = assertThrows(SemanticValidationException.class, () -> compiler.compileProject(directory));
+        assertTrue(failure.getMessage().contains("Unknown Vernac page view"));
+    }
+
+    @Test
     void navigationAndFormatterUseTheSameViewSyntax() throws IOException {
         var file = directory.resolve("house/rooms.vernac");
         Files.createDirectories(file.getParent());
