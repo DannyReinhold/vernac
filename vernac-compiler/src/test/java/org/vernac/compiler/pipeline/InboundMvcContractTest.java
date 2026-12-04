@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.modules.*;
 
+import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
@@ -145,6 +146,19 @@ class InboundMvcContractTest {
 
     private static final String BOARD =
             "board {GET \"/\";execute read {} render \"board\" model page;}";
+
+    @Test
+    void reportsDeterministicLiteralAndVariableOverlapWithoutRejectingTheProject() throws IOException {
+        var source = temporary.resolve("example/model.vernac");
+        Files.createDirectories(source.getParent());
+        Files.writeString(source, adapter("""
+                fresh { GET "/tickets/new"; render "new"; }
+                ticket { GET "/tickets/{id}"; path String id; execute read {} render "ticket" model page; }
+                """));
+        var result = compiler.compileProject(temporary);
+        assertTrue(result.diagnostics().stream().anyMatch(diagnostic ->
+                diagnostic.message().contains("more specific path wins: GET /tickets/new")));
+    }
 
     @Test
     void rejectsFragmentSelectorsThatAreNotLiteralNames() {

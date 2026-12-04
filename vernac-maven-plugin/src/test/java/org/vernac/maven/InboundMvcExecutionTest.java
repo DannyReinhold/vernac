@@ -263,7 +263,7 @@ class InboundMvcExecutionTest {
                     render fragment "planning :: panel" status 200;
                     errors {
                         when is error "BUDGET_EXHAUSTED" then render fragment "planning :: panel" status 409
-                            "BUDGET_EXHAUSTED" "No planning budget remains.";
+                            "BUDGET_EXHAUSTED" "No planning budget remains." message key "planning.budget";
                     }
                 }
                 editPage {
@@ -468,9 +468,21 @@ class InboundMvcExecutionTest {
         var uploadsAdvice = loader.loadClass("mvc.adapter.inbound.http.UploadsErrors").getConstructors()[0].newInstance(uploads);
         var engine = new org.thymeleaf.spring6.SpringTemplateEngine();
         engine.setTemplateResolver(new org.thymeleaf.templateresolver.StringTemplateResolver());
+        var messages = new org.springframework.web.context.support.StaticWebApplicationContext();
+        messages.refresh();
+        messages.getStaticMessageSource().addMessage("planning.budget", Locale.GERMAN, "Kein Planungsbudget verfügbar.");
         MockMvc web =
                 MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details, downloads, uploads)
                         .setControllerAdvice(advice, privateApiAdvice, uploadsAdvice)
+                        .addInterceptors(new org.springframework.web.servlet.HandlerInterceptor() {
+                            @Override
+                            public boolean preHandle(jakarta.servlet.http.HttpServletRequest request,
+                                    jakarta.servlet.http.HttpServletResponse response, Object handler) {
+                                request.setAttribute(org.springframework.web.servlet.DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE,
+                                        messages);
+                                return true;
+                            }
+                        })
                         .addFilters(new ExceptionTranslationFilter(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                         .setViewResolvers(
                                 (name, locale) ->
@@ -1034,6 +1046,11 @@ class InboundMvcExecutionTest {
                     assertTrue(html.contains("budget"), html);
                 }
             }
+            var localized = f.web.perform(post("/submit-fragment")
+                            .contentType("application/x-www-form-urlencoded")
+                            .locale(Locale.GERMAN).param("title", "budget"))
+                    .andExpect(status().isConflict()).andReturn();
+            assertEquals("Kein Planungsbudget verfügbar.", error(localized).message());
         }
     }
 

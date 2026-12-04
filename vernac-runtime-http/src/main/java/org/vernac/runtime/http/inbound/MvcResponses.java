@@ -29,6 +29,13 @@ import java.util.logging.*;
 public final class MvcResponses {
     private MvcResponses() {}
 
+    public static String publicMessage(HttpServletRequest request, String key, String fallback) {
+        var context = RequestContextUtils.findWebApplicationContext(request);
+        if (context == null) return fallback;
+        var message = context.getMessage(key, null, fallback, RequestContextUtils.getLocale(request));
+        return message == null || message.isBlank() ? fallback : message;
+    }
+
     public static ModelAndView view(
             String template,
             int status,

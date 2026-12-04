@@ -93,7 +93,7 @@ public final class InboundMvcGenerator {
                     .returns(VIEW);
             InboundAccessGenerator.requireAuthentication(adapter, page);
             type.addMethod(page.addStatement("return $T.view($S, $L, null, null, $T.empty())",
-                            RESPONSES, endpoint.view().orElseThrow().template(), endpoint.status(), INPUTS)
+                            RESPONSES, endpoint.view().orElseThrow().viewName(), endpoint.status(), INPUTS)
                     .build());
         }
         if (plan.endpoints().isEmpty()) {
@@ -427,7 +427,7 @@ public final class InboundMvcGenerator {
             method.addStatement(
                     "return $T.view($S, $L, $L, $L, inputs)",
                     RESPONSES,
-                    view.template(),
+                    view.viewName(),
                     source.status(),
                     view.modelName().map(s -> CodeBlock.of("$S", s)).orElse(CodeBlock.of("null")),
                     model);
@@ -568,11 +568,13 @@ public final class InboundMvcGenerator {
             CodeBlock reply =
                     rule.code().isPresent()
                             ? CodeBlock.of(
-                                    "new $T($L, $S, $S)",
+                                    "new $T($L, $S, $L)",
                                     ERRORS.nestedClass("Reply"),
                                     rule.status(),
                                     rule.code().get(),
-                                    rule.message().orElseThrow())
+                                    rule.messageKey().map(key -> CodeBlock.of("$T.publicMessage(request, $S, $S)",
+                                            RESPONSES, key, rule.message().orElseThrow()))
+                                            .orElseGet(() -> CodeBlock.of("$S", rule.message().orElseThrow())))
                             : CodeBlock.of("$T.withStatus(error, $L)", ERRORS, rule.status());
             var reload = rule.view().flatMap(InboundHttpAdapterNode.ErrorView::reload);
             if (reload.isPresent()) {
