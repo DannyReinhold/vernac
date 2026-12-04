@@ -97,7 +97,7 @@ class ImplementationContractsExecutionTest {
             value Alias(String) behavior {public String text() implemented by Defaults;};
             value Flag = A | B behavior {public String required(String text) java {return text;}};
             entity Item[ItemId](Title) behavior {read String required(String text) java {return text;}};
-            aggregate Root[ItemId](mut Title) behavior {modify void replace(Title title) {self.title(title);}};
+            aggregate Root[ItemId](mut Title) behavior {modify void replace(Title title) java {self.title(title);}};
             service Planning behavior {
                 java imports {external.Shared;}
                 public Title? maybe(Title? title) implemented by Shared;
@@ -276,7 +276,7 @@ class ImplementationContractsExecutionTest {
                         "usecase Bad() behavior {execute java {} private void helper(Title value) java {}"
                             + " private void helper(Title? value) java {}}",
                         "service Bad behavior {public void helper(Title value) java {} public void"
-                            + " helper(Title? value) {}}",
+                            + " helper(Title? value) java {}}",
                         "value Bad(String) behavior {public String helper(Title value) java {return"
                             + " \"\";} public int helper(Title value) java {return 1;}}")) {
             var error =
