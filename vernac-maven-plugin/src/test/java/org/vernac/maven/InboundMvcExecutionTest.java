@@ -37,7 +37,11 @@ import org.vernac.runtime.tenancy.TenantId;
 import java.io.ByteArrayInputStream;
 
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.*;
@@ -472,7 +476,7 @@ class InboundMvcExecutionTest {
         messages.refresh();
         messages.getStaticMessageSource().addMessage("planning.budget", Locale.GERMAN, "Kein Planungsbudget verfügbar.");
         MockMvc web =
-                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details, downloads, uploads)
+                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details, downloads, uploads, new NewItemController())
                         .setControllerAdvice(advice, privateApiAdvice, uploadsAdvice)
                         .addInterceptors(new org.springframework.web.servlet.HandlerInterceptor() {
                             @Override
@@ -522,6 +526,34 @@ class InboundMvcExecutionTest {
                                         })
                         .build();
         return new Fixture(loader, web, loader.loadClass("fixture.Probe"));
+    }
+
+    @org.springframework.stereotype.Controller
+    @org.springframework.web.bind.annotation.RequestMapping("/items")
+    static class NewItemController {
+        @org.springframework.web.bind.annotation.GetMapping("/new")
+        @org.springframework.web.bind.annotation.ResponseBody
+        String newItem() {
+            return "New item";
+        }
+    }
+
+    @Test
+    void mixedSpringRouteAuditFindsTheLiteralHandlerAndHonorsTheRequestMethod() throws Exception {
+        try (var f = fixture()) {
+            var servlet = f.web.getDispatcherServlet();
+            var context = servlet.getWebApplicationContext();
+            var mapping = context.getBean(
+                    org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+            var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/items/new");
+            var overlap = org.vernac.runtime.http.inbound.MvcRouteAudit.inspect(mapping, request).orElseThrow();
+            assertEquals(2, overlap.candidates().size());
+            assertEquals("newItem", overlap.winner().orElseThrow().getMethod().getName());
+            f.web.perform(get("/items/new")).andExpect(status().isOk()).andExpect(content().string("New item"));
+
+            request.setMethod("DELETE");
+            assertTrue(org.vernac.runtime.http.inbound.MvcRouteAudit.inspect(mapping, request).isEmpty());
+        }
     }
 
     private record Fixture(URLClassLoader loader, MockMvc web, Class<?> probe)
@@ -1051,6 +1083,65 @@ class InboundMvcExecutionTest {
                             .locale(Locale.GERMAN).param("title", "budget"))
                     .andExpect(status().isConflict()).andReturn();
             assertEquals("Kein Planungsbudget verfügbar.", error(localized).message());
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "vernac.htmx.script", matches = ".+")
+    void browserSwapsGeneratedMvcSuccessAndConflictFragments() throws Exception {
+        byte[] htmx = Files.readAllBytes(Path.of(System.getProperty("vernac.htmx.script")));
+        try (var f = fixture()) {
+            var server = com.sun.net.httpserver.HttpServer.create(
+                    new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+            server.createContext("/htmx.js", exchange -> browserResponse(exchange, 200, "text/javascript", htmx));
+            server.createContext("/submit-fragment", exchange -> {
+                try {
+                    var request = post("/submit-fragment")
+                            .header("HX-Request", exchange.getRequestHeaders().getFirst("HX-Request"))
+                            .contentType(exchange.getRequestHeaders().getFirst("Content-Type"))
+                            .content(exchange.getRequestBody().readAllBytes());
+                    var response = f.web.perform(request).andReturn().getResponse();
+                    browserResponse(exchange, response.getStatus(), "text/html; charset=UTF-8",
+                            response.getContentAsByteArray());
+                } catch (Exception failure) {
+                    browserResponse(exchange, 500, "text/plain", failure.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            });
+            server.createContext("/", exchange -> browserResponse(exchange, 200, "text/html; charset=UTF-8", """
+                    <!doctype html>
+                    <meta name="htmx-config" content='{"responseHandling":[{"code":"409","swap":true},{"code":"[23]..","swap":true}]}'>
+                    <script src="/htmx.js"></script>
+                    <form hx-post="/submit-fragment" hx-target="#result">
+                      <input name="title">
+                      <input name="password" type="hidden" value="private-input">
+                      <button>Save</button>
+                    </form>
+                    <div id="result"></div>
+                    """.getBytes(StandardCharsets.UTF_8)));
+            server.start();
+            try {
+                var log = temporary.resolve("htmx-browser.log");
+                var browser = new ProcessBuilder("python3", "src/test/browser/mvc-fragment.py",
+                        "http://127.0.0.1:" + server.getAddress().getPort() + "/")
+                        .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+                try {
+                    assertTrue(browser.waitFor(45, TimeUnit.SECONDS), "The htmx browser test timed out.");
+                    assertEquals(0, browser.exitValue(), Files.readString(log));
+                } finally {
+                    if (browser.isAlive()) browser.destroyForcibly();
+                }
+            } finally {
+                server.stop(0);
+            }
+        }
+    }
+
+    private static void browserResponse(com.sun.net.httpserver.HttpExchange exchange, int status,
+            String type, byte[] body) throws IOException {
+        try (exchange) {
+            exchange.getResponseHeaders().set("Content-Type", type);
+            exchange.sendResponseHeaders(status, body.length);
+            exchange.getResponseBody().write(body);
         }
     }
 

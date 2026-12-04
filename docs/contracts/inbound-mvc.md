@@ -328,3 +328,26 @@ Vernac page declared without a model.
 Append `message key "planning.budget"` after an error rule's public code
 and fallback text to resolve localized text through Spring's message source.
 The configured literal text is used if no translation is available.
+
+### Checking mixed Spring mappings and htmx swaps
+
+In a Spring integration test, call `MvcRouteAudit.inspect(mapping, request)`
+with the application's `RequestMappingHandlerMapping` and a representative
+request. The audit evaluates the effective registrations, including registered
+controller prefixes and Spring's method, parameter, header and media-type
+conditions. A report lists matching handlers and the most specific handler
+when Spring can distinguish them. Repeat the check for requests that matter
+to the application. Spring still rejects duplicate registrations at startup.
+
+The opt-in browser test uses Playwright Chromium and a local copy of htmx
+2.x. Install Playwright and its Chromium browser, then run from the repository root.
+
+```sh
+mvn -pl vernac-maven-plugin -am \
+  -Dtest=InboundMvcExecutionTest#browserSwapsGeneratedMvcSuccessAndConflictFragments \
+  -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dvernac.htmx.script=/absolute/path/to/htmx.min.js test
+```
+
+The test submits a real browser form to the generated MVC fixture and checks
+the DOM after htmx receives 200 and 409 responses.
