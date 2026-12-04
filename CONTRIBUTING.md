@@ -31,7 +31,7 @@ All participation follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 ## Build and verify
 
 Use **JDK 25** and **Maven 3.9+** from the repository root. Generated application
-code targets Java 21.
+code targets Java 25.
 
 ```shell
 mvn clean verify

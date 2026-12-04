@@ -6,7 +6,7 @@ reactor. It demonstrates complete aggregate persistence, events and outbound ada
 ## Run
 
 Prerequisites: Maven, JDK 25, Docker Desktop with Linux
-containers, and local port 55433 available. The application targets Java 21.
+containers, and local port 55433 available. The application targets Java 25.
 The development database credentials in this example are disposable local defaults.
 
 From the Vernac repository root, install the current snapshot:

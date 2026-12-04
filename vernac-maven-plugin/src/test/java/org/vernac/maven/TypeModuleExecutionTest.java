@@ -23,7 +23,7 @@ class TypeModuleExecutionTest {
         Path base=project.getBasedir().toPath(),source=base.resolve("src/main/vernac"),output=base.resolve("target/generated-sources/vernac");
         var mojo=new VernacCompileMojo();mojo.setProject(project);mojo.setSourceDirectory(source.toFile());mojo.setOutputDirectory(output.toFile());mojo.execute();
         Path classes=Files.createDirectories(base.resolve("target/classes"));
-        var args=new ArrayList<>(List.of("--release","21","-proc:none","-classpath",System.getProperty("java.class.path")+java.io.File.pathSeparator+project.getArtifacts().stream().map(a->a.getFile().toString()).collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator)),"-d",classes.toString()));
+        var args=new ArrayList<>(List.of("--release","25","-proc:none","-classpath",System.getProperty("java.class.path")+java.io.File.pathSeparator+project.getArtifacts().stream().map(a->a.getFile().toString()).collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator)),"-d",classes.toString()));
         try(var files=Files.walk(output)){files.filter(p->p.toString().endsWith(".java")).map(Path::toString).forEach(args::add);}
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,args.toArray(String[]::new)));
         for(String directory:List.of("vernac-module","vernac-module-persistence","vernac-application")) {

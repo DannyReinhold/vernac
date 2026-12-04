@@ -5,7 +5,7 @@ local verification and pull requests.
 
 User documentation starts at the [documentation home](../index.md). This section
 is for language/tooling contributors. Build with JDK 25 and Maven 3.9+; generated
-application code retains its Java 21 target.
+application code targets Java 25.
 
 ```shell
 mvn clean verify

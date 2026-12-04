@@ -36,7 +36,7 @@ elsewhere. Unresolved references are not replaced with invented Java types.
 ## Names and Unicode
 
 The dependency-free shared/vernac-names sources define the compiler/plugin name
-policy. Unicode ranges match the Java 21 target rather than changing with the host
+policy. Unicode ranges retain the fixed Java 21 identifier alphabet rather than changing with the host
 JDK. Names are not normalized. Default derivation is code-point-aware, and explicit
 name provenance is retained for diagnostics. Generated API checks compare resolved
 Java signatures, not merely method spelling.

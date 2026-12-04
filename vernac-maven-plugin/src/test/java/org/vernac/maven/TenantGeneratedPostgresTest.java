@@ -97,7 +97,7 @@ class TenantGeneratedPostgresTest {
         try (var manager = javac.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8); var paths = Files.walk(java)) {
             var files = paths.filter(p -> p.toString().endsWith(".java")).toList();
             assertTrue(javac.getTask(null, manager, diagnostics,
-                    List.of("--release", "21", "-proc:none", "-classpath", classpath, "-d", classes.toString()), null,
+                    List.of("--release", "25", "-proc:none", "-classpath", classpath, "-d", classes.toString()), null,
                     manager.getJavaFileObjectsFromPaths(files)).call(), () -> diagnostics.getDiagnostics().toString());
         }
     }

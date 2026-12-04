@@ -42,7 +42,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
-/** Executes generated Java 21 scenarios in the current JVM, with an isolated classloader for each build. */
+/** Executes generated Java 25 scenarios in the current JVM, with an isolated classloader for each build. */
 public final class InProcessScenarioExecutor implements ScenarioRunSession.Executor {
     private static final String GENERATED_TEMPLATES = "templates/" + WebViewNode.TEMPLATE_PREFIX;
     private final VernacCompiler vernac = new VernacCompiler();
@@ -167,7 +167,7 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
         try (var manager = javac.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
             String dependencies = classpath.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator));
-            var options = List.of("--release", "21", "-proc:none", "-classpath", dependencies, "-d", classes.toString());
+            var options = List.of("--release", "25", "-proc:none", "-classpath", dependencies, "-d", classes.toString());
             if (!Boolean.TRUE.equals(javac.getTask(null, manager, diagnostics, options, null,
                     manager.getJavaFileObjectsFromPaths(javaPaths)).call()))
                 throw new CompilationFailure(sources, diagnostics.getDiagnostics());

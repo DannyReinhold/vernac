@@ -60,7 +60,7 @@ class InboundErrorPolicyExecutionTest {
         Path source=root.resolve("source/policy/model.vernac");Files.createDirectories(source.getParent());Files.writeString(source,MODEL);
         Path java=root.resolve("java"),classes=Files.createDirectories(root.resolve("classes"));
         new VernacCompiler().compileProject(root.resolve("source")).writeTo(java);
-        var args=new ArrayList<>(List.of("--release","21","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
+        var args=new ArrayList<>(List.of("--release","25","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
         try(var files=Files.walk(java)) {files.filter(f->f.toString().endsWith(".java")).map(Path::toString).forEach(args::add);}
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,args.toArray(String[]::new)));
         try(var code=new URLClassLoader(new URL[]{classes.toUri().toURL()},getClass().getClassLoader())) {

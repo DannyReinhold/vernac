@@ -75,7 +75,7 @@ class DocumentationExamplesTest {
         Path javaRoot = temporary.resolve("tenant-module-java"); generated.writeTo(javaRoot);
         for (var file : appFiles.files()) file.writeTo(javaRoot);
         Path classes = Files.createDirectories(temporary.resolve("tenant-module-classes"));
-        var arguments = new ArrayList<>(List.of("--release", "21", "-proc:none", "-classpath",
+        var arguments = new ArrayList<>(List.of("--release", "25", "-proc:none", "-classpath",
                 System.getProperty("java.class.path"), "-d", classes.toString()));
         try (var paths = Files.walk(javaRoot)) {
             paths.filter(p -> p.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add);
@@ -112,7 +112,7 @@ class DocumentationExamplesTest {
         Path javaRoot=temporary.resolve("authorization-module-java");generated.writeTo(javaRoot);
         for(var file:appFiles.files())file.writeTo(javaRoot);
         Path classes=Files.createDirectories(temporary.resolve("authorization-module-classes"));
-        var arguments=new ArrayList<>(List.of("--release","21","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
+        var arguments=new ArrayList<>(List.of("--release","25","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
         try(var paths=Files.walk(javaRoot)){paths.filter(p->p.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add);}
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,arguments.toArray(String[]::new)));
     }
@@ -192,7 +192,7 @@ class DocumentationExamplesTest {
         Path sources = temporary.resolve("pagination-java");
         new VernacCompiler().compileProject(root).writeTo(sources);
         Path classes = Files.createDirectories(temporary.resolve("pagination-classes"));
-        var arguments = new ArrayList<>(List.of("--release", "21", "-proc:none", "-classpath",
+        var arguments = new ArrayList<>(List.of("--release", "25", "-proc:none", "-classpath",
                 System.getProperty("java.class.path"), "-d", classes.toString()));
         try (var files = Files.walk(sources)) {
             files.filter(path -> path.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add);
@@ -215,7 +215,7 @@ class DocumentationExamplesTest {
         Path extension=sources.resolve("showcase/integration/JournalImplementation.java");Files.createDirectories(extension.getParent());
         Files.copy(Path.of("../examples/dispatch/src/main/java/showcase/integration/JournalImplementation.java"),extension);
         Path classes=Files.createDirectories(temporary.resolve("dispatch-classes"));
-        var arguments=new ArrayList<>(List.of("--release","21","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
+        var arguments=new ArrayList<>(List.of("--release","25","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
         try(var files=Files.walk(sources)) { files.filter(path->path.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add); }
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,arguments.toArray(String[]::new)),"Dispatch pagination endpoint and usecase must compile with the actual model");
     }
@@ -233,7 +233,7 @@ class DocumentationExamplesTest {
             Path sources = root.resolve("java");
             new VernacCompiler().compileProject(root.resolve("vernac")).writeTo(sources);
             Path classes = Files.createDirectories(root.resolve("classes"));
-            var arguments = new ArrayList<>(List.of("--release", "21", "-proc:none", "-classpath",
+            var arguments = new ArrayList<>(List.of("--release", "25", "-proc:none", "-classpath",
                     System.getProperty("java.class.path"), "-d", classes.toString()));
             try (var files = Files.walk(sources)) {
                 files.filter(path -> path.toString().endsWith(".java"))
@@ -286,7 +286,7 @@ class DocumentationExamplesTest {
                 }
                 """);
         Path classes = Files.createDirectories(temporary.resolve("classes"));
-        var arguments = new ArrayList<>(List.of("--release", "21", "-proc:none", "-classpath",
+        var arguments = new ArrayList<>(List.of("--release", "25", "-proc:none", "-classpath",
                 System.getProperty("java.class.path"), "-d", classes.toString()));
         try (var files = Files.walk(sources)) {
             files.filter(path -> path.toString().endsWith(".java"))

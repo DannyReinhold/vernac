@@ -66,7 +66,7 @@ class BehaviorDebugExecutionTest {
                 new ArrayList<>(
                         List.of(
                                 "--release",
-                                "21",
+                                "25",
                                 "-g",
                                 "-proc:none",
                                 "-classpath",

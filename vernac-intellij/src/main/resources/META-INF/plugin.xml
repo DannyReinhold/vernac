@@ -25,7 +25,7 @@
         Select <b>New Project → Vernac</b> to create a Maven project
         with a small domain model and executable scenarios.
         Choose your project name, Maven coordinates, Java package,
-        and a registered JDK with Java 21 or newer.
+        and a registered JDK with Java 25 or newer.
     </p>
     <ul>
         <li>Ready-to-build project template with Maven Wrapper</li>

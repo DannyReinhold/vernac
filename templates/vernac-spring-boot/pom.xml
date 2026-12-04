@@ -19,7 +19,7 @@
     <name>@PROJECT_NAME_XML@</name>
 
     <properties>
-        <java.version>21</java.version>
+        <java.version>25</java.version>
         <vernac.version>@VERNAC_VERSION@</vernac.version>
     </properties>
 

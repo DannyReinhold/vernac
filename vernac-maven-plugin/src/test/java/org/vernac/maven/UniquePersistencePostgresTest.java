@@ -45,7 +45,7 @@ class UniquePersistencePostgresTest {
                 new ArrayList<>(
                         List.of(
                                 "--release",
-                                "21",
+                                "25",
                                 "-proc:none",
                                 "-classpath",
                                 System.getProperty("java.class.path"),

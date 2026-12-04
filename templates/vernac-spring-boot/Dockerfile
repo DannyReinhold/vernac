@@ -1,5 +1,5 @@
 # Build once with ./mvnw clean package, then run the same artifact in each environment.
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 ENV SPRING_PROFILES_ACTIVE=production
 ENV SERVER_ADDRESS=0.0.0.0
 WORKDIR /app

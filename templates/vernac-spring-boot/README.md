@@ -6,12 +6,11 @@ through a generated transactional usecase and a JDBC repository into PostgreSQL.
 No JavaScript framework, Node build, CDN, ORM or hand-written persistence glue.
 
 Coordinates: `@GROUP_ID@:@ARTIFACT_ID@` · Namespace: `org.example.tasks`
-Vernac: `@VERNAC_VERSION@` · Generated Java: 21
+Vernac: `@VERNAC_VERSION@` · Generated Java: 25
 
 If this Vernac version ends in `-SNAPSHOT`, first install matching Vernac artifacts
 from its source repository with `mvn clean install`. Published versions come from
-Maven Central. The Maven Wrapper is included. Use JDK 21 or newer for this project
-and JDK 25 to build Vernac itself.
+Maven Central. The Maven Wrapper is included. Use JDK 25.
 Docker with Compose v2 must be running for local PostgreSQL.
 
 ## Start locally

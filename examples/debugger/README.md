@@ -4,7 +4,7 @@ This database-free example exercises the 0.5.0 development debugger integration.
 For the guided explanation, expected values and breakpoint exercises, follow the
 [debugging tutorial](../../docs/tutorials/debugging.md).
 Use JDK 25 to build Vernac and install the matching plugin ZIP. The application
-itself targets Java 21. From the repository root:
+itself targets Java 25. From the repository root:
 
 ```text
 mvn clean install

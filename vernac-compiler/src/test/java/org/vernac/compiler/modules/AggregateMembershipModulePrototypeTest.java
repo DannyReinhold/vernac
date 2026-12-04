@@ -103,7 +103,7 @@ class AggregateMembershipModulePrototypeTest {
         Path output = Files.createDirectories(root.resolve(name));
         String classpath = System.getProperty("java.class.path");
         if (dependency != null) classpath += java.io.File.pathSeparator + dependency;
-        var args = new ArrayList<>(List.of("--release", "21", "-classpath", classpath, "-d", output.toString()));
+        var args = new ArrayList<>(List.of("--release", "25", "-classpath", classpath, "-d", output.toString()));
         for (var file : files) {
             Path source = Files.createDirectories(root.resolve(name + "-src").resolve(file.packageName().replace('.', '/')))
                     .resolve(file.typeSpec().name() + ".java");

@@ -126,7 +126,7 @@ class AiReferenceExamplesTest {
             Files.writeString(file, source);
         }
         Path classes = Files.createDirectories(work.resolve("classes"));
-        var arguments = new ArrayList<>(List.of("--release", "21", "-proc:none", "-classpath",
+        var arguments = new ArrayList<>(List.of("--release", "25", "-proc:none", "-classpath",
                 System.getProperty("java.class.path"), "-d", classes.toString()));
         try (var files = Files.walk(sources)) {
             files.filter(file -> file.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add);

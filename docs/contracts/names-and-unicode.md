@@ -29,8 +29,8 @@ Names follow Java 21 identifier rules:
   directional controls and zero-width format characters.
 
 The Unicode alphabet must be consistent across supported compiler and IDE JVMs.
-Running the tooling on a newer JDK must not silently accept names that the Java 21
-compilation target rejects.
+The compiler and IDE use the same fixed Unicode 15.0 alphabet. The JVM baseline
+can advance independently of this language contract.
 
 There is no ASCII-only restriction. Names may use accented letters, non-Latin
 scripts, combining marks and valid supplementary Unicode characters. Underscores
