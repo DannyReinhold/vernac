@@ -22,17 +22,17 @@ class BehaviorSourceMapTest {
                 namespace example.names;
                 // supplementary Unicode before the body: 🧭
                 value Name(String) behavior {
-                    /* 🧭 */ public String display(String suffix) {
+                    /* 🧭 */ public String display(String suffix) java {
                         String upper = self.string().toUpperCase();
                         return upper + suffix;
                     }
-                    public String display(int count) {
+                    public String display(int count) java {
                         return self.string().repeat(count);
                     }
-                    private String suffix() { return "!"; }
+                    private String suffix() java { return "!"; }
                     public String external() implemented by example.External;
                 } list Names behavior {
-                    public int total() { return self.size(); }
+                    public int total() java { return self.size(); }
                 };
                 """
                         .replace("\n", "\r\n");
@@ -87,13 +87,13 @@ class BehaviorSourceMapTest {
                 namespace example.operations;
                 value Label(String);
                 usecase Format(Label label, Label? alias) returns (Label label, Label? alias)
-                validates { require(self.label().string().length() > 0, "Nonempty"); }
+                validates { require java (self.label().string().length() > 0, "Nonempty"); }
                 behavior {
-                    execute {
+                    execute java {
                         String normalized = label.string().strip();
                         return result(normalized, alias);
                     }
-                    private Result result(String text, Label? alias) {
+                    private Result result(String text, Label? alias) java {
                         return Result.of(Label.of(text), alias.orElse(null));
                     }
                 }
@@ -129,7 +129,7 @@ class BehaviorSourceMapTest {
                     java.lines().toList().get(entry.javaLine() - 1).strip());
             assertEquals(BehaviorSourceMap.hash(java), entry.javaHash());
             assertTrue(java.contains("import static example.operations.usecase.Format.Result;"));
-            assertFalse(text.lines().toList().get(entry.sourceLine() - 1).contains("require("));
+            assertFalse(text.lines().toList().get(entry.sourceLine() - 1).contains("require java ("));
         }
         Files.writeString(
                 source,
@@ -147,10 +147,10 @@ class BehaviorSourceMapTest {
                 namespace example.operations;
                 value Label(String);
                 usecase Echo(Label label) returns Label behavior {
-                    private Label helper(Label label) {
+                    private Label helper(Label label) java {
                         return label;
                     }
-                    execute {
+                    execute java {
                         return label;
                     }
                 }
@@ -178,19 +178,19 @@ class BehaviorSourceMapTest {
                 namespace example.operations;
                 value Label(String);
                 service Policy behavior {
-                    public Label choose(Label label) {
+                    public Label choose(Label label) java {
                         return label;
                     }
                 }
                 service Planning uses Policy policy behavior {
                     public Label prepare(Label label)
-                    validates { require(!self.label().string().isBlank(), "Nonempty"); } {
+                    validates { require java (!self.label().string().isBlank(), "Nonempty"); } java {
                         return self.policy().choose(label);
                     }
-                    public Label prepare(Label label, Label suffix) {
+                    public Label prepare(Label label, Label suffix) java {
                         return helper(label, suffix);
                     }
-                    private Label helper(Label label, Label suffix) {
+                    private Label helper(Label label, Label suffix) java {
                         return Label.of(label.string() + suffix.string());
                     }
                     public Label external(Label label) implemented by example.External;
@@ -219,7 +219,7 @@ class BehaviorSourceMapTest {
             String line = text.lines().toList().get(entry.sourceLine() - 1).strip();
             assertEquals(line, java.lines().toList().get(entry.javaLine() - 1).strip());
             assertEquals(BehaviorSourceMap.hash(java), entry.javaHash());
-            assertFalse(line.contains("require("));
+            assertFalse(line.contains("require java ("));
             assertFalse(line.contains("implemented by"));
         }
         assertTrue(java.contains("PlanningAccess self"));
