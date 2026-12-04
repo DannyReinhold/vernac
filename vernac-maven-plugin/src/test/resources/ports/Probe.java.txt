@@ -36,6 +36,10 @@ public final class Probe {
             Archive archive=spring.getBean(Archive.class);
             spring.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("later", Map.of("archive.decoration", "changed")));
             if(!spring.getBean(ArchiveService.class).store(Text.of("saved")).string().equals("saved!")) throw new AssertionError();
+            try { archive.save(Text.of(" ")); throw new AssertionError("Missing native rejection"); }
+            catch(org.vernac.runtime.NativeValidation.Rejection expected) {
+                if(!expected.code().equals("BLANK_TEXT")) throw new AssertionError(expected);
+            }
             if(spring.getBean(AtomicInteger.class).get()!=1) throw new AssertionError();
             if(archive.load(null).isPresent()) throw new AssertionError();
             if(!archive.load(Text.of("x")).orElseThrow().string().equals("x")) throw new AssertionError();

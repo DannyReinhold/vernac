@@ -17,9 +17,9 @@ service Planning uses Policy behavior {
         source.removeStop(stopId);
         target.addStop(stop);
     }
-    public Title decorate(Title title) java { return self.policy().decorate(title); }
+    public Title decorate(Title title) validates { require (!(title string isBlank)) else BLANK_DECORATION. } java { return self.policy().decorate(title); }
     public Title twice(Title title) java { return self.decorate(self.decorate(title)); }
-    public Title? optional(Title? title) validates { require java (self.title().isEmpty() || !self.title().orElseThrow().string().isBlank(), "Blank"); } java {
+    public Title? optional(Title? title) validates { require (match (self title) { present supplied => !(supplied string isBlank), absent => true }) else BLANK_TITLE. } java {
         return identity(title);
     }
     private Title? identity(Title? title) java { return Optional.ofNullable(title); }

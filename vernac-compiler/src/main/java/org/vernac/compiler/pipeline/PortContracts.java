@@ -80,7 +80,13 @@ final class PortContracts {
             method.implementation().ifPresent(name->{
                 org.vernac.compiler.util.JavaImplementations.validate(name,adapter.javaImports(),method.location(),errors);
             });
-            if(!operation.validations().isEmpty()) error(errors,method.location(),"Adapter preconditions are not part of this slice; validate domain values or use behavior code.");
+            if (!operation.validations().isEmpty()) {
+                if (!publicMethod) error(errors,method.location(),"validates belongs to public adapter operations.");
+                var validation = new UseCaseNode(method.location(), adapter.name(), method.parameters(),
+                        operation.validations(), List.of(), Optional.empty(), List.of(), adapter.javaImports(),
+                        List.of(), "", Optional.empty(), 1);
+                errors.addAll(ValidationContracts.validate(validation, namespace, project));
+            }
             if(!publicMethod && method.implementation().isPresent()) error(errors,method.location(),"Private adapter helpers must be inline.");
             if(method.parameters().isEmpty() && dependencies.stream().anyMatch(d->d.name().equals(method.name())))
                 error(errors,method.location(),"Adapter operation conflicts with dependency accessor: "+method.name());
