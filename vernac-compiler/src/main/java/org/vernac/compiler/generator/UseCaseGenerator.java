@@ -101,8 +101,26 @@ public final class UseCaseGenerator {
             var validation=TypeSpec.classBuilder(validator).addModifiers(Modifier.FINAL).addAnnotation(NullMarked.class)
                     .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
             var validate=MethodSpec.methodBuilder("validate").addModifiers(Modifier.STATIC).addParameter(read,"self");
-            for(var rule:u.validations()) validate.beginControlFlow("if ($L)",ConditionUtils.negate(rule.condition()))
-                    .addStatement("throw new $T($S)",DomainValidationException.class,rule.message().isBlank()?u.name()+": precondition failed":rule.message()).endControlFlow();
+            var nativeCompiler = new NativeValidationCompiler(u, project);
+            int nativeIndex = 0;
+            for (var rule : u.validations()) {
+                if (rule.nativeRule().isPresent()) {
+                    var nativeRule = rule.nativeRule().orElseThrow();
+                    String field = "nativeRule" + nativeIndex++;
+                    validation.addField(FieldSpec.builder(
+                                    ParameterizedTypeName.get(ClassName.get(NativeValidation.Expression.class), read),
+                                    field, Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                            .initializer(nativeCompiler.compile(nativeRule.predicate())).build());
+                    validate.beginControlFlow("if (!(boolean) $N.evaluate(self))", field)
+                            .addStatement("throw new $T($S)", NativeValidation.Rejection.class, nativeRule.rejection())
+                            .endControlFlow();
+                } else {
+                    validate.beginControlFlow("if ($L)", ConditionUtils.negate(rule.condition()))
+                            .addStatement("throw new $T($S)", DomainValidationException.class,
+                                    rule.message().isBlank() ? u.name() + ": precondition failed" : rule.message())
+                            .endControlFlow();
+                }
+            }
             validation.addMethod(validate.build());
             new BehaviorGenerator().addBodyImports(validation,owner,u.javaImports(),unit,project,u.validations().toString());
             files.add(file(read.packageName(),readSpec));

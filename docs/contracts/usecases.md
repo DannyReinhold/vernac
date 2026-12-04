@@ -11,16 +11,16 @@ usecase RenameTour(TourId, Title)
     returns (TourId, Title)
     uses TourRepository tours
 validates {
-    require(!self.title().string().isBlank(), "Title must not be blank");
+    require !(title string isBlank) else BLANK_TITLE.
 }
 behavior {
-    execute {
+    execute java {
         var tour = self.tours().byId(tourId);
         tour.rename(title);
         self.tours().save(tour);
         return resultFor(tour.id(), tour.title());
     }
-    private Result resultFor(TourId id, Title title) {
+    private Result resultFor(TourId id, Title title) java {
         return Result.of(id, title);
     }
 }
@@ -29,7 +29,9 @@ behavior {
 The example assumes those domain types and repository already exist. Redundant
 validation of an invariant already enforced by Title is unnecessary in real code.
 A `validates` block is optional and can express operation-specific combinations
-of otherwise valid inputs.
+of otherwise valid inputs. Native predicates can read typed inputs by name or through
+`self`, and reject with a stable code. They cannot call application dependencies.
+Use `require java (predicate, "message");` for explicitly opted-in Java predicates.
 
 * Names are optional for inputs, result fields and dependencies. All use the common
   default-name convention. Collisions require explicit names; no numbering is invented.

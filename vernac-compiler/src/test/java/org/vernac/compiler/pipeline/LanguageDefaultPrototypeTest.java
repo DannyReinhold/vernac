@@ -122,4 +122,19 @@ class LanguageDefaultPrototypeTest {
         assertEquals(5, diagnostic.location().column());
     }
 
+    @Test
+    void nativeUseCasePreconditionsRejectApplicationCallsAtThePredicate() {
+        var failure = assertThrows(SemanticValidationException.class, () -> new VernacCompiler().compileSource("""
+                namespace example;
+                value Count(int);
+                usecase Lookup(Count) returns Count behavior { execute { return count. } }
+                usecase Update(Count) uses Lookup lookup
+                    validates { require (lookup find: count) == count else Rejected. }
+                    behavior { execute java {} }
+                """));
+        var diagnostic = failure.diagnostics().getFirst();
+        assertTrue(diagnostic.message().contains("cannot call an application dependency"), diagnostic.message());
+        assertEquals(5, diagnostic.location().line());
+    }
+
 }
