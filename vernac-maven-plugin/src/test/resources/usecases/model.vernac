@@ -12,3 +12,14 @@ behavior { execute implemented by operations.ExternalImplementation; }
 usecase Inner(TaskId) returns TaskId behavior { execute java { return taskId; } }
 usecase Outer(TaskId) returns TaskId uses Inner behavior { execute java { return self.inner().execute(taskId); } }
 usecase NoResult(TaskId) behavior { execute java { java.util.Objects.requireNonNull(taskId); } }
+
+value Attempts(int);
+usecase NativeEcho(Title? title, Attempts attempts) returns Attempts
+validates {
+    require attempts intValue > 0 else INVALID_ATTEMPTS.
+    require (match (self title) { present supplied => !(supplied string isBlank), absent => true })
+        else BLANK_TITLE.
+}
+behavior {
+    execute { return attempts. }
+}

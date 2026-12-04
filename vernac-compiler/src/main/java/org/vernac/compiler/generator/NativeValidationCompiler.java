@@ -60,7 +60,7 @@ public final class NativeValidationCompiler {
     }
 
     NativeValidationCompiler(TopLevelDefinition owner, ResolvedProject project) {
-        this(owner, project, List.of(), List.of(), List.of(), false, null);
+        this(owner, project, validationParameters(owner), List.of(), List.of(), false, null);
     }
 
     private NativeValidationCompiler(TopLevelDefinition owner, ResolvedProject project,
@@ -111,6 +111,7 @@ public final class NativeValidationCompiler {
                     case EntityNode entity -> entity.validations();
                     case AggregateNode aggregate -> aggregate.validations();
                     case EventNode event -> event.validations();
+                    case UseCaseNode useCase -> useCase.validations();
                     default -> List.<ValidationRuleNode>of();
                 };
                 var methods = methods(definition);
@@ -135,7 +136,7 @@ public final class NativeValidationCompiler {
                         diagnostics.addAll(failure.diagnostics());
                     }
                 }
-                var compiler = new NativeValidationCompiler(definition, project, List.of(), List.of(), List.of(), false, editor);
+                var compiler = new NativeValidationCompiler(definition, project, validationParameters(definition), List.of(), List.of(), false, editor);
                 for (var rule : rules) {
                     if (rule.nativeRule().isEmpty()) continue;
                     try {
@@ -664,7 +665,10 @@ public final class NativeValidationCompiler {
         for (int index = 0; index < parameters.size(); index++) {
             var parameter = parameters.get(index);
             if (parameter.name().equals(name.name())) {
-                return new Local(CodeBlock.of("$L.arguments().get($L)", context(bindings.size()), index),
+                var access = invocation
+                        ? CodeBlock.of("$L.arguments().get($L)", context(bindings.size()), index)
+                        : CodeBlock.of("$L.$N()", self(), parameter.name());
+                return new Local(access,
                         project.typeOf(parameter.type()), parameter.type().isOptional());
             }
         }
@@ -819,6 +823,7 @@ public final class NativeValidationCompiler {
     }
 
     private Typed applicationCall(UseCaseNode useCase, KeywordExpression.Message message, MethodNode.Mode effect) {
+        if (!invocation) throw error(message, "A native precondition cannot call an application dependency or behavior");
         if (!(message.receiver() instanceof KeywordExpression.Name name))
             throw error(message, "Native execute calls require a named port or event receiver");
         if (hasBinding(name.name())) {
@@ -1301,7 +1306,7 @@ public final class NativeValidationCompiler {
         CodeBlock target;
         TopLevelDefinition definition;
         if (expression.receiver() instanceof KeywordExpression.Name name && name.name().equals("self")) {
-            if (owner instanceof UseCaseNode)
+            if (owner instanceof UseCaseNode && invocation)
                 throw error(expression, "Use case inputs are named directly and dependencies use keyword messages");
             target = self();
             definition = owner;
@@ -1339,12 +1344,17 @@ public final class NativeValidationCompiler {
         throw error(expression, "Expected a value object or entity for a nested field read");
     }
 
+    private static List<FieldNode> validationParameters(TopLevelDefinition owner) {
+        return owner instanceof UseCaseNode useCase ? useCase.parameters() : List.of();
+    }
+
     private static List<FieldNode> fields(TopLevelDefinition owner) {
         return switch (owner) {
             case ValueObjectNode value -> value.fields();
             case EntityNode entity -> entity.fields();
             case AggregateNode aggregate -> aggregate.fields();
             case EventNode event -> event.fields();
+            case UseCaseNode useCase -> useCase.parameters();
             default -> throw new IllegalArgumentException("Unsupported native validation owner " + owner);
         };
     }

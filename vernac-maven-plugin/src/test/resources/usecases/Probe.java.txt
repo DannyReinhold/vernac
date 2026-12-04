@@ -13,6 +13,13 @@ public final class Probe {
     public static void run() {
         TaskId id=TaskId.create();
         var handlers = new org.springframework.beans.factory.support.DefaultListableBeanFactory().getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var nativeEcho = new NativeEcho(handlers);
+        assertEquals(Attempts.of(2), nativeEcho.execute(null, Attempts.of(2)));
+        assertEquals(Attempts.of(3), nativeEcho.execute(Title.of("name"), Attempts.of(3)));
+        assertEquals("INVALID_ATTEMPTS", assertThrows(org.vernac.runtime.NativeValidation.Rejection.class,
+                () -> nativeEcho.execute(Title.of(""), Attempts.of(0))).code());
+        assertEquals("BLANK_TITLE", assertThrows(org.vernac.runtime.NativeValidation.Rejection.class,
+                () -> nativeEcho.execute(Title.of(""), Attempts.of(1))).code());
         var echo=new Echo(handlers);
         var result=echo.execute(id,null);
         assertTrue(result.title().isEmpty());

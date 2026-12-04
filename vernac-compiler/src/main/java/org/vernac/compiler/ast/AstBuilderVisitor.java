@@ -778,7 +778,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
             return new FieldNode(toLocation(p),t,name,p.isMut != null,p.name!=null, unique(p), reference(p));
         }).toList();
         List<ValidationRuleNode> rules=ctx.validationBlock()==null?List.of():ctx.validationBlock().validationStatement().stream()
-                .map(this::javaValidation).toList();
+                .map(this::stateValidation).toList();
         List<JavaImportNode> imports=ctx.javaImports()==null?List.of():ctx.javaImports().qualifiedName().stream()
                 .map(n -> new JavaImportNode(toLocation(n),n.getText())).toList();
         List<MethodNode> helpers=new ArrayList<>(); String body=""; Optional<String> implementation=Optional.empty(); int count=0;
