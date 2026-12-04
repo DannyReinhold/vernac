@@ -88,26 +88,25 @@ It leaves both marked and unmarked native bodies intact.
 
 | Surface | Bindings, result, effects and backend | Target spelling and acceptance owner |
 | --- | --- | --- |
-| Value and collection methods | Receiver and typed arguments, declared result, reads or permitted collection operations. Generated companion. | Bare native statements or `java { ... }`. Compiler behavior fixture for each receiver kind. |
+| Value and collection methods | Receiver and typed arguments, declared result, reads or permitted collection operations. Generated companion. | Explicit Java or external implementation. Native methods on value and collection receivers remain open. |
 | Entity and aggregate methods | Receiver and arguments, declared result. Reads and staged modifications are distinct; a command shares its aggregate change context. Generated companion and native program. | Bare native statements or `java { ... }`. Compiler behavior fixture plus runtime rollback/event suite. |
-| Use cases, helpers and listeners | Inputs or event and declared dependencies, declared result or void, operation-specific access and effects. Generated companion under existing application entry points. | Bare native statements or `java { ... }`. Compiler fixtures for helpers, use cases, synchronous and deferred listener dispatch. |
-| Services and outbound methods | Typed arguments and declared dependencies, declared result, effects governed by the entry point. Generated Java companions today. | Bare native statements or `java { ... }`. Compiler and adapter execution tests. |
-| Validation and state rules | Constructor fields or candidate `self`, or application inputs as applicable. Boolean and pure. Native state predicates use a typed interpreter. Legacy expressions lower to Java. | Native `require predicate else Code.`; explicit compatibility form `require java (predicate, "message");`. Preserve the legacy expression grammar and validation semantics. Compiler and runtime invariant tests. |
-| Inbound/outbound DTO, ACL and port mapping | Typed `source`, known mapper names, typed target construction, conversion without application effects. Existing path assignments lower to generated Java. | Keep direct assignments and explicit Java or delegate. Prototype a native computed assignment with the shared expression resolver. Maven adapter execution tests in both directions. |
+| Use cases, helpers and listeners | Inputs or event and declared dependencies, declared result or void, operation-specific access and effects. Generated companion under existing application entry points. | Bare native use-case execute for supported result shapes. Helpers and listener implementations still require explicit Java or an applicable external implementation. |
+| Services and outbound methods | Typed arguments and declared dependencies, declared result, effects governed by the entry point. Generated Java companions today. | Explicit Java, external implementations and declarative adapter operations. Native service and outbound methods remain open. |
+| Validation and state rules | Constructor fields or candidate `self`, or application inputs as applicable. Boolean and pure. Native state predicates use a typed interpreter. Legacy expressions lower to Java. | Native `require predicate else Code.` on values, entities, aggregates and events. Use-case and service preconditions still require the explicit compatibility form `require java (predicate, "message");`. Preserve the legacy expression grammar and validation semantics. Compiler and runtime invariant tests. |
+| Inbound/outbound DTO, ACL and port mapping | Typed `source`, known mapper names, typed target construction, conversion without application effects. Existing path assignments lower to generated Java. | Keep direct assignments and explicit Java or delegate. Computed mappings support a DTO source and scalar result. Nested source traversal, PATCH and computed structured results remain open. Maven adapter execution tests in both directions. |
 | Endpoint bindings, redirects and REST rules | Declared wire inputs, result and response fields as appropriate. Bindings must match target types; conditions are predicates. Generated HTTP/MVC and REST adapters. | Existing path assignments and predicates are Vernac forms. Compiler and Spring execution tests own the boundary fixtures. |
 | Repository predicates and persistence | Model fields and declared query parameters, Boolean query filters, no arbitrary execution. Compiler translates to parameterized SQL. Storage configurations declare shapes and discriminators. | Preserve the restricted declarative syntax. Compiler schema/SQL tests and JDBC execution fixtures own translation and binding. |
 | Views and forms | Model or scoped component/list item, typed paths, no mutations. Generated HTML/Thymeleaf expressions render the resolved model. | Keep existing typed paths and conditions. Compiler view tests and Spring render tests own the expressions; handwritten templates own their separate language. |
 | Scenario actions and assertions | Fixtures and previous results, declared action types, Boolean predicates or expected outcomes. Effectful calls are restricted to action steps. Generated scenario runner. | Keep native keyword expressions and existing declarative steps. Scenario compiler and execution fixtures own the assertions. |
 | Editor and migration | Parse the original and target grammar with source offsets; preserve Java projections only where the language permits them. | LSP/IntelliJ and formatter tests own parity. Migration fixtures own source preservation and compatibility with generated output. |
 
-### Prototype evidence
+### Language and migration evidence
 
-- `LanguageDefaultPrototypeTest` exercises the parser's isolated native-method
-  default through AST, code generation, JVM compilation and generated
+- `LanguageDefaultPrototypeTest` exercises the native-method default through AST, code generation, JVM compilation and generated
   aggregate and use-case entry points. Explicitly marked Java methods and
-  execute bodies still run. The same prototype mode requires the Java marker
+  execute bodies still run. The compiler requires the Java marker
   for old validation expressions. The legacy migration still uses the
-  transitional grammar and produces source the prototype mode accepts.
+  migration grammar and produces source the strict grammar accepts.
 - The same aggregate exercises a native invariant and an explicitly marked
   legacy/JVM invariant. Both reject the staged mutation and preserve the
   previous value. The explicit marker selects the existing restricted

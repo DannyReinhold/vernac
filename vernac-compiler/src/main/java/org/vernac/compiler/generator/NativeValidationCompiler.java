@@ -117,6 +117,7 @@ public final class NativeValidationCompiler {
                 for (var method : methods) {
                     if (method.nativeBody().isEmpty()) continue;
                     try {
+                        checkNativeMethod(definition, method);
                         String name = definition instanceof EntityNode entity ? entity.name()
                                 : ((AggregateNode) definition).name();
                         var owner = ClassName.get(source.unit().namespace() + ".domain", name);

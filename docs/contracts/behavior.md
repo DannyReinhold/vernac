@@ -15,27 +15,27 @@ is involved.
 namespace org.example.people;
 
 value PersonName(String) validates {
-    require(self.string().startsWith("Hans"), "Name must start with Hans");
+    require java (self.string().startsWith("Hans"), "Name must start with Hans");
 } behavior {
     java imports {
         java.util.Locale;
     }
 
-    public String upper() {
+    public String upper() java {
         return self.string().toUpperCase(Locale.ROOT) + suffix(1);
     }
 
-    private String suffix(int count) {
+    private String suffix(int count) java {
         return "!".repeat(count);
     }
 
-    public String? alternative() {
+    public String? alternative() java {
         return Optional.empty();
     }
 
     public int length() implemented by org.example.people.PersonNameBehavior;
 } list PersonNames behavior {
-    public boolean hasDuplicates() {
+    public boolean hasDuplicates() java {
         return !self.duplicates().isEmpty();
     }
 };
@@ -73,7 +73,7 @@ not members of the domain API, and have no implicit receiver. Pass an object
 explicitly when needed:
 
 ```vernac
-private boolean hasText(PersonName name) {
+private boolean hasText(PersonName name) java {
     return !name.string().isBlank();
 }
 ```
