@@ -101,7 +101,7 @@ class RepositoryQueryPostgresTest {
                     probe.getMethod("seedUpgrade",DataSource.class).invoke(null,data);
                     var path = root.resolve("querydemo/model.vernac");
                     Files.writeString(path, Files.readString(path).replace("Stop title must not be empty\");",
-                            "Stop title must not be empty\");\n    require(!self.title().string().equals(\"Legacy\"), \"Retired stop title\");"));
+                            "Stop title must not be empty\");\n    require java (!self.title().string().equals(\"Legacy\"), \"Retired stop title\");"));
                     var tightened = new SchemaBuilder(new VernacCompiler().analyzeProject(root), SchemaModel.empty()).build();
                     assertEquals(schema.fingerprint(), tightened.fingerprint());
                     try (var upgraded = compile(root, "upgraded")) {

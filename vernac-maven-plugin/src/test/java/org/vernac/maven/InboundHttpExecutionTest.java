@@ -26,16 +26,16 @@ public class InboundHttpExecutionTest {
     private static final String MODEL="""
         namespace webdemo;
         id TaskId;
-        value Title(String) validates {require(!self.string().isBlank(), "Private validation details");};
+        value Title(String) validates {require java (!self.string().isBlank(), "Private validation details");};
         usecase Create(Title, Title? note) returns (TaskId, Title, Title? note) behavior {
-            execute {return Result.of(TaskId.create(), title, note);}
+            execute java {return Result.of(TaskId.create(), title, note);}
         }
-        usecase Complete(TaskId) behavior {execute {}}
+        usecase Complete(TaskId) behavior {execute java {}}
         usecase Find(Title) returns Title? behavior {
-            execute {return title.string().equals("missing") ? java.util.Optional.empty() : java.util.Optional.of(title);}
+            execute java {return title.string().equals("missing") ? java.util.Optional.empty() : java.util.Optional.of(title);}
         }
         usecase Fail(Title) returns Title behavior {
-            execute {
+            execute java {
                 switch(title.string()) {
                     case "missing": throw new org.vernac.runtime.AggregateNotFoundException(Object.class, "secret");
                     case "conflict": throw new org.springframework.dao.OptimisticLockingFailureException("secret");

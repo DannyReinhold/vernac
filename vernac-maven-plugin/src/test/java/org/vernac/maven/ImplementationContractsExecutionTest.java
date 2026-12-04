@@ -92,32 +92,32 @@ class ImplementationContractsExecutionTest {
             value Title(String) behavior {
                 java imports { external.Shared; }
                 public String? text(String? candidate) implemented by Shared;
-                public String required(String text) {return text;}
-            } list Titles behavior {public String required(String text) {return text;}};
+                public String required(String text) java {return text;}
+            } list Titles behavior {public String required(String text) java {return text;}};
             value Alias(String) behavior {public String text() implemented by Defaults;};
-            value Flag = A | B behavior {public String required(String text) {return text;}};
-            entity Item[ItemId](Title) behavior {read String required(String text) {return text;}};
+            value Flag = A | B behavior {public String required(String text) java {return text;}};
+            entity Item[ItemId](Title) behavior {read String required(String text) java {return text;}};
             aggregate Root[ItemId](mut Title) behavior {modify void replace(Title title) {self.title(title);}};
             service Planning behavior {
                 java imports {external.Shared;}
                 public Title? maybe(Title? title) implemented by Shared;
-                public Title required(Title title) {return title;}
-                public Title? through(Title? title) {return identity(title);}
-                private Title? identity(Title? title) {return Optional.ofNullable(title);}
+                public Title required(Title title) java {return title;}
+                public Title? through(Title? title) java {return identity(title);}
+                private Title? identity(Title? title) java {return Optional.ofNullable(title);}
             }
             port Archive {Title? maybe(Title? title); Title required(Title title);}
             adapter Local implements Archive {behavior {
                 java imports {external.Shared;}
                 public Title? maybe(Title? title) implemented by Shared;
-                public Title required(Title title) {return title;}
+                public Title required(Title title) java {return title;}
             }}
             usecase External(Title? title) returns Title? behavior {
                 java imports {external.Shared;}
                 execute implemented by Shared;
             }
             usecase Inline(Title? title) returns Title? behavior {
-                execute {return identity(title);}
-                private Title? identity(Title? title) {return Optional.ofNullable(title);}
+                execute java {return identity(title);}
+                private Title? identity(Title? title) java {return Optional.ofNullable(title);}
             }
             event Changed(Title?);
             synchronous listener Observe on Changed behavior {
@@ -252,11 +252,11 @@ class ImplementationContractsExecutionTest {
                         .compileSource(
                                 """
                                 namespace overloaded; value Title(String); value Reason(String);
-                                service Overloads behavior {public void helper(Title? value) {} public void helper(Reason? value) {}}
+                                service Overloads behavior {public void helper(Title? value) java {} public void helper(Reason? value) java {}}
                                 usecase Inspect() behavior {
-                                    execute {helper((Title)null);helper((Reason)null);}
-                                    private void helper(Title? value) {}
-                                    private void helper(Reason? value) {}
+                                    execute java {helper((Title)null);helper((Reason)null);}
+                                    private void helper(Title? value) java {}
+                                    private void helper(Reason? value) java {}
                                 }
                                 """);
         var code =
@@ -273,12 +273,12 @@ class ImplementationContractsExecutionTest {
     void nullabilityOnlyAndReturnOnlyOverloadsHaveEarlyVernacDiagnostics() {
         for (String declaration :
                 List.of(
-                        "usecase Bad() behavior {execute {} private void helper(Title value) {}"
-                            + " private void helper(Title? value) {}}",
-                        "service Bad behavior {public void helper(Title value) {} public void"
+                        "usecase Bad() behavior {execute java {} private void helper(Title value) java {}"
+                            + " private void helper(Title? value) java {}}",
+                        "service Bad behavior {public void helper(Title value) java {} public void"
                             + " helper(Title? value) {}}",
-                        "value Bad(String) behavior {public String helper(Title value) {return"
-                            + " \"\";} public int helper(Title value) {return 1;}}")) {
+                        "value Bad(String) behavior {public String helper(Title value) java {return"
+                            + " \"\";} public int helper(Title value) java {return 1;}}")) {
             var error =
                     assertThrows(
                             SemanticValidationException.class,
@@ -323,7 +323,7 @@ class ImplementationContractsExecutionTest {
                                 """
                                 namespace web;
                                 value Title(String);
-                                usecase Read() returns Title behavior {execute {return Title.of("hello");}}
+                                usecase Read() returns Title behavior {execute java {return Title.of("hello");}}
                                 adapter Json inbound http uses Read reader {
                                     base "/api";
                                     schema Payload(String text);

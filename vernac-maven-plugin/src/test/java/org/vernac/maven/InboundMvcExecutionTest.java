@@ -57,7 +57,7 @@ class InboundMvcExecutionTest {
             value DownloadLookup(UUID uuid);
             value DownloadGrant(UUID version, String filename);
             usecase ResolveDownload(DownloadLookup lookup) returns DownloadGrant behavior {
-                execute { return DownloadGrant.of(lookup.uuid(), "Beleg März.pdf"); }
+                execute java { return DownloadGrant.of(lookup.uuid(), "Beleg März.pdf"); }
             }
             adapter Downloads inbound mvc uses ResolveDownload resolve {
                 base "/downloads";
@@ -73,11 +73,11 @@ class InboundMvcExecutionTest {
             value Reservation(UUID version);
             usecase ReserveUpload(Text title) returns Reservation behavior {
                 java imports { fixture.Probe; }
-                execute { return Reservation.of(Probe.reserve(title.string())); }
+                execute java { return Reservation.of(Probe.reserve(title.string())); }
             }
             usecase RegisterUpload(DownloadLookup lookup) behavior {
                 java imports { fixture.Probe; }
-                execute { Probe.register(lookup.uuid()); }
+                execute java { Probe.register(lookup.uuid()); }
             }
             view UploadPage() {
                 page "Upload" {
@@ -100,27 +100,27 @@ class InboundMvcExecutionTest {
                     redirect page;
                 }
             }
-            value Text(String) validates {require(!self.string().isBlank() && !self.string().equals("bad-note"), "PRIVATE_TITLE_DETAIL");};
-            value Index(int) validates {require(self.intValue() > 0, "PRIVATE_PAGE_DETAIL");};
+            value Text(String) validates {require java (!self.string().isBlank() && !self.string().equals("bad-note"), "PRIVATE_TITLE_DETAIL");};
+            value Index(int) validates {require java (self.intValue() > 0, "PRIVATE_PAGE_DETAIL");};
             value Reason = CLOSED;
             value OtherReason = CLOSED;
             usecase Read(Index) returns Text behavior {
                 java imports { fixture.Probe; }
-                execute {return Probe.read(index.intValue());}
+                execute java {return Probe.read(index.intValue());}
             }
             value Tag(String) list Tags;
             usecase Submit(Text text, Text? password, Text? note, Tags? tags) behavior {
                 java imports { fixture.Probe; }
-                execute {if (tags != null) Probe.labels = tags.asList().stream().map(Tag::string).toList();
+                execute java {if (tags != null) Probe.labels = tags.asList().stream().map(Tag::string).toList();
                     Probe.submit(text.string());}
             }
             value Address(String city, String postcode);
             value Line(String description, int quantity, String? note, Address? address)
-                validates { require(self.quantity() > 0, "PRIVATE_ROW_DETAIL"); }
+                validates { require java (self.quantity() > 0, "PRIVATE_ROW_DETAIL"); }
                 list Lines;
             usecase SubmitRows(Lines lines) behavior {
                 java imports { fixture.Probe; }
-                execute { Probe.labels = lines.asList().stream()
+                execute java { Probe.labels = lines.asList().stream()
                     .map(line -> line.description() + ":" + line.quantity() + ":" + line.note().orElse("") + line.address().map(a -> ":" + a.city() + ":" + a.postcode()).orElse(""))
                     .toList(); }
             }
@@ -132,17 +132,17 @@ class InboundMvcExecutionTest {
             value Choice(String code, String caption) list Choices;
             value EditModel(Choices, Tags, String title, String? description, boolean accepted, Lines lines);
             usecase EditData() returns EditModel behavior {
-                execute { return EditModel.of(Choices.of(Choice.of("alpha", "<Alpha>"), Choice.of("beta", "Beta")),
+                execute java { return EditModel.of(Choices.of(Choice.of("alpha", "<Alpha>"), Choice.of("beta", "Beta")),
                     Tags.of(Tag.of("alpha")), "Starting title", "First line", true, Lines.of(Line.of("Initial", 1, null, Address.of("Bremen", "28199")))); }
             }
-            usecase Maybe() returns Text? behavior {execute {return java.util.Optional.empty();}}
+            usecase Maybe() returns Text? behavior {execute java {return java.util.Optional.empty();}}
             usecase CreateItem() returns ItemId behavior {
-                execute { return ItemId.of("00000000-0000-4000-8000-000000000001"); }
+                execute java { return ItemId.of("00000000-0000-4000-8000-000000000001"); }
             }
             usecase ReadItem(ItemId) returns Text behavior {
-                execute { return Text.of(itemId.asString()); }
+                execute java { return Text.of(itemId.asString()); }
             }
-            usecase ConfirmItem(ItemId) behavior { execute {} }
+            usecase ConfirmItem(ItemId) behavior { execute java {} }
             adapter Items inbound mvc uses CreateItem, ReadItem, ConfirmItem {
                 base "/items";
                 error view "problem";
@@ -183,7 +183,7 @@ class InboundMvcExecutionTest {
                 access public;
                 about { GET "/about"; render "about"; }
             }
-            usecase PrivateAction() behavior { execute {} }
+            usecase PrivateAction() behavior { execute java {} }
             adapter PrivatePage inbound mvc {
                 base "/private";
                 access authenticated;

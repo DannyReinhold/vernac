@@ -31,7 +31,7 @@ class UseCaseAccessAuditExecutionTest {
     private Application compile(boolean audit,boolean activate,boolean localExplicit,boolean includeModule) throws Exception {
         var compiler=new VernacCompiler();var files=new ArrayList<com.palantir.javapoet.JavaFile>();var modules=new ArrayList<ModuleDescriptor>();
         if(includeModule) {
-            var producer=compiler.analyzeProject(source("producer","library","usecase Internal() behavior {execute {}} usecase Facade() requires public uses Internal behavior {execute {self.internal().execute();}}"));
+            var producer=compiler.analyzeProject(source("producer","library","usecase Internal() behavior {execute java {}} usecase Facade() requires public uses Internal behavior {execute java {self.internal().execute();}}"));
             var generated=compiler.generate(producer,SchemaModel.empty(),Map.of());
             var stripped=ApplicationBindings.generate(new ApplicationDefinition("library",List.of(),List.of()),producer,List.of(),generated.generatedFiles(),true);
             files.addAll(stripped.files());modules.add(ModuleContracts.publish(ModuleDefinition.parse(root.resolve("module.vmodule"),"module example.library {export library.Facade;}"),producer,stripped.files(),"example","library","1",List.of()));
@@ -39,7 +39,7 @@ class UseCaseAccessAuditExecutionTest {
         String dependency=activate?"import library.Facade;":"";
         String requirement=localExplicit?" requires public ":" ";
         String uses=activate?"uses Facade ":"";
-        var consumer=compiler.analyzeProject(source("consumer","app",dependency+"usecase Entry()"+requirement+uses+"behavior {execute {}}"),modules);
+        var consumer=compiler.analyzeProject(source("consumer","app",dependency+"usecase Entry()"+requirement+uses+"behavior {execute java {}}"),modules);
         var app=ApplicationDefinition.parse(root.resolve(ApplicationDefinition.FILE),"application example.app {"+(audit?"authorization explicit;":"")+(activate?"activate example.library;":"")+"}");
         var generated=ApplicationBindings.generate(app,consumer,modules,compiler.generate(consumer,SchemaModel.empty(),Map.of()).generatedFiles(),false);
         assertTrue(generated.configuration().isPresent());files.addAll(generated.files());
@@ -65,7 +65,7 @@ class UseCaseAccessAuditExecutionTest {
         try(var app=compile(false,true,false,true);var context=app.context()) {context.refresh();assertTrue(context.containsBean("library.Internal"));}
     }
     @Test void modulesCannotPublishAnApplicationOwnedAuditSwitch() throws Exception {
-        var compiler=new VernacCompiler();var model=compiler.analyzeProject(source("producer","library","usecase Work() behavior {execute {}}"));
+        var compiler=new VernacCompiler();var model=compiler.analyzeProject(source("producer","library","usecase Work() behavior {execute java {}}"));
         var app=ApplicationDefinition.parse(root.resolve(ApplicationDefinition.FILE),"application example.library {authorization explicit;}");
         assertThrows(IllegalArgumentException.class,()->ApplicationBindings.generate(app,model,List.of(),compiler.generate(model,SchemaModel.empty(),Map.of()).generatedFiles(),true));
     }
@@ -79,7 +79,7 @@ class UseCaseAccessAuditExecutionTest {
         storage.append("20261112090000000","initial",SchemaModel.empty(),before,planner.plan(SchemaModel.empty(),before,org.vernac.compiler.persistence.MigrationPlanner.Options.safe()));
         storage.append("20261112100000000","remove_storage",before,SchemaModel.empty(),planner.plan(before,SchemaModel.empty(),new org.vernac.compiler.persistence.MigrationPlanner.Options(true,Map.of(),Map.of())));
         Path source=projectRoot.resolve("src/main/vernac/history/model.vernac");Files.createDirectories(source.getParent());
-        Files.writeString(source,"namespace history; term Rights {description \"Preserved access vocabulary.\";} permission Rights {VIEW;} usecase Internal() requires permission Rights.VIEW behavior {execute {}} usecase Facade() requires public behavior {execute {}}");
+        Files.writeString(source,"namespace history; term Rights {description \"Preserved access vocabulary.\";} permission Rights {VIEW;} usecase Internal() requires permission Rights.VIEW behavior {execute java {}} usecase Facade() requires public behavior {execute java {}}");
         Files.writeString(projectRoot.resolve(ModuleDefinition.FILE),"module example.historical {export history.Rights; export history.Facade;}");
         Files.writeString(projectRoot.resolve("pom.xml"),"<project/>");
         var project=new org.apache.maven.project.MavenProject();project.setFile(projectRoot.resolve("pom.xml").toFile());project.setGroupId("example");project.setArtifactId("historical");project.setVersion("1");

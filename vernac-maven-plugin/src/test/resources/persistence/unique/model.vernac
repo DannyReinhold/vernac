@@ -4,7 +4,7 @@ id ScopedClaimId;
 value Key(String encoded);
 value Note(String encoded);
 global aggregate Claim[ClaimId](unique mut Key, Note) behavior {
-    modify void changeKey(Key key) { self.key(key); }
+    modify void changeKey(Key key) java { self.key(key); }
 } list Claims;
 repository ClaimRepository for Claim {
     find Claim? forKey(Key key) where key = :key;

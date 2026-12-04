@@ -77,7 +77,7 @@ class AdapterDebugExecutionTest {
                     case "in-java" -> "return Reply.of(text);";
                     case "out-fields", "in-fields" -> "text <- source.string;";
                     case "binding" -> "label <- body.text;";
-                    default -> "require(";
+                    default -> "require java (";
                 };
         var target =
                 result.debugMap().entries().stream()

@@ -6,7 +6,7 @@ id StopId;
 value Title(String);
 value Address(String);
 value DispatchReference(String) validates {
-    require(!self.string().isBlank(), "Reference must not be blank");
+    require java (!self.string().isBlank(), "Reference must not be blank");
 };
 entity Stop[StopId](Address) list Stops;
 aggregate Tour[TourId](Title, Stops, DispatchReference reference);
