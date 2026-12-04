@@ -231,3 +231,13 @@ folder before using `docker compose --profile test down --volumes`. This removes
 project's Compose volumes, including test data; it is not a general recovery command.
 Do not run it if you need any data stored in those volumes. Recreate the local services
 with Compose and restart the application only after source history is consistent.
+
+### Offline checks for deferred delivery
+
+Run `vernac check . postgres` or `vernac check --warm . postgres` to see
+event and delivery tables that lack matching model snapshots in the default
+migration history. The daemon's PostgreSQL profile reports the same
+findings. These warnings use saved history and the current Vernac model,
+including unsaved model changes in an overlay. A matching snapshot is
+history evidence. Use the disposable PostgreSQL replay to verify what the
+SQL actually creates, including projects with custom Maven migration paths.
