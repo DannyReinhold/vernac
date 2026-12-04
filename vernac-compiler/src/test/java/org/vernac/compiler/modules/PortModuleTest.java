@@ -28,7 +28,7 @@ class PortModuleTest {
     @Test void consumerImplementsImportedPortWithoutRegeneratingItsInterface() throws Exception {
         var descriptor=publish("",EXPORTS);ModuleContracts.checkDependencies(List.of(descriptor));
         Path source=root.resolve("consumer/src/main/vernac/example/mollie/model.vernac");Files.createDirectories(source.getParent());
-        Files.writeString(source,"namespace example.mollie; import example.billing.PaymentProvider; import example.billing.PaymentId; import example.billing.Amount; adapter MolliePaymentProvider implements PaymentProvider {behavior {public PaymentId charge(Amount amount) {return PaymentId.create();}}}");
+        Files.writeString(source,"namespace example.mollie; import example.billing.PaymentProvider; import example.billing.PaymentId; import example.billing.Amount; adapter MolliePaymentProvider implements PaymentProvider {behavior {public PaymentId charge(Amount amount) java {return PaymentId.create();}}}");
         var compiler=new VernacCompiler();var resolved=compiler.analyzeProject(root.resolve("consumer/src/main/vernac"),List.of(descriptor));
         var generated=compiler.generate(resolved,SchemaModel.empty(),Map.of());
         assertTrue(generated.generatedFiles().stream().anyMatch(f->f.typeSpec().name().equals("MolliePaymentProvider")));

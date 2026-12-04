@@ -79,9 +79,9 @@ class DomainDiagramsTest {
                 entity Stop[StopId](Title) list Stops;
                 aggregate Tour[TourId](Title, Stops, Stop? preferredStop);
                 repository TourRepository for Tour {}
-                usecase Inspect(TourId) uses TourRepository behavior {execute {}}
+                usecase Inspect(TourId) uses TourRepository behavior {execute java {}}
                 event Changed(TourId);
-                synchronous listener Observe on Changed behavior {execute {}}
+                synchronous listener Observe on Changed behavior {execute java {}}
                 """);
         var resolved = new VernacCompiler().analyzeProject(root);
         var diagram = DomainDiagrams.model(resolved, "example.delivery");

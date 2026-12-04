@@ -39,14 +39,14 @@ class VernacTypeReferencesTest {
                 namespace example;
                 term Label { description "String is prose here."; }
                 value Label(String) behavior {
-                    public String decorate(String suffix) {
+                    public String decorate(String suffix) java {
                         String normalized = self.string().strip();
                         return normalized + suffix;
                     }
                     public String externallyDecorated()
                         implemented by example.debug.handwritten.LabelFormatting;
-                    public int length() { return self.string().length(); }
-                    public Label copied(Label source) { return source; }
+                    public int length() java { return self.string().length(); }
+                    public Label copied(Label source) java { return source; }
                 };
                 """;
         var refs = new VernacTypeReferences().javaReferences(text);
@@ -130,7 +130,7 @@ class VernacTypeReferencesTest {
                         value Mode = Label | String;
                         value Host(String) behavior {
                             java imports { java.util.Locale; }
-                            public String show() { return "Label".toUpperCase(Locale.ROOT); }
+                            public String show() java { return "Label".toUpperCase(Locale.ROOT); }
                         };
                         """);
         var project = new VernacProjectLoader().load(root);
@@ -207,7 +207,7 @@ class VernacTypeReferencesTest {
                         namespace example; id RootId; value Name(String);
                         aggregate Root[RootId](Name) list Roots;
                         repository for Root { find Roots all(); }
-                        usecase Read(RootId) uses RootRepository behavior { execute {} }
+                        usecase Read(RootId) uses RootRepository behavior { execute java {} }
                         """);
         var project = new VernacProjectLoader().load(root);
         var refs = new VernacTypeReferences().build(project, path, texts(project));

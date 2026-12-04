@@ -27,7 +27,7 @@ class VernacModelOperationsTest {
                 namespace app;
                 // Keep this 😀 and the inline comment.
                 value Title(String text /* heading */) behavior {
-                    public String display() { return self.text(); }
+                    public String display() java { return self.text(); }
                 };
                 """;
         Files.writeString(source, text);

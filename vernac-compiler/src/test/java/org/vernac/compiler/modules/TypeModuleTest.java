@@ -75,8 +75,8 @@ class TypeModuleTest {
             value Name(String) list Names, set UniqueNames;
             value Status = OPEN | CLOSED;
             port Lookup {Name? byRef(Ref);}
-            service Formatting behavior {public Name format(Name name){return name;}}
-            usecase Make(Name) returns (Name, Status? status) behavior {execute {return Result.of(name);}}
+            service Formatting behavior {public Name format(Name name) java {return name;}}
+            usecase Make(Name) returns (Name, Status? status) behavior {execute java {return Result.of(name);}}
             event Changed(Ref, Name);
             ""","export lib.values.Ref;export lib.values.Refs;export lib.values.UniqueRefs;export lib.values.Name;export lib.values.Names;export lib.values.UniqueNames;export lib.values.Status;export lib.values.Lookup;export lib.values.Formatting;export lib.values.Make;export lib.values.Changed;","1");
         String view=ModuleArtifacts.view(descriptor,"lib.values");
@@ -102,10 +102,10 @@ class TypeModuleTest {
     }
     @Test void fingerprintsIgnorePrivateNoiseAndVersionsButDiagnoseChangedPublicFields() throws Exception {
         String export="export lib.values.Name;";
-        var first=publish("namespace lib.values; value Name(String) behavior { public String display() {return self.string();} private String helper(){return \"old\";} };",export,"1.2.0");
-        var second=publish("namespace lib.values; // comment\nvalue Name(String) behavior { private String renamed(){return \"new\";} public String display(){return self.string().strip();} };",export,"1.2.1");
+        var first=publish("namespace lib.values; value Name(String) behavior { public String display() java {return self.string();} private String helper() java {return \"old\";} };",export,"1.2.0");
+        var second=publish("namespace lib.values; // comment\nvalue Name(String) behavior { private String renamed() java {return \"new\";} public String display() java {return self.string().strip();} };",export,"1.2.1");
         assertEquals(first.exports().getFirst().fingerprint(),second.exports().getFirst().fingerprint());
-        var additive=publish("namespace lib.values; value Name(String) behavior { public String display(){return self.string();} public String extra(){return self.string();} };",export,"1.3");
+        var additive=publish("namespace lib.values; value Name(String) behavior { public String display() java {return self.string();} public String extra() java {return self.string();} };",export,"1.3");
         assertTrue(ModuleContracts.difference(first.exports().getFirst(),additive.exports().getFirst()).isEmpty());
         var changed=publish("namespace lib.values; value Name(String? string);",export,"2");
         assertTrue(ModuleContracts.difference(first.exports().getFirst(),changed.exports().getFirst()).orElseThrow().contains("string"));
@@ -128,7 +128,7 @@ class TypeModuleTest {
     }
     @Test void functionalContractsIgnorePrivateWiringAndRequireInlineResultExports() throws Exception {
         String exports="export lib.values.Name; export lib.values.Make;";
-        String first="namespace lib.values; value Name(String); service Helper behavior {public Name make(){return Name.of(\"one\");}} usecase Make() returns (Name name) uses Helper helper behavior {execute {throw new UnsupportedOperationException();}}";
+        String first="namespace lib.values; value Name(String); service Helper behavior {public Name make() java {return Name.of(\"one\");}} usecase Make() returns (Name name) uses Helper helper behavior {execute java {throw new UnsupportedOperationException();}}";
         String second=first.replace("Helper","DifferentHelper").replace("one","two");
         var before=publish(first,exports,"1");var after=publish(second,exports,"2");
         assertEquals(before.exports().stream().filter(d->d.kind().equals("USE_CASE")).findFirst().orElseThrow().fingerprint(),after.exports().stream().filter(d->d.kind().equals("USE_CASE")).findFirst().orElseThrow().fingerprint());
@@ -138,7 +138,7 @@ class TypeModuleTest {
         ModuleContracts.checkDependencies(List.of(after));
         assertTrue(ModuleArtifacts.view(after,"lib.values").contains("returns (lib.values.Name name)"));
         Path consumer=root.resolve("consumer/src/main/vernac/app/model.vernac");Files.createDirectories(consumer.getParent());
-        Files.writeString(consumer,"namespace app; import lib.values.DifferentHelper; service Invalid uses DifferentHelper helper behavior {public void run(){}}");
+        Files.writeString(consumer,"namespace app; import lib.values.DifferentHelper; service Invalid uses DifferentHelper helper behavior {public void run() java {}}");
         var hidden=assertThrows(SemanticValidationException.class,()->new VernacCompiler().analyzeProject(root.resolve("consumer/src/main/vernac"),List.of(after)));
         assertTrue(hidden.getMessage().contains("not exported"));
     }
