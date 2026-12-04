@@ -70,7 +70,7 @@ class SpringBootStarterExecutionTest {
                 new ArrayList<>(
                         List.of(
                                 "--release",
-                                "21",
+                                "25",
                                 "-Xlint:deprecation,removal",
                                 "-Werror",
                                 "-parameters",

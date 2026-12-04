@@ -230,7 +230,7 @@ def positive_int(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--java", default="java", help="path to the JDK 21 launcher")
+    parser.add_argument("--java", default="java", help="path to the JDK 25 launcher")
     parser.add_argument("--workload", choices=WORKLOADS, default="mvc-assertion")
     parser.add_argument("--sessions", type=positive_int, default=3)
     parser.add_argument("--warmups", type=positive_int, default=20)

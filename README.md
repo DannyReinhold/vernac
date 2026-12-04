@@ -96,7 +96,7 @@ compiler, runtime and IntelliJ plugin versions; earlier releases do not support 
 constructs documented here. For a source checkout, the commands below build and install
 the version configured in its root POM (currently `0.8.0-SNAPSHOT`).
 
-Use JDK 25 and Maven 3.9.x (release automation pins 3.9.16). Generated application code targets Java 21.
+Use JDK 25 and Maven 3.9.x (release automation pins 3.9.16). Generated application code targets Java 25.
 From this repository, install the compiler and runtime, then try the minimal template:
 
 ```shell

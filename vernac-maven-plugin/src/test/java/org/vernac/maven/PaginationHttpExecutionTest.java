@@ -29,7 +29,7 @@ class PaginationHttpExecutionTest {
         }
         Path sources=root.resolve("java"),classes=Files.createDirectories(root.resolve("classes"));
         new VernacCompiler().compileProject(root.resolve("model")).writeTo(sources);
-        var args=new ArrayList<>(List.of("--release","21","-Xlint:deprecation,removal","-Werror","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
+        var args=new ArrayList<>(List.of("--release","25","-Xlint:deprecation,removal","-Werror","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
         try(var files=Files.walk(sources)) { files.filter(p->p.toString().endsWith(".java")).map(Path::toString).forEach(args::add); }
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,args.toArray(String[]::new)));
         return new URLClassLoader(new URL[]{classes.toUri().toURL()},getClass().getClassLoader());

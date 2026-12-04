@@ -44,7 +44,7 @@ class UseCaseAccessAuditExecutionTest {
         var generated=ApplicationBindings.generate(app,consumer,modules,compiler.generate(consumer,SchemaModel.empty(),Map.of()).generatedFiles(),false);
         assertTrue(generated.configuration().isPresent());files.addAll(generated.files());
         Path javaRoot=root.resolve("java"),classes=Files.createDirectories(root.resolve("classes"));for(var file:files)file.writeTo(javaRoot);
-        var arguments=new ArrayList<>(List.of("--release","21","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
+        var arguments=new ArrayList<>(List.of("--release","25","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
         try(var paths=Files.walk(javaRoot)){paths.filter(p->p.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add);}
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,arguments.toArray(String[]::new)));
         return new Application(new URLClassLoader(new java.net.URL[]{classes.toUri().toURL()},getClass().getClassLoader()),generated.configuration().orElseThrow());

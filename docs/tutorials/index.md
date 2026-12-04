@@ -8,7 +8,7 @@ transactions, persistence, events and an external carrier. Each chapter answers 
 practical question; focused examples isolate details when the full system would distract.
 
 These tutorials describe **Vernac 0.7.0**. Use JDK 25 for the documented builds;
-generated application code targets Java 21. Released consumers use 0.7.0 artifacts
+generated application code targets Java 25. Released consumers use 0.7.0 artifacts
 from Maven Central after publication. Repository examples use 0.7.0-SNAPSHOT by
 default: install matching local artifacts first, or select the release with
 `-Dvernac.version=0.7.0` after publication.

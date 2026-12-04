@@ -63,7 +63,7 @@ public class InboundHttpExecutionTest {
         Path input=root.resolve("model/webdemo/model.vernac");Files.createDirectories(input.getParent());Files.writeString(input,model);
         Path java=root.resolve("java"),classes=Files.createDirectories(root.resolve("classes"));
         new VernacCompiler().compileProject(root.resolve("model")).writeTo(java);
-        var args=new ArrayList<>(List.of("--release","21","-Xlint:deprecation,removal","-Werror","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
+        var args=new ArrayList<>(List.of("--release","25","-Xlint:deprecation,removal","-Werror","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
         try(var files=Files.walk(java)){files.filter(p->p.toString().endsWith(".java")).map(Path::toString).forEach(args::add);}
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,args.toArray(String[]::new)),"Generated controller, Result mappings and codecs must compile");
         return new URLClassLoader(new URL[]{classes.toUri().toURL()},getClass().getClassLoader());

@@ -60,7 +60,7 @@ mvn -f examples/debugger/pom.xml clean test
 
 Install the freshly built plugin ZIP from `vernac-intellij/target`, restart IntelliJ
 and import `examples/debugger/pom.xml` as a Maven project. Wait for Maven import and
-indexing. The application targets Java 21; the Vernac build needs JDK 25.
+indexing. The application targets Java 25; the Vernac build needs JDK 25.
 
 The example POM enables debug information for source lines and local variables.
 Maven generation also writes the source mappings used by the plugin. Build before

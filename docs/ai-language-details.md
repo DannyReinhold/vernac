@@ -552,7 +552,7 @@ inputs..., HttpResponseData response). It runs for non-2xx after the 404 shortcu
 | Listener | namespace.adapter.inbound.event |
 
 Use Maven compilation for whole projects, not parser-only success. JDK 25 builds
-the current tooling; emitted application code targets Java 21. Matching runtimes:
+the current tooling; emitted application code targets Java 25. Matching runtimes:
 vernac-runtime for domain support, runtime-json for DTO/mapping, runtime-http for
 REST, runtime-jdbc/starter for persistence. Supply Spring/application dependencies.
 Generated Java is not handwritten source: change the model or an external delegate.
@@ -966,7 +966,7 @@ updates the local Maven repository. Schema/migration commands require a configur
 persistence application and deliberate review; they are not needed for pure VOs.
 
 The documentation tests compile each worked example in its own project using this checkout's compiler
-and `javac --release 21`. A multi-file example includes its own handwritten Java and Vernac inputs.
+and `javac --release 25`. A multi-file example includes its own handwritten Java and Vernac inputs.
 Use the appropriate application or infrastructure tests to verify runtime outcomes.
 
 Repository readers: [language reference](language-reference.md),

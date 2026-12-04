@@ -96,7 +96,7 @@ development checkout, use its locally installed artifacts, for example
     <artifactId>task-probe</artifactId>
     <version>1.0.0</version>
     <properties>
-        <java.version>21</java.version>
+        <java.version>25</java.version>
         <vernac.version>0.8.0</vernac.version>
     </properties>
     <dependencies>

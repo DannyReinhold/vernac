@@ -110,7 +110,7 @@ public final class VernacNewProjectWizard
             return sdk != null
                     && sdk.getSdkType() instanceof JavaSdk
                     && JavaSdk.getInstance().isOfVersionOrHigher(
-                    sdk, JavaSdkVersion.JDK_21
+                    sdk, JavaSdkVersion.JDK_25
             );
         }
 
@@ -180,7 +180,7 @@ public final class VernacNewProjectWizard
                     if (value instanceof Sdk sdk) {
                         setText(sdk.getName() + " — " + sdk.getVersionString());
                     } else {
-                        setText("Select a registered JDK (Java 21 or newer)");
+                        setText("Select a registered JDK (Java 25 or newer)");
                     }
 
                     return this;
@@ -203,7 +203,7 @@ public final class VernacNewProjectWizard
         private ValidationInfo validateJdk() {
             if (!isSupportedJdk((Sdk) jdkField.getSelectedItem())) {
                 return new ValidationInfo(
-                        "Select a JDK with Java 21 or newer. "
+                        "Select a JDK with Java 25 or newer. "
                                 + "Register one in Project Structure → SDKs if needed.",
                         jdkField
                 );
@@ -267,7 +267,7 @@ public final class VernacNewProjectWizard
 
             if (!isSupportedJdk(selectedJdk)) {
                 throw new IllegalStateException(
-                        "A JDK with Java 21 or newer must be selected."
+                        "A JDK with Java 25 or newer must be selected."
                 );
             }
             Path projectDirectory = Path.of(baseStep.getPath()).resolve(baseStep.getName());

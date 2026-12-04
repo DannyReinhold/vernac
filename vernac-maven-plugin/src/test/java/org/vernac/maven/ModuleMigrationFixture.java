@@ -146,7 +146,7 @@ abstract class ModuleMigrationFixture {
     }
 
     private void compileFixtures() throws Exception {
-        var arguments = new ArrayList<>(List.of("--release", "21", "-proc:none", "-classpath", System.getProperty("java.class.path"), "-d", resources.toString()));
+        var arguments = new ArrayList<>(List.of("--release", "25", "-proc:none", "-classpath", System.getProperty("java.class.path"), "-d", resources.toString()));
         for (Path java : javaSources) try (var paths = Files.walk(java)) {
             paths.filter(p -> p.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add);
         }

@@ -180,7 +180,7 @@ shell-only agents such as Pi and MCP clients.
 These pages describe **Vernac 0.7.0**. Use matching compiler, runtime, CLI and
 IntelliJ artifacts. Source checkouts default to **0.7.0-SNAPSHOT**.
 See the [0.7.0 release notes](maintainers/releases/0.7.0.md) for installation and upgrade details.
-Use JDK 25 to build the repository; generated applications target Java 21.  
+Use JDK 25 to build the repository; generated applications target Java 25.
 Persistence examples use PostgreSQL 17.
 
 The tutorials start without a database and gradually add architecture.  

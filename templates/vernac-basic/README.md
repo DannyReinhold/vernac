@@ -6,7 +6,7 @@ No database, Docker, or running Spring application is required.
 
 ## Requirements
 
-- JDK 21 or newer for this example. Use JDK 25 to build Vernac itself.
+- JDK 25.
 - Internet access for the initial download of Maven and dependencies.
 
 <!-- vernac-dependency-note:start -->

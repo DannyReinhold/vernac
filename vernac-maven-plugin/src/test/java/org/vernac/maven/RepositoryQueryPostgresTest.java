@@ -132,7 +132,7 @@ class RepositoryQueryPostgresTest {
         try (var manager = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8);
              var paths = Files.walk(sources)) {
             var files = paths.filter(path -> path.toString().endsWith(".java")).toList();
-            var options = List.of("--release", "21", "-encoding", "UTF-8", "-proc:none",
+            var options = List.of("--release", "25", "-encoding", "UTF-8", "-proc:none",
                     "-classpath", System.getProperty("java.class.path"), "-d", classes.toString());
             assertTrue(compiler.getTask(null, manager, diagnostics, options, null,
                     manager.getJavaFileObjectsFromPaths(files)).call(), () -> diagnostics.getDiagnostics().toString());
