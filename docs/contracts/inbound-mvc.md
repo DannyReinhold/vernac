@@ -305,3 +305,17 @@ model-supplied display name, use `export filename from version binary;` with
 a non-optional String field. The application
 selects an `AttachmentStorage` provider and establishes the verified tenant
 context. See the [attachment storage contract](inbound-http.md#serve-an-approved-binary-attachment).
+
+### External Thymeleaf fragments
+
+Use `render fragment "planning/board :: panel" model page status 200;` to
+render the named fragment of an external Thymeleaf template. The same form
+works in an error rule, for example
+`when is error "BUDGET_EXHAUSTED" then render fragment "planning/board :: panel" status 409 "BUDGET_EXHAUSTED" "No planning budget remains.";`.
+
+Spring's Thymeleaf view resolver selects the fragment. Vernac validates the
+literal template path and selector syntax. The template must define the named
+fragment. Use a regular render or redirect on a separate endpoint when a
+full-page response is needed. A fragment response applies to every request
+matched by its endpoint. For htmx to swap a response with status 409, configure
+the client to allow swaps for that status.

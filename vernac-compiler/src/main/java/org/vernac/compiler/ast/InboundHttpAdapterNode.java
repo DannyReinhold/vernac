@@ -61,16 +61,17 @@ public record InboundHttpAdapterNode(
             Optional<String> contentField,
             Optional<String> attachmentName,
             boolean binary,
-            boolean generated) {
+            boolean generated,
+            boolean fragment) {
         public boolean fileResponse() {
             return attachment.isPresent() || attachmentName.isPresent();
         }
     }
 
-    public record ErrorView(Optional<String> template, Optional<String> reload, List<String> fields) {
+    public record ErrorView(Optional<String> template, Optional<String> reload, List<String> fields, boolean fragment) {
         public ErrorView { fields = List.copyOf(fields); }
         public ErrorView(Optional<String> template, Optional<String> reload) {
-            this(template, reload, List.of());
+            this(template, reload, List.of(), false);
         }
     }
 

@@ -147,6 +147,19 @@ class InboundMvcContractTest {
             "board {GET \"/\";execute read {} render \"board\" model page;}";
 
     @Test
+    void rejectsFragmentSelectorsThatAreNotLiteralNames() {
+        for (String selector : List.of("board", "../board :: panel", "board :: panel(value=1)")) {
+            for (String endpoint : List.of(
+                    "board { GET \"/\"; render fragment \"%s\"; }".formatted(selector),
+                    "board { GET \"/\"; render \"board\"; errors { when validation then render fragment \"%s\" status 422; } }".formatted(selector))) {
+                var failure = assertThrows(SemanticValidationException.class,
+                        () -> compiler.compileSource(adapter(endpoint)));
+                assertTrue(failure.getMessage().contains("literal template path and fragment name"));
+            }
+        }
+    }
+
+    @Test
     void generatesViewsFormsRedirectsAndTypedSharedErrorSelectors() {
         var result =
                 compiler.compileSource(

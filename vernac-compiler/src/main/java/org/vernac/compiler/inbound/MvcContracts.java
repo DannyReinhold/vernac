@@ -29,6 +29,14 @@ final class MvcContracts {
                         + " or redirect/forward expressions.");
     }
 
+    private void view(SourceLocation at, String name, boolean fragment) {
+        if (!fragment) {
+            view(at, name);
+            return;
+        }
+        view(at, name.substring(0, name.indexOf(" :: ")));
+    }
+
     void validate(InboundHttpAdapterNode adapter) {
         if (!adapter.mvc()) {
             if (adapter.errorView().isPresent()
@@ -51,7 +59,7 @@ final class MvcContracts {
         for (var rule : adapter.errorRules()) {
             rule.view()
                     .flatMap(InboundHttpAdapterNode.ErrorView::template)
-                    .ifPresent(v -> view(rule.location(), v));
+                    .ifPresent(v -> view(rule.location(), v, rule.view().orElseThrow().fragment()));
             if (rule.view().flatMap(InboundHttpAdapterNode.ErrorView::reload).isPresent())
                 error(
                         rule.location(),
@@ -107,7 +115,7 @@ final class MvcContracts {
                                     } else if (reply.attachmentName().isPresent() || !reply.attachment().orElseThrow().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,100}\\.txt"))
                                         error(endpoint.location(), "Text exports require a simple .txt filename.");
                                 } else {
-                                    view(endpoint.location(), reply.template());
+                                    view(endpoint.location(), reply.template(), reply.fragment());
                                     if (endpoint.status() == 204 || endpoint.status() == 205)
                                         error(
                                                 endpoint.location(),
@@ -169,7 +177,7 @@ final class MvcContracts {
             for (var rule : endpoint.errorRules())
                 rule.view()
                         .flatMap(InboundHttpAdapterNode.ErrorView::template)
-                        .ifPresent(v -> view(rule.location(), v));
+                        .ifPresent(v -> view(rule.location(), v, rule.view().orElseThrow().fragment()));
         }
     }
 
