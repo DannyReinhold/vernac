@@ -22,16 +22,16 @@ class AdapterSourceMapTest {
                 // 🧭 before source locations
                 value Label(String);
                 event Checked(Label) validates {
-                    require(!self.label().string().isBlank(), "Label required");
+                    require java (!self.label().string().isBlank(), "Label required");
                 };
                 port Archive { Label load(Label label); }
                 adapter Local implements Archive {
                     behavior {
-                        public Label load(Label label) {
+                        public Label load(Label label) java {
                             String text = helper(label.string());
                             return Label.of(text);
                         }
-                        private String helper(String text) {
+                        private String helper(String text) java {
                             return text.strip();
                         }
                     }
@@ -50,7 +50,7 @@ class AdapterSourceMapTest {
                     adapter Handwritten implements Archive {
                     behavior { public Label load(Label label) implemented by example.External; }
                 }
-            usecase Echo(Label) returns Label behavior { execute { return label; } }
+            usecase Echo(Label) returns Label behavior { execute java { return label; } }
                 adapter Api inbound http uses Echo echo {
                     base "/labels";
                     get { POST "/"; body Input; execute echo { label <- body.text; }
@@ -120,7 +120,7 @@ class AdapterSourceMapTest {
                 assertTrue(original.contains("text <- source.string"));
                 assertTrue(actual.contains("__mapped0"));
             } else if (entry.javaClass().contains("Validation")) {
-                assertTrue(original.contains("require("));
+                assertTrue(original.contains("require java ("));
                 assertFalse(actual.contains("throw new"));
             } else assertTrue(original.strip().contains(actual.strip()), actual);
         }
