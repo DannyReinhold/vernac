@@ -63,7 +63,9 @@ public final class OriginLayoutProbe {
   tx.executeWithoutResult(s->{
    old.persist(event,List.of("legacy.receiver"));
    assertEquals(event.labels(),old.load(event.eventId()).labels());
-   assertTrue(assertThrows(VernacTechnicalException.class,()->current.load(event.eventId())).getMessage().contains("Rebuild"));
+   var failure=assertThrows(VernacTechnicalException.class,()->current.load(event.eventId()));
+   assertTrue(failure.getMessage().contains("@scopeKey") && failure.getMessage().contains("missing column"),
+           failure.getMessage());
   });
   return event.eventId().value();
  }

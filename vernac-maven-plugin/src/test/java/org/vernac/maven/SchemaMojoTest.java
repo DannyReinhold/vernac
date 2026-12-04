@@ -65,4 +65,74 @@ class SchemaMojoTest {
         Files.writeString(root.resolve("migration/V20261009150000000__drift.sql"),"ALTER TABLE \"model\".\"Tour\" ADD COLUMN stray text;");
         assertTrue(assertThrows(Exception.class,check::execute).getMessage().contains("mismatch"));
     }
+    @Test
+    @EnabledIfEnvironmentVariable(named = "VERNAC_PG_TEST_URL", matches = ".+")
+    void postgresReportsMissingEventStorageAlongsideColumnAndHistoryDrift() throws Exception {
+        source(false);
+        migration("20261009120000000");
+        source(true);
+        var model = root.resolve("src/model/model.vernac");
+        Files.writeString(model, Files.readString(model) + """
+                event RunStateChanged();
+                deferred listener Observe on RunStateChanged behavior { execute java {} }
+                """);
+
+        var check = configure(new SchemaCheckMojo());
+        set(check, "adminUrl", System.getenv("VERNAC_PG_TEST_URL"));
+        set(check, "user", System.getenv("VERNAC_PG_TEST_USER"));
+        set(check, "password", System.getenv("VERNAC_PG_TEST_PASSWORD"));
+        var failure = assertThrows(org.apache.maven.plugin.MojoFailureException.class, check::execute);
+        var report = failure.getMessage();
+        assertTrue(report.contains("Current model differs from migration history"), report);
+        assertTrue(report.contains("Missing table model.RunStateChanged (model/@event:RunStateChanged)"), report);
+        assertTrue(report.contains("Missing table @event-delivery (vernac/@delivery)"), report);
+        assertTrue(report.contains("model/Tour/COLUMN:note:"), report);
+        assertFalse(report.contains("@delivery/COLUMN:"), report);
+        assertFalse(report.contains("@event:RunStateChanged/COLUMN:"), report);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "VERNAC_PG_TEST_URL", matches = ".+")
+    void postgresReconcilesVerifiedHandwrittenSqlAndKeepsRealBackfillRequirements() throws Exception {
+        source(false);
+        migration("20261009120000000");
+        source(true);
+        var sql = root.resolve("migration/V20261009130000000__handwritten.sql");
+        String reviewedSql = "ALTER TABLE \"model\".\"Tour\" ADD COLUMN note text;";
+        Files.writeString(sql, reviewedSql);
+        var goal = configure(new SchemaCheckMojo());
+        set(goal, "adminUrl", System.getenv("VERNAC_PG_TEST_URL"));
+        set(goal, "user", System.getenv("VERNAC_PG_TEST_USER"));
+        set(goal, "password", System.getenv("VERNAC_PG_TEST_PASSWORD"));
+        var history = goal.history();
+        var previous = history.read();
+        var next = goal.model(previous);
+        var reviewed = history.migrationFingerprints();
+        String token = history.reconciliationFingerprint(previous, next, reviewed);
+        set(goal, "reconcileHistory", "preview");
+        goal.execute();
+        assertEquals(previous, history.read());
+
+        set(goal, "reconcileHistory", "wrong-token");
+        assertThrows(org.apache.maven.plugin.MojoFailureException.class, goal::execute);
+        assertEquals(previous, history.read());
+
+        set(goal, "reconcileHistory", token);
+        goal.execute();
+        assertEquals(next, history.read());
+        assertEquals(reviewedSql, Files.readString(sql));
+        set(goal, "reconcileHistory", null);
+        goal.execute();
+        migration("20261009140000000");
+        assertFalse(Files.exists(root.resolve("migration/V20261009140000000__test.sql")));
+
+        var model = root.resolve("src/model/model.vernac");
+        Files.writeString(model, Files.readString(model).replace("Title? note", "Title? note, Title requiredNote"));
+        var needsBackfill = assertThrows(org.apache.maven.plugin.MojoFailureException.class,
+                () -> migration("20261009150000000"));
+        assertTrue(needsBackfill.getMessage().contains("requiredNote"), needsBackfill.getMessage());
+        Files.writeString(sql, reviewedSql + "\n-- edit after review");
+        assertThrows(java.io.IOException.class, history::read);
+    }
+
 }
