@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vernac.maven;
 
-import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.*;
@@ -22,14 +21,21 @@ public final class SchemaCheckMojo extends SchemaMojo {
     private String user;
     @Parameter(defaultValue="${env.VERNAC_CHECK_PASSWORD}")
     private String password;
+    /** Use "preview" to obtain a review token, or pass that token to register a verified baseline. */
+    @Parameter(property = "vernac.reconcileHistory")
+    private String reconcileHistory;
+
     @Override public void execute() throws MojoExecutionException, MojoFailureException {
         String actual = "vernac_check_" + UUID.randomUUID().toString().replace("-", "");
         String expected = "vernac_check_" + UUID.randomUUID().toString().replace("-", "");
         List<String> created = new ArrayList<>();
         try {
             databaseUrl(adminUrl, actual);
-            SchemaModel snapshot = history().read(), target = model(snapshot);
-            if (!target.equals(snapshot)) throw new IllegalArgumentException("Current model differs from migration history. Generate and review the next candidate.");
+            var history = history();
+            boolean reconcile = reconcileHistory != null;
+            var reviewed = reconcile ? history.migrationFingerprints() : Map.<String, String>of();
+            SchemaModel snapshot = history.read(), target = model(snapshot);
+            boolean historyDrift = !target.equals(snapshot);
             // Source history keeps ownership even after a table has been removed.
             Set<String> owned = new TreeSet<>();
             if (historyDirectory.isDirectory()) try (var files = Files.list(historyDirectory.toPath())) {
@@ -38,6 +44,7 @@ public final class SchemaCheckMojo extends SchemaMojo {
                     s.model().tables().forEach(t -> owned.add(SqlNames.physical(t.namespace()) + "/" + SqlNames.physical(t.name())));
                 }
             }
+            target.tables().forEach(table -> owned.add(tableKey(table)));
             try (Connection admin = connect(adminUrl)) {
                 try {
                     for (String db : List.of(actual, expected)) {
@@ -52,10 +59,14 @@ public final class SchemaCheckMojo extends SchemaMojo {
                     }
                     try (Connection a = connect(databaseUrl(adminUrl, actual)); Connection e = connect(databaseUrl(adminUrl, expected))) {
                         var observed = catalog(a, owned); var wanted = catalog(e, owned);
-                        if (!observed.equals(wanted)) {
-                            Set<String> missing = new TreeSet<>(wanted); missing.removeAll(observed);
-                            Set<String> extra = new TreeSet<>(observed); extra.removeAll(wanted);
-                            throw new IllegalArgumentException("Migration/schema mismatch. Missing: " + missing + "; unexpected: " + extra);
+                        var differences = catalogDifferences(observed, wanted, target);
+                        if ((!reconcile && historyDrift) || !differences.isEmpty()) {
+                            var findings = new ArrayList<String>();
+                            if (historyDrift)
+                                findings.add("Current model differs from migration history. Review the model and migration history.");
+                            findings.addAll(differences);
+                            throw new IllegalArgumentException("Migration/schema mismatch:\n - "
+                                    + String.join("\n - ", findings));
                         }
                     }
                 } finally {
@@ -68,6 +79,22 @@ public final class SchemaCheckMojo extends SchemaMojo {
                     if (cleanupFailure != null) throw cleanupFailure;
                 }
             }
+            if (reconcile) {
+                if (!history.read().equals(snapshot) || !history.migrationFingerprints().equals(reviewed)
+                        || !model(snapshot).equals(target))
+                    throw new IllegalArgumentException("Model, history or SQL changed during reconciliation; repeat the replay.");
+                if (!historyDrift) throw new IllegalArgumentException("The migration history already matches the model.");
+                String token = history.reconciliationFingerprint(snapshot, target, reviewed);
+                if (reconcileHistory.equals("preview")) {
+                    getLog().info("Verified reviewed baseline " + target.fingerprint() + " against " + reviewed.keySet());
+                    getLog().info("To register that baseline, repeat schema-check with -Dvernac.reconcileHistory=" + token);
+                    return;
+                }
+                if (!reconcileHistory.equals(token))
+                    throw new IllegalArgumentException("Reconciliation token does not match the reviewed model and SQL. Repeat preview.");
+                var entry = history.appendReconciled(snapshot, target, reviewed);
+                getLog().info("Registered verified schema baseline in " + entry.getFileName() + ". Existing SQL was not changed.");
+            }
             getLog().info("Migration replay matches the expected owned schema. Foreign application tables were ignored.");
             getLog().warn("This test used empty disposable databases. It is no guarantee for production data, locking, performance or deployment compatibility; review and approval remain your responsibility.");
         } catch (IllegalArgumentException e) { throw new MojoFailureException(e.getMessage()); }
@@ -77,6 +104,29 @@ public final class SchemaCheckMojo extends SchemaMojo {
                     + "). Check the test server, credentials, CREATEDB permission and migration SQL. No connection details are logged.");
         }
     }
+    private static String tableKey(SchemaModel.Table table) {
+        return SqlNames.physical(table.namespace()) + "/" + SqlNames.physical(table.name());
+    }
+
+    private static List<String> catalogDifferences(Set<String> observed, Set<String> wanted, SchemaModel target) {
+        var missing = new TreeSet<>(wanted);
+        missing.removeAll(observed);
+        var extra = new TreeSet<>(observed);
+        extra.removeAll(wanted);
+        var findings = new ArrayList<String>();
+
+        for (var table : target.tables()) {
+            String prefix = tableKey(table) + "/";
+            if (observed.stream().noneMatch(entry -> entry.startsWith(prefix + "TABLE:"))) {
+                findings.add("Missing table " + table.origin() + " (" + tableKey(table) + ").");
+                missing.removeIf(entry -> entry.startsWith(prefix));
+            }
+        }
+        missing.forEach(entry -> findings.add("Expected catalog entry: " + entry));
+        extra.forEach(entry -> findings.add("Unexpected catalog entry: " + entry));
+        return findings;
+    }
+
     private Connection connect(String url) throws SQLException { return DriverManager.getConnection(url, user, password); }
     static String databaseUrl(String url, String database) {
         if (url == null || !url.startsWith("jdbc:postgresql://")) throw new IllegalArgumentException("Use a jdbc:postgresql://host:port/database test-server URL.");

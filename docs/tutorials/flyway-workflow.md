@@ -95,6 +95,11 @@ $env:VERNAC_CHECK_PASSWORD = 'local-demo-only'
 mvn vernac:schema-check
 ```
 
+Run the same goal in CI to catch missing event or delivery storage before a
+deferred listener runs. The report lists catalog findings even if the source
+model has moved beyond the recorded migration history. A missing table is
+reported once.
+
 For IntelliJ's Maven window, put the same variables in its Maven run configuration.
 The terminal environment and the already-running IDE do not automatically share
 newly assigned environment variables.
@@ -102,6 +107,19 @@ newly assigned environment variables.
 This structural check does not prove compatibility with real historical data or
 production operational constraints. It does not apply changes to the `delivery`
 database. Test the reviewed script with representative data as well.
+
+### Register a verified handwritten migration
+
+Check out the model that describes the complete schema produced by the
+handwritten migration. Run `mvn vernac:schema-check -Dvernac.reconcileHistory=preview`
+against disposable PostgreSQL. If the catalogs agree, review the model and
+SQL and repeat the goal with the printed token in place of `preview`.
+The goal replays the migrations again and records a snapshot against the
+latest handwritten root migration with a Vernac timestamp filename.
+Existing SQL stays intact. The snapshot pins the reviewed SQL content
+and its parent model fingerprint. Use a subsequent model change to generate
+a new candidate, with any required backfill or conversion supplied as usual.
+
 
 ## 5. Apply through Flyway and keep the old data
 
