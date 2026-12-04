@@ -75,7 +75,7 @@ class ValueObjectGeneratorTest {
         String src = """
                 namespace com.example.domain;
                 value Money(BigDecimal amount, String? comment) validates {
-                    require(self.amount().compareTo(BigDecimal.ZERO) >= 0, "Amount must be positive");
+                    require java (self.amount().compareTo(BigDecimal.ZERO) >= 0, "Amount must be positive");
                 };
                 """;
 
@@ -150,7 +150,7 @@ class ValueObjectGeneratorTest {
                 namespace com.example.climate;
                 
                 value AcMode = ECO | COOL | HEAT | OFF behavior {
-                    public boolean isActive() {
+                    public boolean isActive() java {
                         return self != AcMode.OFF;
                     }
                 }
@@ -177,10 +177,10 @@ class ValueObjectGeneratorTest {
                     value Mixed(String required, Integer? count, String? note);
                     value Contact(String? email, String? phone);
                     value RequiredContact(String? email, String? phone) validates {
-                        require(self.email().isPresent() || self.phone().isPresent(), "one contact required");
+                        require java (self.email().isPresent() || self.phone().isPresent(), "one contact required");
                     };
                     value NeedsEmail(String name, String? email) validates {
-                        require(self.email().isPresent(), "email required");
+                        require java (self.email().isPresent(), "email required");
                     };
                     value OptionalText(String? value);
                     value OptionalUuid(UUID? value);
@@ -188,26 +188,26 @@ class ValueObjectGeneratorTest {
                     value RequiredUuid(UUID value);
                     value SameText(String value);
                     value Ordered(String first, String second) validates {
-                        require(self.first().length() > 2, "first invariant");
-                        require(self.second().length() > 2, "second invariant");
+                        require java (self.first().length() > 2, "first invariant");
+                        require java (self.second().length() > 2, "second invariant");
                     };
                     value Positive(int value) validates {
-                        require(self.value() > 0, "positive required");
-                        require(self.value() > 10, "over ten required");
+                        require java (self.value() > 0, "positive required");
+                        require java (self.value() > 10, "over ten required");
                     };
                     value Explosive(String value) validates {
-                        require(self.value().substring(10).isBlank(), "unused message");
+                        require java (self.value().substring(10).isBlank(), "unused message");
                     };
                     value Amount(BigDecimal value);
                     value Floating(float first, double second);
                     value Nested(RequiredText title, Amount amount);
                     value Phase = PENDING | DONE;
                     value Behavior(String value) behavior {
-                        private boolean hasValue(Behavior receiver) { return !receiver.value().isBlank(); }
-                        public boolean useful() { return hasValue(self); }
-                        public String priceLabel() { return "$5"; }
-                        public void check() { if (!hasValue(self)) throw new IllegalStateException(); }
-                        public String? maybe() { return java.util.Optional.of(self.value()); }
+                        private boolean hasValue(Behavior receiver) java { return !receiver.value().isBlank(); }
+                        public boolean useful() java { return hasValue(self); }
+                        public String priceLabel() java { return "$5"; }
+                        public void check() java { if (!hasValue(self)) throw new IllegalStateException(); }
+                        public String? maybe() java { return java.util.Optional.of(self.value()); }
                     };
                     """);
             compiled = InMemoryJavaCompiler.compile(result);
@@ -388,7 +388,7 @@ class ValueObjectGeneratorTest {
         for (String declaration : List.of(
                 "value Example(String toString);",
                 "value Example(UUID create);",
-                "value Example(String text) behavior { public String text() { return text; } }",
+                "value Example(String text) behavior { public String text() java { return text; } }",
                 "value Example(String getClass);")) {
             var error = assertThrows(SemanticValidationException.class, () ->
                     new VernacCompiler().compileSource("namespace contract.collision; " + declaration));
@@ -402,7 +402,7 @@ class ValueObjectGeneratorTest {
         var result = new VernacCompiler().compileSource("""
                 namespace contract.explicit;
                 value Text(String value) behavior {
-                    public String asString() { return self.value(); }
+                    public String asString() java { return self.value(); }
                 };
                 value Uuid(UUID asString);
                 value Note(String title, String? detail);

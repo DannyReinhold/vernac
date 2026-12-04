@@ -28,9 +28,9 @@ class EntityGeneratorTest {
                 
                 id TaskId; value TaskTitle(String); value TaskStatus = PENDING | COMPLETED;
                 entity Task[TaskId](TaskTitle title, mut TaskStatus status) validates {
-                    require(self.title().string().length() <= 100, "Title too long");
+                    require java (self.title().string().length() <= 100, "Title too long");
                 } behavior {
-                    modify void complete() {
+                    modify void complete() java {
                         self.status(TaskStatus.COMPLETED);
                     }
                 };
@@ -122,8 +122,8 @@ class EntityGeneratorTest {
             namespace access.example;
             id CounterId; value Count(int);
             entity Counter[CounterId](mut Count count) behavior {
-                read int current() { return self.count().intValue(); }
-                modify void increase() { self.count(Count.of(self.count().intValue() + 1)); }
+                read int current() java { return self.count().intValue(); }
+                modify void increase() java { self.count(Count.of(self.count().intValue() + 1)); }
             };
             """);
         String owner = result.generatedFiles().stream().filter(f -> f.typeSpec().name().equals("Counter")).findFirst().orElseThrow().toString();

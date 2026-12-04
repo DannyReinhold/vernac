@@ -20,9 +20,9 @@ class PortGeneratorTest {
             adapter LocalArchive implements Archive {
               behavior {
                 java uses { java.lang.StringBuilder buffer; }
-                public Text read(Text) { return Text.of(self.buffer().toString()); }
+                public Text read(Text) java { return Text.of(self.buffer().toString()); }
                 public void write(Text) implemented by example.ArchiveBehavior;
-                private String suffix() { return "!"; }
+                private String suffix() java { return "!"; }
               }
             }
             """))
@@ -30,7 +30,7 @@ class PortGeneratorTest {
             .doesNotContain("@Transactional","fromExternal");
     }
     @Test void rejectsMissingExtraAndOptionalityMismatchedOperations() {
-        for(String methods: new String[]{"", "public void other() {}", "public Text read(Text text) { return text; }"}) {
+        for(String methods: new String[]{"", "public void other() java {}", "public Text read(Text text) java { return text; }"}) {
             assertThatThrownBy(()->code("port Archive { Text? read(Text); } adapter A implements Archive { behavior { "+methods+" } }"))
                 .hasMessageContaining("Adapter");
         }
@@ -44,13 +44,13 @@ class PortGeneratorTest {
     @Test void rejectsNameAndDependencyAccessorConflicts() {
         assertThatThrownBy(()->code("port P { Text read(Text, Text); }" )).hasMessageContaining("Duplicate");
         assertThatThrownBy(()->code("port P { Text invocation(); }" )).hasMessageContaining("reserved");
-        assertThatThrownBy(()->code("port P { Text buffer(); } adapter A implements P { behavior { java uses { java.lang.StringBuilder buffer; } public Text buffer() { return Text.of(\"x\"); } } }"))
+        assertThatThrownBy(()->code("port P { Text buffer(); } adapter A implements P { behavior { java uses { java.lang.StringBuilder buffer; } public Text buffer() java { return Text.of(\"x\"); } } }"))
             .hasMessageContaining("dependency accessor");
     }
     @Test void rejectsPrivateExternalHelpersAndInvalidTechnicalDependencies() {
-        assertThatThrownBy(()->code("port P { void run(); } adapter A implements P { behavior { public void run() {} private void help() implemented by example.Help; } }"))
+        assertThatThrownBy(()->code("port P { void run(); } adapter A implements P { behavior { public void run() java {} private void help() implemented by example.Help; } }"))
             .hasMessageContaining("Private adapter helpers");
-        assertThatThrownBy(()->code("port P { void run(); } adapter A implements P { behavior { java uses { String client; } public void run() {} } }"))
+        assertThatThrownBy(()->code("port P { void run(); } adapter A implements P { behavior { java uses { String client; } public void run() java {} } }"))
             .hasMessageContaining("fully qualified");
     }
     @Test void rejectsLegacyNestedAdapterSyntax() {
