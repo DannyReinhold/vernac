@@ -257,6 +257,15 @@ class InboundMvcExecutionTest {
                         when integration remote TIMEOUT then render "problem" status 503 "DEPENDENCY_DOWN" "Try later.";
                     }
                 }
+                submitFragment {
+                    POST "/submit-fragment"; form String title; sensitive form String? password;
+                    execute submitter {text <- form.title; password <- form.password;}
+                    render fragment "planning :: panel" status 200;
+                    errors {
+                        when is error "BUDGET_EXHAUSTED" then render fragment "planning :: panel" status 409
+                            "BUDGET_EXHAUSTED" "No planning budget remains.";
+                    }
+                }
                 editPage {
                     GET "/edit"; query String? search blank absent; execute editData {} render EditPage model draft;
                 }
@@ -480,6 +489,13 @@ class InboundMvcExecutionTest {
                                                     throws Exception {
                                                 response.setContentType("text/html");
                                                 var template = project.webTemplates().get(name + ".html");
+                                                boolean fragment = name.equals("planning :: panel");
+                                                if (fragment) {
+                                                    template = "<main><aside>Full layout</aside><section th:fragment='panel'>"
+                                                            + "<span th:text=\"${inputs.get('form.title')}\"></span>"
+                                                            + "<p th:if=\"${error != null}\" th:text=\"${error.message()}\"></p>"
+                                                            + "</section></main>";
+                                                }
                                                 if (template == null) {
                                                     response.getWriter().write("<html>MVC fixture</html>");
                                                     return;
@@ -488,7 +504,8 @@ class InboundMvcExecutionTest {
                                                         .buildApplication(request.getServletContext());
                                                 var context = new org.thymeleaf.context.WebContext(
                                                         app.buildExchange(request, response), locale, new HashMap<>(model));
-                                                engine.process(template, context, response.getWriter());
+                                                if (fragment) engine.process(template, Set.of("panel"), context, response.getWriter());
+                                                else engine.process(template, context, response.getWriter());
                                             }
                                         })
                         .build();
@@ -994,6 +1011,29 @@ class InboundMvcExecutionTest {
             f.web.perform(get("/").param("page", "abc")).andExpect(status().isBadRequest());
             f.web.perform(get("/").param("page", "0")).andExpect(status().isConflict());
             assertEquals(1, f.count("submits"));
+        }
+    }
+
+    @Test
+    void fragmentResponsesRenderOnlyThePanelAndPreserveSafeFeedback() throws Exception {
+        try (var f = fixture()) {
+            for (String title : List.of("valid", "budget")) {
+                var response = f.web.perform(post("/submit-fragment")
+                                .contentType("application/x-www-form-urlencoded")
+                                .header("HX-Request", "true")
+                                .param("title", title).param("password", "private"))
+                        .andExpect(status().is(title.equals("budget") ? 409 : 200))
+                        .andExpect(view().name("planning :: panel"))
+                        .andReturn();
+                String html = response.getResponse().getContentAsString();
+                assertTrue(html.contains("<section"), html);
+                assertFalse(html.contains("Full layout"), html);
+                assertFalse(html.contains("private"), html);
+                if (title.equals("budget")) {
+                    assertTrue(html.contains("No planning budget remains."), html);
+                    assertTrue(html.contains("budget"), html);
+                }
+            }
         }
     }
 
