@@ -9,7 +9,16 @@ workspace daemon used by CLI and MCP, and prove parity with Maven. Evaluate
 incremental Maven and standalone packaging after the warm changes. Use separate
 PRs so each optimization can be reviewed and measured on its own.
 
-## Current pipeline
+## Implementation status
+
+The test-only and resource-only warm paths are implemented. The executor
+reuses application classes across scenario edits and verified changes to
+native literals and view bodies. See the [before/after measurements](release-0.9.0-performance.md#warm-application-reuse).
+Owner-local generation, partial javac and incremental Maven packaging remain
+follow-up work. The structural behavior benchmark covers the full fallback
+on consecutive source revisions.
+
+## Pipeline at the baseline
 
 | Stage | What is already incremental | Remaining work |
 | --- | --- | --- |
