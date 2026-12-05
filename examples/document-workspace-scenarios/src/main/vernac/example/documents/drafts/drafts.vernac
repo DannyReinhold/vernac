@@ -1,0 +1,229 @@
+namespace example.documents.drafts;
+import example.documents.DocumentId;
+
+id DraftId;
+value DraftTitle(String) validates {
+    require (self string length) <= 120 else DraftTitleTooLong.
+};
+value DraftNotes(String) validates {
+    require (self string length) <= 4000 else DraftNotesTooLong.
+};
+value DraftRevision(long);
+value DraftStage = TITLE | DETAILS | SUBMITTED;
+value DraftPageData(DraftId, DraftTitle, DraftNotes, DraftStage, DraftRevision);
+
+permission DraftPermissions { START; VIEW; EDIT; }
+tenant aggregate DocumentDraft[DraftId](DocumentId documentId, mut DraftTitle,
+    mut DraftNotes, mut DraftStage) behavior {
+    modify void saveTitle(DraftTitle title) {
+        require self draftStage == DraftStage TITLE else DraftTitleStepClosed.
+        self draftTitle = title.
+    }
+    modify void saveNotes(DraftNotes notes) {
+        require self draftStage == DraftStage DETAILS else DraftDetailsUnavailable.
+        self draftNotes = notes.
+    }
+    modify void advance(DraftTitle title) {
+        require self draftStage == DraftStage TITLE else DraftCannotAdvance.
+        require !((title string) isBlank) else DraftTitleRequired.
+        self draftTitle = title.
+        self draftStage = DraftStage DETAILS.
+    }
+    modify void submit(DraftNotes notes) {
+        require self draftStage == DraftStage DETAILS else DraftCannotSubmit.
+        require !((self draftTitle string) isBlank) else DraftTitleRequired.
+        self draftNotes = notes.
+        self draftStage = DraftStage SUBMITTED.
+    }
+};
+
+repository DraftRepository for DocumentDraft {}
+
+usecase StartDraft(DocumentId) returns DraftId requires permission DraftPermissions.START on documentId
+    uses DraftRepository behavior {
+    execute {
+        let draft = DocumentDraft documentId: documentId draftTitle: (DraftTitle string: "")
+            draftNotes: (DraftNotes string: "") draftStage: (DraftStage TITLE).
+        draftRepository save: draft.
+        return draft id.
+    }
+}
+
+usecase ReadDraft(DraftId) returns DraftPageData requires permission DraftPermissions.VIEW on draftId
+    uses DraftRepository behavior {
+    execute {
+        let draft = draftRepository byId: draftId.
+        return DraftPageData draftId: (draft id) draftTitle: (draft draftTitle)
+            draftNotes: (draft draftNotes) draftStage: (draft draftStage)
+            draftRevision: (DraftRevision longValue: (draft persistedVersion)).
+    }
+}
+
+usecase SaveDraftTitle(DraftId, DraftRevision, DraftTitle) requires permission DraftPermissions.EDIT on draftId
+    uses DraftRepository behavior {
+    execute {
+        let draft = draftRepository byId: draftId expectedVersion: (draftRevision longValue).
+        draft saveTitle: draftTitle.
+        draftRepository save: draft.
+    }
+}
+
+usecase SaveDraftNotes(DraftId, DraftRevision, DraftNotes) requires permission DraftPermissions.EDIT on draftId
+    uses DraftRepository behavior {
+    execute {
+        let draft = draftRepository byId: draftId expectedVersion: (draftRevision longValue).
+        draft saveNotes: draftNotes.
+        draftRepository save: draft.
+    }
+}
+
+usecase AdvanceDraft(DraftId, DraftRevision, DraftTitle) requires permission DraftPermissions.EDIT on draftId
+    uses DraftRepository behavior {
+    execute {
+        let draft = draftRepository byId: draftId expectedVersion: (draftRevision longValue).
+        draft advance: draftTitle.
+        draftRepository save: draft.
+    }
+}
+
+usecase SubmitDraft(DraftId, DraftRevision, DraftNotes) requires permission DraftPermissions.EDIT on draftId
+    uses DraftRepository behavior {
+    execute {
+        let draft = draftRepository byId: draftId expectedVersion: (draftRevision longValue).
+        draft submit: draftNotes.
+        draftRepository save: draft.
+    }
+}
+
+adapter DraftWeb inbound mvc uses StartDraft, ReadDraft, SaveDraftTitle, SaveDraftNotes, AdvanceDraft, SubmitDraft {
+    base "/drafts";
+    access authenticated;
+    error view DraftProblem;
+    start {
+        POST "/documents/{id}";
+        path UUID id;
+        execute startDraft { documentId <- path.id; }
+        redirect resume { id <- result; };
+    }
+    resume {
+        GET "/{id}";
+        path UUID id;
+        execute readDraft { draftId <- path.id; }
+        render DraftPage model draft;
+    }
+    conflict {
+        GET "/{id}/conflict";
+        path UUID id;
+        execute readDraft { draftId <- path.id; }
+        render DraftConflict model draft;
+    }
+    saveTitle {
+        POST "/{id}/title";
+        path UUID id;
+        form long revision;
+        form String title default "";
+        execute saveDraftTitle { draftId <- path.id; draftRevision <- form.revision; draftTitle <- form.title; }
+        redirect resume { id <- path.id; };
+        errors {
+            when optimistic conflict then redisplay conflict status 409
+                "DRAFT_CHANGED" "This draft changed. Open the current version to continue.";
+            when validation then redisplay resume status 422
+                "INVALID_DRAFT" "Review the draft before trying again.";
+        }
+    }
+    saveNotes {
+        POST "/{id}/notes";
+        path UUID id;
+        form long revision;
+        form String notes default "";
+        execute saveDraftNotes { draftId <- path.id; draftRevision <- form.revision; draftNotes <- form.notes; }
+        redirect resume { id <- path.id; };
+        errors {
+            when optimistic conflict then redisplay conflict status 409
+                "DRAFT_CHANGED" "This draft changed. Open the current version to continue.";
+            when validation then redisplay resume status 422
+                "INVALID_DRAFT" "Review the draft before trying again.";
+        }
+    }
+    advance {
+        POST "/{id}/advance";
+        path UUID id;
+        form long revision;
+        form String title;
+        execute advanceDraft { draftId <- path.id; draftRevision <- form.revision; draftTitle <- form.title; }
+        redirect resume { id <- path.id; };
+        errors {
+            when optimistic conflict then redisplay conflict status 409
+                "DRAFT_CHANGED" "This draft changed. Open the current version to continue.";
+            when validation then redisplay resume status 422
+                "INVALID_DRAFT" "Review the draft before trying again.";
+        }
+    }
+    submit {
+        POST "/{id}/submit";
+        path UUID id;
+        form long revision;
+        form String notes default "";
+        execute submitDraft { draftId <- path.id; draftRevision <- form.revision; draftNotes <- form.notes; }
+        redirect resume { id <- path.id; };
+        errors {
+            when optimistic conflict then redisplay conflict status 409
+                "DRAFT_CHANGED" "This draft changed. Open the current version to continue.";
+            when validation then redisplay resume status 422
+                "INVALID_DRAFT" "Review the draft before trying again.";
+        }
+    }
+}
+
+view DraftPage(DraftPageData draft) {
+    page "Document draft" {
+        heading "Document draft";
+        when draft.draftStage is TITLE {
+            form submit DraftWeb.saveTitle {
+                path id <- draft.draftId.value;
+                hiddenField revision initial draft.draftRevision;
+                textField title label "Title" maxLength 120 initial draft.draftTitle;
+                button "Save draft";
+            }
+            form submit DraftWeb.advance {
+                path id <- draft.draftId.value;
+                hiddenField revision initial draft.draftRevision;
+                textField title label "Title for the next step" maxLength 120 initial draft.draftTitle;
+                button "Continue";
+            }
+        }
+        when draft.draftStage is DETAILS {
+            text draft.draftTitle;
+            form submit DraftWeb.saveNotes {
+                path id <- draft.draftId.value;
+                hiddenField revision initial draft.draftRevision;
+                textarea notes label "Notes" rows 5 initial draft.draftNotes;
+                button "Save draft";
+            }
+            form submit DraftWeb.submit {
+                path id <- draft.draftId.value;
+                hiddenField revision initial draft.draftRevision;
+                textarea notes label "Notes for submission" rows 5 initial draft.draftNotes;
+                button "Submit draft";
+            }
+        }
+        when draft.draftStage is SUBMITTED {
+            text "Submitted";
+            text draft.draftTitle;
+            text draft.draftNotes;
+        }
+    }
+}
+
+view DraftProblem() {
+    page "Draft unavailable" {
+        heading "Draft unavailable";
+    }
+}
+
+view DraftConflict(DraftPageData draft) {
+    page "Draft changed" {
+        heading "This draft changed";
+        link "Open current draft" to DraftWeb.resume { path id <- draft.draftId.value; }
+    }
+}
