@@ -16,8 +16,9 @@ value Count(int) behavior {
 };
 ```
 
-Inline Java uses `java { ... }`. Native value methods currently support
-non-optional results. Private helpers use explicit Java.
+Inline Java uses `java { ... }`. An optional result can return `absent`, a value of the element type, or an
+already optional expression. The generated Java result is `Optional<T>`.
+Private helpers use explicit Java.
 
 ## Scope
 

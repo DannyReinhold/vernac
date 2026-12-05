@@ -12,8 +12,8 @@ public sealed interface NativeStatement {
             case Require rule -> rule.predicate().location();
             case Assign assignment -> assignment.location();
             case Send send -> send.expression().location();
-            case Return result -> result.value().location();
             case Branch branch -> branch.location();
+            case Return result -> result.location();
         };
     }
 
@@ -22,7 +22,7 @@ public sealed interface NativeStatement {
             implements NativeStatement { }
     record Assign(SourceLocation location, String field, Optional<KeywordExpression> value) implements NativeStatement { }
     record Send(KeywordExpression expression) implements NativeStatement { }
-    record Return(KeywordExpression value) implements NativeStatement { }
+    record Return(SourceLocation location, Optional<KeywordExpression> value) implements NativeStatement { }
     record Branch(SourceLocation location, KeywordExpression condition, List<NativeStatement> onTrue,
                   List<NativeStatement> onFalse) implements NativeStatement {
         public Branch {
