@@ -38,7 +38,12 @@ public final class MappingResolver {
         for(var m:declarations) {
             if(!VernacNames.isIdentifier(m.name()) || m.name().startsWith("__") || Set.of("getClass","wait","notify","notifyAll","equals","hashCode","toString","clone","finalize").contains(m.name()))
                 error(m.location(),"Invalid or reserved mapping name: "+m.name());
-            Type target=resolveType(m.targetType()), input=resolveType(m.sourceType());
+            var targetNode = m.targetType();
+            if (m.computed().isPresent() && targetNode.isOptional()) {
+                if (targetNode.paginated()) error(targetNode.location(), "Optional page mapping results are not supported.");
+                targetNode = new TypeNode(targetNode.location(), targetNode.name(), targetNode.typeArguments(), false, targetNode.pageKind());
+            }
+            Type target=resolveType(targetNode), input=resolveType(m.sourceType());
             if(target!=null && input!=null && signatures.putIfAbsent(m.name(),new ResolvedMapping(m,target,input,List.of()))!=null)
                 error(m.location(),"Duplicate mapping name: "+m.name()+". Mapping overloads are not supported.");
         }
@@ -116,6 +121,10 @@ public final class MappingResolver {
     public Conversion named(Type from,Type to,String name,SourceLocation at) {
         var m=signatures.get(name);
         if(m==null) {error(at,"Unknown adapter-local mapping: "+name);return null;}
+        if (m.source().targetType().isOptional()) {
+            error(at,"Optional mapping results cannot be used as declarative conversions; handle absence in calling code.");
+            return null;
+        }
         if(same(from,m.input()) && same(to,m.target())) {dependencies.add(name);return new Named(name);}
         if(from.kind()==Kind.PAGE && to.kind()==Kind.PAGE && to.pageTransport() && from.pageKind()==to.pageKind()
                 && same(from.element(),m.input()) && same(to.element(),m.target())) {

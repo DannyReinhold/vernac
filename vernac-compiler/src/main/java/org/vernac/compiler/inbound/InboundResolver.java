@@ -224,6 +224,7 @@ public final class InboundResolver {
                 Type responseType=resolver.resolveType(endpoint.responseType().get());
                 response=mappingNames.get(endpoint.responseMapping().orElse(""));
                 if(result==null || responseType==null || responseType.kind()!=Kind.DTO || response==null
+                        || response.source().targetType().isOptional()
                         || !response.input().identity().equals(result.identity()) || !response.target().identity().equals(responseType.identity()))
                     error(endpoint.location(),"Response requires a local DTO and a mapping from the exact declared usecase result.");
             } else if(result!=null && !adapter.mvc())error(endpoint.location(),"A value-returning usecase requires an explicit response mapping.");

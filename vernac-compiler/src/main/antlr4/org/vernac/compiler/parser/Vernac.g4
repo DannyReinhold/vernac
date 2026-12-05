@@ -622,11 +622,14 @@ keywordSum : keywordProduct (('+' | '-') keywordProduct)* ;
 keywordProduct : keywordPrefix (('*' | '/' | '%') keywordPrefix)* ;
 keywordPrefix : ('!' | '-') keywordPrefix | unaryMessage ;
 unaryMessage : keywordPrimary keywordSelectorPart* ;
-keywordSelectorPart : methodName | 'emit' | 'from' | 'by' ;
+keywordSelectorPart : methodName | 'emit' | 'from' | 'by' | 'set' ;
 keywordPrimary
     : 'match' subject=keywordExpression '{'
-      'present' binding=variableName '=>' onPresent=keywordExpression ','?
-      'absent' '=>' onAbsent=keywordExpression '}'
+      ('present' binding=variableName '=>' onPresent=keywordExpression ','?
+       'absent' '=>' onAbsent=keywordExpression
+       | 'set' binding=variableName '=>' onPresent=keywordExpression ','?
+         clearArm=IDENTIFIER {$clearArm.text.equals("clear")}? '=>' onClear=keywordExpression ','?
+         unchangedArm=IDENTIFIER {$unchangedArm.text.equals("unchanged")}? '=>' onAbsent=keywordExpression) '}'
     | '[' blockBinding=variableName '|' blockBody=keywordExpression ']'
     | listenerInput='event'
     | variableName

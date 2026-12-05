@@ -470,24 +470,49 @@ mapping name: Target <- Source {
     targetField <- source.sourceField [using nestedMapping];
 }
 mapping name: Target <- Source {
+    return Target field: (source field).
+}
+mapping name: Target <- Source {
     [java imports {...}]
     java { return explicitConversionOfSource; }
 }
 mapping name: Target <- Source implemented by example.JavaClass;
 ```
 
-Mappings are adapter-local, have nonoptional roots and no overloads or cycles.
+Mappings are adapter-local and have required sources. A computed mapper can return
+`Target?` through its generated Java API, which returns `Optional<Target>`.
+Handle that absence at the call site.
 Every required target field must be assigned; unassigned optional/PATCH targets
 become absent/unchanged. Use immediate target fields, never dotted target assignment.
 Source paths start source; no method calls/indexing in declarative paths. Optional
-source paths cannot satisfy required targets. All-declarative or all-Java body.
+source paths cannot satisfy required targets. Choose a declarative, computed Vernac or explicit Java body.
 
 Exact single-value wrapping/unwrapping (including IDs) is automatic; no guessed
 units, enum codes, string parsing, defaults or numeric widening. Nested multivalue
 and element transformations use named mappings. Whole-field mapping matching takes
 precedence over element mapping matching. No implicit list-to-set conversion.
-Scalar/enum/collection root targets need Java mappings. Declarative targets are DTOs,
-IDs or ordinary VOs. Domain factories enforce their validations.
+Declarative targets are DTOs, IDs or ordinary VOs. Domain factories enforce their validations.
+In computed mappings, read nested fields with unary messages such as
+`source row amount`. Match an optional ancestor before reading its fields.
+Construct DTOs, IDs and values using their field names in declaration order.
+Omitted optional fields are absent. Omitted PATCH fields are unchanged.
+
+```vernac
+schema Update(patch String? text);
+schema Summary(patch int? length);
+mapping summarize: Summary <- Update {
+    return Summary length: (match (source text) {
+        set text => Patch set: (text length),
+        clear => Patch clear,
+        unchanged => Patch unchanged
+    }).
+}
+```
+
+A PATCH match uses the `set`, `clear` and `unchanged` arms in that order.
+Only the set arm binds a value. Construct PATCH fields explicitly with
+`Patch set: value`, `Patch clear` or `Patch unchanged`. Use `absent` for an
+ordinary optional target. A non-clearable PATCH target rejects `Patch clear`.
 
 Java mapping has only source, **no self** or injected collaborators. External
 signature: public static Target name(Source source). Generated callable holder:

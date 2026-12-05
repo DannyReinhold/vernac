@@ -79,7 +79,7 @@ public final class RestResolver {
                 if (operation.verb().equals("GET")) error(syntax.location(), "GET request bodies are not supported; use query bindings.");
                 if (input != null && mapping != null) {
                     if (input.optional()) error(syntax.location(), "REST request bodies require a present source value.");
-                    if (!same(input.result(), mapping.input()) || mapping.target().kind() != ResolvedMapping.Kind.DTO)
+                    if (mapping.source().targetType().isOptional() || !same(input.result(), mapping.input()) || mapping.target().kind() != ResolvedMapping.Kind.DTO)
                         error(syntax.location(), "Request mapping must accept the selected source type and produce an adapter-local DTO.");
                     body = new Body(input, mapping);
                 }
@@ -93,7 +93,7 @@ public final class RestResolver {
                 if (isVoid) error(method.location(), "Void REST operations must not declare a response mapping.");
                 else if (dto != null && mapping != null) {
                     var expected = values.resolveType(required(method.returnType()));
-                    if (dto.kind() != ResolvedMapping.Kind.DTO || !same(dto, mapping.input()) || expected == null || !same(expected, mapping.target()))
+                    if (mapping.source().targetType().isOptional() || dto.kind() != ResolvedMapping.Kind.DTO || !same(dto, mapping.input()) || expected == null || !same(expected, mapping.target()))
                         error(syntax.type().location(), "Response mapping must accept the selected DTO and return the port result type.");
                     response = new Response(dto, mapping);
                 }

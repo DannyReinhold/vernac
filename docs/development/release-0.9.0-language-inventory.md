@@ -55,7 +55,7 @@ It leaves both marked and unmarked native bodies intact.
 | Use cases, helpers and listeners | Inputs or event and declared dependencies, declared result or void, operation-specific access and effects. Generated companion under existing application entry points. | Bare native use-case execute supports required, optional and compound results. Private helpers use explicit arguments. Native synchronous and deferred listeners read the typed event and call declared dependencies. |
 | Services and outbound methods | Typed arguments and declared dependencies, declared result, effects governed by the entry point. Generated companions and native programs. | Native service and outbound methods, explicit Java, external implementations and declarative adapter operations. |
 | Validation and state rules | Constructor fields or candidate `self`, or application inputs as applicable. Boolean and pure. Native state predicates use a typed interpreter. Legacy expressions lower to Java. | Native `require predicate else Code.` on values, entities, aggregates, events, use cases, domain service operations and outbound adapter operations. Java predicates use the explicit opt-in `require java (predicate, "message");`. Preserve the legacy expression grammar and validation semantics. Compiler and runtime invariant tests. |
-| Inbound/outbound DTO, ACL and port mapping | Typed `source`, known mapper names, typed target construction, conversion without application effects. Existing path assignments lower to generated Java. | Keep direct assignments and explicit Java or delegate. Computed mappings support a DTO source and scalar result. Nested source traversal, PATCH and computed structured results remain open. Maven adapter execution tests in both directions. |
+| Inbound/outbound DTO, ACL and port mapping | Typed `source`, known mapper names, typed target construction, conversion without application effects. Existing path assignments lower to generated Java. | Keep direct assignments and explicit Java or delegate. Computed mappings support typed nested paths, structured construction, optional results and explicit PATCH case analysis. Maven adapter execution tests in both directions. |
 | Endpoint bindings, redirects and REST rules | Declared wire inputs, result and response fields as appropriate. Bindings must match target types; conditions are predicates. Generated HTTP/MVC and REST adapters. | Existing path assignments and predicates are Vernac forms. Compiler and Spring execution tests own the boundary fixtures. |
 | Repository predicates and persistence | Model fields and declared query parameters, Boolean query filters, no arbitrary execution. Compiler translates to parameterized SQL. Storage configurations declare shapes and discriminators. | Preserve the restricted declarative syntax. Compiler schema/SQL tests and JDBC execution fixtures own translation and binding. |
 | Views and forms | Model or scoped component/list item, typed paths, no mutations. Generated HTML/Thymeleaf expressions render the resolved model. | Keep existing typed paths and conditions. Compiler view tests and Spring render tests own the expressions; handwritten templates own their separate language. |
@@ -76,14 +76,15 @@ It leaves both marked and unmarked native bodies intact.
 - `MappingExecutionTest` exercises equivalent computed native and explicitly
   marked Java mappers through their generated mapping methods:
   `mapping scaledAmount: int <- Row { return source amount * 3 + 1. }`.
-  The prototype uses the native expression type checker and runtime. It binds
-  direct scalar DTO fields and checks the declared scalar result. Use
+  The computed mapper uses the native expression type checker and runtime.
+  It supports scalar, DTO, domain and application result inputs where declared. Use
   `match (source label) { present label => label, absent => source fallback }`
   to handle an optional field. Wrong result types, unknown fields, and
   unchecked optional results are compiler errors.
-  Nested values, PATCH semantics, and computed structured targets
-  remain M1 work before freezing the mapping syntax. Existing declarative
-  assignments and Java/delegate forms remain available.
+  Execution coverage includes nested DTOs, value factories, optional roots and
+  all three PATCH states. HTTP execution covers computed mappings from a typed
+  application result. Existing declarative assignments and Java/delegate forms
+  remain available.
 
 ### 0.8.0 baseline evidence
 

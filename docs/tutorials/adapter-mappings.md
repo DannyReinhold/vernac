@@ -84,16 +84,14 @@ a default or silently construct an invalid domain object.
 
 ## Make a deliberate default explicit
 
-Replace just `toItem` with a Java mapping:
+Replace just `toItem` with a computed mapping:
 
 ```vernac
 mapping toItem: Item <- ItemPayload {
-    java {
-        return Item.of(
-            ProductName.of(source.name().orElse("Unnamed product")),
-            Quantity.of(source.quantity())
-        );
-    }
+    return Item productName: (ProductName string: (match (source name) {
+        present name => name,
+        absent => "Unnamed product"
+    })) quantity: (Quantity intValue: (source quantity)).
 }
 ```
 
