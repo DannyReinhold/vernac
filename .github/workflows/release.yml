@@ -1,10 +1,10 @@
 name: Vernac Release
 
-run-name: Vernac ${{ inputs.version || '0.8.0' }} ${{ github.event_name == 'push' && 'release candidate' || 'release workflow' }}
+run-name: Vernac ${{ inputs.version || '0.9.0' }} ${{ github.event_name == 'push' && 'release candidate' || 'release workflow' }}
 
 on:
   push:
-    branches: ['feature/0.8.0', 'recovery/0.8.0-saas']
+    branches: ['feature/0.9.0']
   workflow_dispatch:
     inputs:
       version:
@@ -46,7 +46,7 @@ jobs:
           --health-cmd "pg_isready -U vernac -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      RELEASE_VERSION: ${{ inputs.version || '0.8.0' }}
+      RELEASE_VERSION: ${{ inputs.version || '0.9.0' }}
       DRY_RUN: ${{ github.event_name == 'push' || inputs.dry_run }}
       VERNAC_PG_TEST_URL: jdbc:postgresql://localhost:5432/postgres
       VERNAC_PG_TEST_USER: vernac
@@ -105,8 +105,20 @@ jobs:
           echo "$PWD/apache-maven-${version}/bin" >> "$GITHUB_PATH"
           "$PWD/apache-maven-${version}/bin/mvn" --version
 
+      - name: Set up Chromium and htmx for the MVC browser test
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright==1.62.0
+          python3 -m playwright install --with-deps chromium
+          browser_test="$RUNNER_TEMP/vernac-browser-test"
+          mkdir -p "$browser_test"
+          archive=$(npm pack htmx.org@2.0.8 --pack-destination "$browser_test" --silent)
+          tar -xzf "$browser_test/$archive" -C "$browser_test" package/dist/htmx.min.js
+          echo "VERNAC_HTMX_SCRIPT=$browser_test/package/dist/htmx.min.js" >> "$GITHUB_ENV"
+
       - name: Verify complete project
-        run: mvn -B -ntp -Drevision="$RELEASE_VERSION" clean verify
+        run: mvn -B -ntp -Drevision="$RELEASE_VERSION" "-Dvernac.htmx.script=$VERNAC_HTMX_SCRIPT" clean verify
 
       - name: Require release test execution
         run: python3 tools/release.py tests
@@ -227,7 +239,7 @@ jobs:
           goal=verify
           if [[ "$DRY_RUN" == "false" ]]; then goal=deploy; fi
           modules=$(python3 tools/release.py modules)
-          mvn -B -ntp -Prelease -Drevision="$RELEASE_VERSION" \
+          mvn -B -ntp -Prelease -Drevision="$RELEASE_VERSION" "-Dvernac.htmx.script=$VERNAC_HTMX_SCRIPT" \
             -Dgpg.signer=bc -pl "$modules" -am clean "$goal"
 
       - name: Record Central result
@@ -247,7 +259,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     env:
-      RELEASE_VERSION: ${{ inputs.version || '0.8.0' }}
+      RELEASE_VERSION: ${{ inputs.version || '0.9.0' }}
     steps:
       - uses: actions/setup-java@v6
         with:
