@@ -17,9 +17,9 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Reads build-owned maps. It never generates code or treats edited sources as compiled. */
 @com.intellij.openapi.components.Service(com.intellij.openapi.components.Service.Level.PROJECT)
 public final class VernacDebugSources {
-    record Bound(Path root, Path output, BehaviorSourceMap.Entry entry) {
+    record Bound(Path sourceRoot, Path output, BehaviorSourceMap.Entry entry) {
         Path source() {
-            return root.resolve("src/main/vernac").resolve(entry.source()).normalize();
+            return sourceRoot.resolve(entry.source()).normalize();
         }
 
         Path java() {
@@ -45,24 +45,25 @@ public final class VernacDebugSources {
         var cache = project.getService(VernacDebugSources.class).cache;
         Path root = directory.toAbsolutePath().normalize();
         List<Bound> result = new ArrayList<>();
-        {
-            Path output = root.resolve("target/generated-sources/vernac"),
-                    file = output.resolve(BehaviorSourceMap.FILE);
-            try {
-                long stamp = Files.getLastModifiedTime(file).toMillis(), size = Files.size(file);
-                var cached = cache.get(file);
-                if (cached == null || cached.modified() != stamp || cached.size() != size) {
-                    cached = new Cached(stamp, size, BehaviorSourceMap.read(output));
-                    cache.put(file, cached);
-                }
-                for (var entry : cached.map().entries()) {
-                    var bound = new Bound(root, output, entry);
-                    if (bound.source().startsWith(root.resolve("src/main/vernac"))
-                            && bound.java().startsWith(output)) result.add(bound);
-                }
-            } catch (java.io.IOException | IllegalArgumentException unavailable) {
-                cache.remove(file);
+        Path file = null;
+        try {
+            var layout = org.vernac.compiler.pipeline.MavenScenarioClasspath.read(root);
+            Path output = layout.generatedSources(root);
+            Path sourceRoot = layout.sourceRoots(root).main();
+            file = output.resolve(BehaviorSourceMap.FILE);
+            long stamp = Files.getLastModifiedTime(file).toMillis(), size = Files.size(file);
+            var cached = cache.get(file);
+            if (cached == null || cached.modified() != stamp || cached.size() != size) {
+                cached = new Cached(stamp, size, BehaviorSourceMap.read(output));
+                cache.put(file, cached);
             }
+            for (var entry : cached.map().entries()) {
+                var bound = new Bound(sourceRoot, output, entry);
+                if (bound.source().startsWith(sourceRoot)
+                        && bound.java().startsWith(output)) result.add(bound);
+            }
+        } catch (java.io.IOException | IllegalArgumentException unavailable) {
+            if (file != null) cache.remove(file);
         }
         return result;
     }

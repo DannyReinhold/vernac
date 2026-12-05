@@ -1812,7 +1812,17 @@ public final class NativeValidationCompiler {
     }
 
     private static SemanticValidationException error(KeywordExpression at, String message) {
-        return error(at.location(), message);
+        String token = switch (at) {
+            case KeywordExpression.Name name -> name.name();
+            case KeywordExpression.Literal literal -> literal.spelling();
+            case KeywordExpression.UnaryMessage unary -> unary.selector();
+            case KeywordExpression.Message send -> send.parts().getFirst().name() + ":";
+            default -> "";
+        };
+        var location = at.location();
+        var end = token.isEmpty() || token.contains("\n") ? null : new SourceLocation(location.sourceName(),
+                location.line(), location.column() + token.codePointCount(0, token.length()));
+        return new SemanticValidationException(List.of(CompilerDiagnostic.error("vernac.native.expression", location, end, message)));
     }
 
     private static SemanticValidationException error(SourceLocation at, String message) {

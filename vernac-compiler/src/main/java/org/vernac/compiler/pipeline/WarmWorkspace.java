@@ -342,13 +342,13 @@ final class WarmWorkspace {
                 Object reply;
                 try {
                     if (workspace == null) {
-                        workspace = ScenarioWorkspace.openSaved(root, executor, profile);
+                        workspace = ScenarioWorkspace.openSaved(root, executor, profile, project);
                     } else {
                         try {
                             workspace.refreshSavedSources(workspace.revision());
                         } catch (ScenarioWorkspace.ConfigurationChanged change) {
                             long revision = Math.addExact(revisionBase, workspace.revision());
-                            workspace = ScenarioWorkspace.openSaved(root, executor, profile);
+                            workspace = ScenarioWorkspace.openSaved(root, executor, profile, project);
                             executor.invalidate();
                             revisionBase = Math.incrementExact(revision);
                         }
@@ -356,7 +356,7 @@ final class WarmWorkspace {
                     if (request.operation().equals("check")) {
                         var check = workspace.check(workspace.revision());
                         reply = Map.of("revision", Math.addExact(revisionBase, check.revision()),
-                                "valid", check.valid(), "diagnostics", check.diagnostics());
+                                "valid", check.valid(), "phase", "model", "diagnostics", check.diagnostics());
                     } else if (request.operation().equals("inspect")) {
                         var query = JSON.readTree(request.scenario());
                         long revision = workspace.revision();
@@ -385,7 +385,7 @@ final class WarmWorkspace {
                     reply = Map.of("error", request.operation().equals("inspect") ? "invalid_request" : "execution_error",
                             "message", String.valueOf(failure.getMessage()));
                 } catch (InProcessScenarioExecutor.CompilationFailure failure) {
-                    reply = Map.of("error", "scenario_compilation_failed", "message", failure.explanation(profile),
+                    reply = Map.of("error", "scenario_compilation_failed", "phase", failure.phase(), "message", failure.explanation(profile),
                             "diagnostics", failure.diagnostics());
                 } catch (IOException | RuntimeException failure) {
                     reply = Map.of("error", "execution_error", "message", String.valueOf(failure.getMessage()));

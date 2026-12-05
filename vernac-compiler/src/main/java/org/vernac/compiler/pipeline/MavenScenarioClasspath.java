@@ -12,7 +12,8 @@ import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 /** Effective test classpath from the most recent Maven Vernac test compilation. */
-public record MavenScenarioClasspath(List<String> entries, List<String> outputDirectories, String mainSourceDirectory, String testSourceDirectory) {
+public record MavenScenarioClasspath(List<String> entries, List<String> outputDirectories, String mainSourceDirectory,
+                                     String testSourceDirectory, String generatedSourceDirectory, String generatedTestSourceDirectory) {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public MavenScenarioClasspath {
@@ -24,9 +25,22 @@ public record MavenScenarioClasspath(List<String> entries, List<String> outputDi
         this(entries, outputDirectories, null, null);
     }
 
-    record SourceRoots(Path main, Path tests) { }
+    public MavenScenarioClasspath(List<String> entries, List<String> outputDirectories,
+                                  String mainSourceDirectory, String testSourceDirectory) {
+        this(entries, outputDirectories, mainSourceDirectory, testSourceDirectory, null, null);
+    }
 
-    SourceRoots sourceRoots(Path root) throws IOException {
+    public Path generatedSources(Path root) {
+        return root.resolve(generatedSourceDirectory == null ? "target/generated-sources/vernac" : generatedSourceDirectory).normalize();
+    }
+
+    public Path generatedTests(Path root) {
+        return root.resolve(generatedTestSourceDirectory == null ? "target/generated-test-sources/vernac" : generatedTestSourceDirectory).normalize();
+    }
+
+    public record SourceRoots(Path main, Path tests) { }
+
+    public SourceRoots sourceRoots(Path root) throws IOException {
         var main = root.resolve(mainSourceDirectory == null ? "src/main/vernac" : mainSourceDirectory).normalize();
         var tests = root.resolve(testSourceDirectory == null ? "src/test/vernac" : testSourceDirectory).normalize();
         if (!main.startsWith(root) || !tests.startsWith(root) || main.startsWith(tests) || tests.startsWith(main))
@@ -56,18 +70,34 @@ public record MavenScenarioClasspath(List<String> entries, List<String> outputDi
         }
     }
 
-    static MavenScenarioClasspath read(Path root) throws IOException {
+    public static MavenScenarioClasspath read(Path root) throws IOException {
         var path = file(root);
         try {
             var snapshot = JSON.readValue(Files.readAllBytes(path), MavenScenarioClasspath.class);
             snapshot.classpath();
             snapshot.outputs(root);
+            snapshot.generatedSources(root);
+            snapshot.generatedTests(root);
             return snapshot;
         } catch (java.nio.file.NoSuchFileException absent) {
             return new MavenScenarioClasspath(List.of(), List.of());
         } catch (tools.jackson.core.JacksonException | IllegalArgumentException invalid) {
             throw new IOException("Invalid Maven scenario classpath snapshot. Rerun Maven test-compile.", invalid);
         }
+    }
+
+    void requireCurrentBuild(Path root) throws IOException {
+        var snapshot = file(root);
+        var pom = root.resolve("pom.xml");
+        if (!equals(read(root)) || Files.isRegularFile(snapshot) && Files.isRegularFile(pom)
+                && Files.getLastModifiedTime(pom).compareTo(Files.getLastModifiedTime(snapshot)) > 0) {
+            throw new IOException("The Maven project inputs changed. Run Maven test-compile and reconnect the Vernac workspace.");
+        }
+        var outputs = outputs(root).stream().map(path -> path.toAbsolutePath().normalize()).toList();
+        var missing = classpath().stream().map(path -> path.toAbsolutePath().normalize())
+                .filter(path -> !outputs.contains(path) && !Files.exists(path)).findFirst();
+        if (missing.isPresent())
+            throw new IOException("Missing Maven test classpath entry " + missing.get() + ". Rerun Maven test-compile.");
     }
 
     List<Path> classpath() {

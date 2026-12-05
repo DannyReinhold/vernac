@@ -11,28 +11,33 @@ import org.vernac.compiler.ast.SourceLocation;
 import org.vernac.compiler.parser.VernacLexer;
 import org.vernac.compiler.parser.VernacParser;
 import java.util.List;
+import java.util.ArrayList;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.vernac.language.VernacNames;
 
 /** Parses one named source without resolving imports or references. */
 public final class VernacSourceParser {
     public CompilationUnitNode parse(String sourceName, String source) {
-        var tree = parser(sourceName, source).compilationUnit();
+        var diagnostics = new ArrayList<CompilerDiagnostic>();
+        var tree = parser(sourceName, source, diagnostics).compilationUnit();
+        if (!diagnostics.isEmpty()) throw new SemanticValidationException(diagnostics);
         validateNames(sourceName, tree);
         return new AstBuilderVisitor(sourceName).visitCompilationUnit(tree);
     }
 
     VernacParser parser(String sourceName, String source) {
+        return parser(sourceName, source, null);
+    }
+
+    private VernacParser parser(String sourceName, String source, List<CompilerDiagnostic> diagnostics) {
         var errors = new BaseErrorListener() {
             @Override
             public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
                                     int line, int column, String message, RecognitionException cause) {
-                if (offendingSymbol instanceof Token token && token.getText() != null
-                        && token.getText().codePoints().anyMatch(VernacNames::isForbidden)) {
-                    message = VernacNames.invalidNameMessage(token.getText());
-                }
-                throw new SemanticValidationException(List.of(CompilerDiagnostic.error(
-                        new SourceLocation(sourceName, line, column + 1), "Syntax error: " + message)));
+                var diagnostic = syntaxDiagnostic(sourceName, offendingSymbol, line, column, message);
+                if (diagnostics == null) throw new SemanticValidationException(List.of(diagnostic));
+                if (diagnostics.stream().noneMatch(previous -> previous.location().line() == line)) diagnostics.add(diagnostic);
+                if (diagnostics.size() >= 8) throw new SemanticValidationException(diagnostics);
             }
         };
         var lexer = new VernacLexer(CharStreams.fromString(source, sourceName));
@@ -42,6 +47,27 @@ public final class VernacSourceParser {
         parser.removeErrorListeners();
         parser.addErrorListener(errors);
         return parser;
+    }
+
+    static CompilerDiagnostic syntaxDiagnostic(String sourceName, Object offendingSymbol, int line, int column, String message) {
+        var location = new SourceLocation(sourceName, line, column + 1);
+        SourceLocation end = null;
+        String code = "vernac.syntax";
+        if (offendingSymbol instanceof Token token && token.getType() != Token.EOF && token.getText() != null) {
+            String text = token.getText();
+            var lines = text.split("\n", -1);
+            String last = lines[lines.length - 1];
+            end = new SourceLocation(sourceName, line + lines.length - 1,
+                    (lines.length == 1 ? column : 0) + last.codePointCount(0, last.length()) + 1);
+            if (text.codePoints().anyMatch(VernacNames::isForbidden)) {
+                code = "vernac.name.invalid";
+                message = VernacNames.invalidNameMessage(text);
+            } else if (text.equals("from")) {
+                code = "vernac.name.reserved";
+                message = "'from' is reserved here. Choose a different name, for example 'fromRole'.";
+            }
+        }
+        return CompilerDiagnostic.error(code, location, end, "Syntax error: " + message);
     }
 
     void validateNames(String sourceName, ParseTree tree) {

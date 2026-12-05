@@ -39,6 +39,9 @@ public final class VernacTestCompileMojo extends AbstractMojo {
     @Parameter(property = "vernac.testSourceDirectory", defaultValue = "${project.basedir}/src/test/vernac")
     private File testSourceDirectory;
 
+    @Parameter(property = "vernac.outputDirectory", defaultValue = "${project.build.directory}/generated-sources/vernac")
+    private File mainOutputDirectory;
+
     @Parameter(defaultValue = "${project.build.directory}/generated-test-sources/vernac")
     private File testOutputDirectory;
 
@@ -73,7 +76,8 @@ public final class VernacTestCompileMojo extends AbstractMojo {
             var build = project.getBuild();
             new MavenScenarioClasspath(project.getTestClasspathElements(),
                     List.of(build.getTestOutputDirectory(), build.getOutputDirectory()),
-                    sourceDirectory.getAbsolutePath(), testSourceDirectory.getAbsolutePath())
+                    sourceDirectory.getAbsolutePath(), testSourceDirectory.getAbsolutePath(),
+                    mainOutputDirectory == null ? null : mainOutputDirectory.getAbsolutePath(), output.toAbsolutePath().toString())
                     .write(project.getBasedir().toPath());
             getLog().info("Selected " + count + " Vernac scenario(s) for " + (profile == null ? "the default profiles" : profile) + ".");
         } catch (SemanticValidationException e) {
