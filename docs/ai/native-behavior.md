@@ -1,8 +1,7 @@
 # Change a native behavior and scenario
 
-Vernac 0.7.0 lets you keep business behavior, validation and executable assertions
-in the model. Add `vernac` to the behavior body to opt in. Keep the existing Java-shaped
-method signature that defines the generated JVM API. Use the keywords from the
+Write behavior, validation and executable assertions in Vernac. A bare method
+body uses Vernac statements. The method signature defines its generated JVM API. Use the keywords from the
 declared method and its ordered argument names at native call sites.
 
 For example, under `src/main/vernac/example/documents/`:
@@ -16,7 +15,7 @@ value DocumentTitle(String);
 aggregate Document[DocumentId](mut DocumentTitle) validates {
     require self documentTitle string != "" else EmptyDocumentTitle.
 } behavior {
-    modify void renameTo(DocumentTitle title) vernac {
+    modify void renameTo(DocumentTitle title) {
         self documentTitle = title.
     }
 };
@@ -53,6 +52,25 @@ from the application root. The scenario proves that a rejected modification
 retains the previously accepted title. For a Spring usecase with fixtures, see
 [test a usecase with a fixture bean](test-usecase-fixtures.md).
 
+## Set or clear an optional field
+
+Within a `modify` behavior, assign a value or an optional expression of the
+field's element type. An optional expression preserves presence or absence.
+Use `= absent.` to clear the field explicitly.
+
+```vernac
+modify void setDueDate(DueDate? date) {
+    self dueDate = date.
+}
+modify void clearDueDate() {
+    self dueDate = absent.
+}
+```
+
+Here `dueDate` is declared as `mut DueDate?`. Use `match` to handle absence
+explicitly before assigning an optional value to a required field. These
+changes participate in the same invariant validation as other assignments.
+
 ## Change a contained entity
 
 In an aggregate command, send a modifying message to a required child field or to a
@@ -61,7 +79,7 @@ ID type. Lookup returns an optional. Use `orReject:` with a rejection code to ge
 entity or reject the command if the lookup misses.
 
 ```vernac
-modify void changeDelivery(StopId id, Units units) vernac {
+modify void changeDelivery(StopId id, Units units) {
     let selected = self stops by: id.
     let stop = selected orReject: StopNotOnTour.
     stop changeUnits: units.
@@ -79,3 +97,38 @@ A command can modify only entity types that occur in its aggregate's containment
 graph. The runtime checks that the actual instance belongs to the active command.
 Use the tour scenario in `examples/namespace-values` to exercise a missing stop, an
 exceeded capacity and a retry on the same objects.
+
+
+## Send messages from services and listeners
+
+Send a keyword message to a dependency by its declared alias. The first
+keyword is the method name and subsequent keywords are parameter names in
+declaration order. Private helpers use the local receiver `helper`; pass
+every input explicitly.
+
+```vernac
+value Title(String);
+event Renamed(Title);
+port TitleIndex { void store(Title title); }
+
+synchronous listener UpdateIndex on Renamed uses TitleIndex index behavior {
+    execute { index store: (helper checked: event title). }
+    private Title checked(Title title) {
+        require !(title string isBlank) else BlankTitle.
+        return title.
+    }
+}
+```
+
+A deferred listener uses the same body syntax under `deferred listener`.
+It runs through the delivery worker with the recorded event and its tenant
+context. Listener bodies can read the typed `event` parameter and call
+their declared services, ports and repositories.
+
+## Query a collection in its own behavior
+
+```vernac
+value Count(int) list Counts behavior {
+    public int total() { return self sumBy: [item | item intValue]. }
+};
+```

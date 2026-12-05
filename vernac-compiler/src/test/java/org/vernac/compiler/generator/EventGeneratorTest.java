@@ -39,7 +39,7 @@ class EventGeneratorTest {
                 .hasMessageContaining("Event payloads require");
     }
     @Test void validatesThroughReadDelegate() {
-        assertThat(generate("value Title(String); event Changed(Title) validates { require(!self.title().string().isBlank(), \"blank\"); };", "Changed"))
+        assertThat(generate("value Title(String); event Changed(Title) validates { require java (!self.title().string().isBlank(), \"blank\"); };", "Changed"))
                 .contains("__VernacValidation_Changed.validate(new __ReadView())");
     }
 }

@@ -12,17 +12,17 @@ public record DiagramSelection(Path projectRoot, Path sourceRoot, String namespa
     public static Optional<DiagramSelection> from(Path selection) {
         Path path = selection.toAbsolutePath().normalize();
         Path directory = Files.isDirectory(path) ? path : path.getParent();
-        for (Path candidate = directory; candidate != null; candidate = candidate.getParent()) {
-            if (!candidate.endsWith(Path.of("src", "main", "vernac"))) continue;
-            String namespace =
-                    candidate
-                            .relativize(directory)
-                            .toString()
-                            .replace(candidate.getFileSystem().getSeparator(), ".");
-            Path project = candidate.getParent().getParent().getParent();
-            if (VernacNames.isNamespace(namespace)
-                    && Files.isRegularFile(project.resolve("pom.xml")))
-                return Optional.of(new DiagramSelection(project, candidate, namespace));
+        for (Path project = directory; project != null; project = project.getParent()) {
+            if (!Files.isRegularFile(project.resolve("pom.xml"))) continue;
+            try {
+                var source = org.vernac.compiler.pipeline.MavenScenarioClasspath.read(project).sourceRoots(project).main();
+                if (!directory.startsWith(source)) return Optional.empty();
+                String namespace = source.relativize(directory).toString().replace(source.getFileSystem().getSeparator(), ".");
+                return VernacNames.isNamespace(namespace)
+                        ? Optional.of(new DiagramSelection(project, source, namespace)) : Optional.empty();
+            } catch (java.io.IOException invalid) {
+                return Optional.empty();
+            }
         }
         return Optional.empty();
     }

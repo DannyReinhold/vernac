@@ -73,14 +73,20 @@ public final class VernacGeneratedSourcesActivity implements ProjectActivity {
                 || normalized.endsWith("/target/generated-sources")
                 || normalized.contains("/target/generated-sources/vernac")
                 || normalized.endsWith(".vernac")
-                || normalized.endsWith("/pom.xml");
+                || normalized.endsWith("/pom.xml")
+                || normalized.endsWith("/vernac-scenario-classpath.json");
     }
 
     static Path candidate(Path content, Set<String> sourceUrls) {
-        Path root = content.resolve("target/generated-sources/vernac");
-        if (!Files.isRegularFile(content.resolve("pom.xml"))
-                || !Files.isDirectory(content.resolve("src/main/vernac"))
-                || !Files.isDirectory(root)) return null;
+        if (!Files.isRegularFile(content.resolve("pom.xml"))) return null;
+        Path root;
+        try {
+            var layout = org.vernac.compiler.pipeline.MavenScenarioClasspath.read(content);
+            root = layout.generatedSources(content);
+            if (!Files.isDirectory(layout.sourceRoots(content).main()) || !Files.isDirectory(root)) return null;
+        } catch (java.io.IOException invalid) {
+            return null;
+        }
         // Compare normalized paths: IntelliJ file URLs and URI slash spelling may differ.
         for (String url : sourceUrls) {
             if (url.replace('\\', '/')

@@ -20,16 +20,16 @@ adapter LocalArchive implements Archive {
     }
     behavior {
         java uses { java.util.concurrent.atomic.AtomicInteger counter; }
-        public Text save(Text) { self.counter().incrementAndGet(); return Text.of(text.string() + self.decoration() + suffix()); }
-        public Text? load(Text?) { return Optional.ofNullable(text); }
+        public Text save(Text) validates { require (!(text string isBlank)) else BLANK_TEXT. } java { self.counter().incrementAndGet(); return Text.of(text.string() + self.decoration() + suffix()); }
+        public Text? load(Text?) { return text. }
         public Text context(Text) implemented by portsdemo.ExternalImplementation;
         public Text fail() implemented by portsdemo.ExternalImplementation;
-        public Text broken() { return null; }
-        public Text? brokenOptional() { return null; }
-        private String suffix() { return ""; }
+        public Text broken() java { return null; }
+        public Text? brokenOptional() java { return null; }
+        private String suffix() java { return ""; }
     }
 }
 service ArchiveService uses Archive
     behavior {
-        public Text store(Text) { return self.archive().save(text); }
+        public Text store(Text) { return archive save: text. }
     }

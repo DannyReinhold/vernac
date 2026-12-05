@@ -13,7 +13,7 @@ class ApplicationDefinitionSymbolsTest {
     @TempDir Path root;
     private org.vernac.compiler.modules.ModuleDescriptor internalModule() throws Exception {
         Path file=root.resolve("producer/support/model.vernac");Files.createDirectories(file.getParent());
-        Files.writeString(file,"namespace support; service Internal behavior {public String text(){return \"ok\";}}");
+        Files.writeString(file,"namespace support; service Internal behavior {public String text() java {return \"ok\";}}");
         var compiler=new org.vernac.compiler.pipeline.VernacCompiler();var resolved=compiler.analyzeProject(root.resolve("producer"));
         return org.vernac.compiler.modules.ModuleContracts.publish(
             org.vernac.compiler.modules.ModuleDefinition.parse(root.resolve("producer/module.vmodule"),"module example.support {}"),
@@ -64,7 +64,7 @@ class ApplicationDefinitionSymbolsTest {
     }
     @Test void httpOnlyModuleIsActivatableButControllerIsNotAnExportCandidate() throws Exception {
         Path producer=root.resolve("producer/httpentry/model.vernac");Files.createDirectories(producer.getParent());
-        String model="namespace httpentry; value Name(String); usecase Echo(Name) returns Name behavior {execute {return name;}} adapter Api inbound http uses Echo echo {base \"/module\"; lookup {GET \"/\";query String name;execute echo {name <- query.name;} respond 200 Response using output;} schema Response(String name);mapping output: Response <- Name {name <- source;}}";
+        String model="namespace httpentry; value Name(String); usecase Echo(Name) returns Name behavior {execute java {return name;}} adapter Api inbound http uses Echo echo {base \"/module\"; lookup {GET \"/\";query String name;execute echo {name <- query.name;} respond 200 Response using output;} schema Response(String name);mapping output: Response <- Name {name <- source;}}";
         Files.writeString(producer,model);
         var compiler=new org.vernac.compiler.pipeline.VernacCompiler();var resolved=compiler.analyzeProject(root.resolve("producer"));
         var generated=compiler.generate(resolved,org.vernac.compiler.persistence.SchemaModel.empty(),Map.of());
@@ -83,7 +83,7 @@ class ApplicationDefinitionSymbolsTest {
     @Test void completesPortsAndOnlyMatchingAdaptersAndNavigates() throws Exception {
         Files.writeString(root.resolve("pom.xml"),"<project/>");
         Path source=root.resolve("src/main/vernac/example/model.vernac");Files.createDirectories(source.getParent());
-        Files.writeString(source,"namespace example; port Payment {void pay();} port Other {void pay();} adapter Provider implements Payment {behavior {public void pay() {}}} adapter Wrong implements Other {behavior {public void pay() {}}}");
+        Files.writeString(source,"namespace example; port Payment {void pay();} port Other {void pay();} adapter Provider implements Payment {behavior {public void pay() java {}}} adapter Wrong implements Other {behavior {public void pay() java {}}}");
         var projects=new VernacProjectDiagnostics();var params=new InitializeParams();params.setWorkspaceFolders(List.of(new WorkspaceFolder(root.toUri().toString(), "test")));projects.initialize(params);
         String uri=root.resolve(ApplicationDefinition.FILE).toUri().toString();
         String text="application example.shop { bind example.Payment to example.";projects.open(uri,text,1);

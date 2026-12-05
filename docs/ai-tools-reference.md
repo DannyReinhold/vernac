@@ -18,9 +18,12 @@ running a plain Java test does not verify a framework-independent application pa
 Do not replace Spring Boot with another framework based on the separation of Maven
 artifacts. See the [compiler architecture](development/compiler-architecture.md).
 
-For the Boot 4 baseline used in 0.6.0, follow the [Boot 4 migration requirements](development/spring-boot-4-baseline.md),
-including Jackson 3 generated DTO codecs and converters. Do not mix Security 7 with
-a Boot 3 application or select a Jackson 2 converter for these codecs.
+Use Java 25. For the Spring Boot 4 stack, use Jackson 3 for generated DTO codecs
+and converters. Keep Spring Security and Jackson aligned with the application POM.
+
+The [0.9.0 contract](contracts/0.9.0/index.md) pins MCP argument schemas and
+the diagnostic shape. Use `serverInfo.version` for the Vernac release and
+`tools/list` for the tools available in the active MCP session.
 
 ## Locate the project and respect its configuration
 
@@ -35,7 +38,7 @@ Java normally lives in `target/generated-sources/vernac/`. Edit Vernac and
 handwritten Java; do not repair generated Java by hand. Build output is not the
 source of truth for schema history.
 
-## Install the 0.7 CLI and run warm checks
+## Install the CLI and run warm checks
 
 Extract the matching CLI archive and add its `bin` directory to `PATH`. On
 Windows the included launcher is `vernac.cmd`. Run the following from the
@@ -53,7 +56,7 @@ scenario needs. Prepare compiled Java fixtures and their classpath before
 selecting a Spring-backed profile. Use the configured Maven lifecycle for
 clean builds and integration checks.
 
-## Inspect the 0.7 model using the CLI or MCP
+## Inspect the model using the CLI or MCP
 
 Start with the [short model inspection guide](ai/inspect-model.md). The saved-source commands
 `vernac model list`, `vernac model describe` and `vernac model relationships` use the shared
@@ -70,7 +73,7 @@ workspace and the optional third argument selects the test profile (`domain`, `m
 {"command":"vernac","args":["mcp","/work/project","domain"]}
 ```
 
-Starting with Vernac 0.8, the harness can choose one role per MCP process. For example:
+The harness can choose one role per MCP process:
 
 ```json
 {"command":"vernac","args":["mcp","/work/project","domain","--agent-role","tester"]}
@@ -161,6 +164,12 @@ An allowed inspection tool can still return information across write areas.
   use the last successful affected run in the same daemon. The first run selects the
   full profile. Set `opaqueChange: true` or pass `--opaque-change` after changes outside
   the tracked source and precompiled output roots.
+- In MCP `tools/list`, the three shared warm tools advertise
+  `"_meta": {"vernac.org/modelCalls": false}`. This means that Vernac
+  itself makes no model calls, including when invoked through the equivalent
+  warm CLI commands. A harness can check for the boolean `false` explicitly
+  for model budgeting. It still applies workspace execution permissions:
+  project tests can perform their own I/O or make their own model calls.
 - For unsaved edits, use `open_overlay`. Send its `client` and `revision` to
   `check_overlay`, `test_affected_overlay`, or `test_scenario`. Use `close_overlay` when done.
 - To run affected tests in the background, use `start_affected_saved` or
@@ -188,8 +197,31 @@ An allowed inspection tool can still return information across write areas.
 
 Read tool data from `structuredContent`. A stale revision returns a tool error containing
 `currentRevision`; inspect and reconcile the current source before retrying an edit. A failed
-scenario is a case outcome in a successful tool response. For Maven-backed JVM fixtures, prepare
-the project and supply its dependency classpath in `VERNAC_PROJECT_CLASSPATH`.
+scenario is a case outcome in a successful tool response. For Maven-backed JVM fixtures, run
+`mvn test-compile` with the project's Vernac `test-compile` goal bound. Vernac
+records Maven's resolved test classpath, class outputs, generated source directories
+and Vernac source roots in `target/vernac-scenario-classpath.json`.
+CLI, daemon, MCP and editor integrations read that snapshot automatically.
+A source check does not launch Maven. Rebuild after changing dependencies or Maven
+profiles. If a running daemon still has the previous inputs, reconnect the workspace. Use `VERNAC_PROJECT_CLASSPATH` to
+supply additional entries or to support a project without the snapshot. A warm scenario
+that cannot compile reports `scenario_compilation_failed` with the selected
+profile and generated Java diagnostics. It has no assertion outcomes.
+
+Model checks return `phase: "model"`, `valid` and `diagnostics`. A diagnostic
+includes `code`, `severity`, `message`, and `location`; when available, `end`
+is exclusive. Source coordinates are one-based Unicode code points.
+LSP converts them to zero-based UTF-16. Treat the code as machine-readable and
+the message as display text.
+
+CLI scenario failures distinguish `phase: "build_inputs"` from
+`phase: "java_compile"`. A javac diagnostic retains the generated Java file,
+line, column and javac code. Where its generated line matches a verified source
+map entry, `location` supplies the original Vernac line. Verbatim lines can
+also provide the column and exclusive `end`. A zero column marks an unknown
+source column. A normal Maven build also annotates errors in Vernac-owned
+generated Java, using the same verified source maps. Maven retains the original
+javac diagnostics and exit status, including handwritten Java errors.
 
 ## Build and inspect
 
@@ -307,3 +339,38 @@ mvn vernac:migration "-Dvernac.migrationDescription=add_feature_tasks"
 Do not put those shell quotes into IntelliJ's Maven command field. Do not change
 the goal to `deploy-file` or switch working directories to work around an argument
 parsing error; check the active run configuration and shell first.
+
+## Verify scenario results in a harness
+
+Parse CLI stdout as one JSON document. For MCP, read `structuredContent`.
+Use `selected` for the selection and `outcomes` for the result of each case.
+For a required check, request the qualified case ID with
+`vernac test --warm --scenario <namespace.Suite.case>`. Discover IDs with
+`vernac model list --kind scenario`. Pass the qualified case ID without the
+model symbol key’s `scenario:` prefix. The ID comes from the declared namespace,
+suite and case. The file stem is independent.
+
+A successful process exit can accompany an empty affected selection. For a
+required check, require the expected IDs and a `PASSED` outcome for each.
+Treat an empty or incomplete result as missing evidence, and retain
+`FAILED`, `SKIPPED` and execution errors as separate results. For example, after
+checking the CLI exit status and parsing stdout into Python's `report`:
+
+```python
+expected = {"ai.syntax.TaskCases.completesTask"}
+selected = {case["id"] for case in report.get("selected", [])}
+outcomes = report.get("outcomes", {})
+passed = expected <= selected and all(outcomes.get(case) == "PASSED" for case in expected)
+```
+
+Store the requested profile, source revision, selected IDs, outcomes and any
+diagnostics alongside the reviewer’s judgment. This lets a harness replay a
+decision against the same recorded evidence without asking a model to
+recount results from the terminal.
+
+When generated JDBC code cannot resolve `org.springframework.jdbc`, run
+`mvn test-compile` in the same project and Maven profile. Confirm the
+project resolves `org.vernac:vernac-runtime-jdbc` and
+`org.springframework:spring-jdbc`, directly or through the JDBC starter.
+For a standalone sandbox, supply the resolved entries through
+`VERNAC_PROJECT_CLASSPATH` using the platform path separator.

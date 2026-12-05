@@ -9,7 +9,7 @@ class PortSymbolsTest {
     final Path domain=root.resolve("model/ports.vernac"), adapter=root.resolve("infra/adapter.vernac");
     final String model="namespace model; value Text(String); port Archive { Text load(); }";
     @Test void completesOnlyPortsAndNavigatesImplementationTarget() {
-        String source="namespace infra; import model.*; adapter LocalArchive implements Archive { behavior { public Text load() { return Text.of(\"x\"); } } }";
+        String source="namespace infra; import model.*; adapter LocalArchive implements Archive { behavior { public Text load() java { return Text.of(\"x\"); } } }";
         var symbols=new VernacProjectSymbols(root,Map.of(domain,model,adapter,source));
         var at=new Position(0,source.indexOf("implements Archive")+13);
         assertEquals(List.of("Archive"),symbols.complete(adapter,at).stream().map(c->c.getLabel()).toList());

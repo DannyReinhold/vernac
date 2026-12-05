@@ -32,14 +32,14 @@ term Points {
 term "Tie.break" { description "A standalone term."; }
 value Points(int amount) validates {
     require self amount >= 0 else NegativePoints.
-    require(self.amount() <= 100, "Too many points");
+    require java (self.amount() <= 100, "Too many points");
 };
 service Award behavior {
-    public int limit(int amount) validates { require(self.amount() >= 0, "Nonnegative amount"); } { return amount; }
+    public int limit(int amount) validates { require java (self.amount() >= 0, "Nonnegative amount"); } java { return amount; }
 }
 port Remote { void ping(); }
 adapter Client implements Remote {
-    behavior { public void ping() {} }
+    behavior { public void ping() java {} }
     mapping converted: Points <- int { amount <- source using scalar; }
     mapping scalar: int <- int { java { return source; } }
 }
@@ -219,7 +219,7 @@ def verify(launcher, home, workspace):
     assert data(overlay_button)["label"] == "Remove document"
     assert document.read_text(encoding="utf-8") == document_source
     assert path.read_text(encoding="utf-8") == MODEL
-    assert "Vernac 0.7.0" in replies[resource]["contents"][0]["text"]
+    assert "vernac model describe --symbol example.documents.DeleteDocument" in replies[resource]["contents"][0]["text"]
     assert [field["name"] for field in data(overlay)["fields"]] == ["amount"]
     assert replies[stale]["structuredContent"]["code"] == "stale_revision", replies[stale]
     assert [field["name"] for field in data(saved)["fields"]] == ["amount"]

@@ -13,10 +13,15 @@ import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherExecutionRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 import org.vernac.compiler.ast.WebViewNode;
+import org.vernac.compiler.ast.SourceLocation;
+import org.vernac.compiler.debug.BehaviorSourceMap;
+import org.vernac.compiler.debug.JavaSourceDiagnostics;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.vernac.compiler.persistence.SchemaModel;
 import org.vernac.compiler.pipeline.ScenarioRunSession.Outcome;
 import org.vernac.runtime.NativeBehaviorSources;
 
+import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -36,19 +41,26 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
-/** Executes generated Java 21 scenarios in the current JVM, with an isolated classloader for each build. */
+/** Executes generated Java 25 scenarios in the current JVM, with an isolated classloader for each build. */
 public final class InProcessScenarioExecutor implements ScenarioRunSession.Executor {
     private static final String GENERATED_TEMPLATES = "templates/" + WebViewNode.TEMPLATE_PREFIX;
     private final VernacCompiler vernac = new VernacCompiler();
     private final JavaCompiler javac;
+    private final Path projectRoot;
+    private final MavenScenarioClasspath projectClasspath;
     private final List<Path> classpath;
     private final List<Path> projectOutputs;
     private Compilation application;
     private Compilation tests;
+    private ResolvedProject applicationProject;
+    private ScenarioPlanningSession.Prepared applicationInputs;
+    private DevelopmentBundleCompiler.Artifacts applicationResources;
+    private long applicationGenerations;
     private long applicationCompilations;
     private long compilations;
 
@@ -58,6 +70,13 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
     public synchronized void invalidate() {
         application = null;
         tests = null;
+        applicationProject = null;
+        applicationInputs = null;
+        applicationResources = null;
+    }
+
+    synchronized long applicationGenerationCount() {
+        return applicationGenerations;
     }
 
     public synchronized long compilationCount() {
@@ -73,6 +92,13 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
     }
 
     InProcessScenarioExecutor(List<Path> classpath, List<Path> projectOutputs) {
+        this(classpath, projectOutputs, null, null);
+    }
+
+    InProcessScenarioExecutor(List<Path> classpath, List<Path> projectOutputs, Path projectRoot,
+                              MavenScenarioClasspath projectClasspath) {
+        this.projectRoot = projectRoot;
+        this.projectClasspath = projectClasspath;
         this.projectOutputs = projectOutputs.stream().map(path -> path.toAbsolutePath().normalize()).toList();
         this.classpath = java.util.stream.Stream.concat(this.projectOutputs.stream(),
                 classpath.stream().map(path -> path.toAbsolutePath().normalize())).distinct().toList();
@@ -82,24 +108,29 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
 
     @Override
     public synchronized Map<String, Outcome> execute(ScenarioRunSession.Execution request) throws IOException {
+        return execute(request, null);
+    }
+
+    @Override
+    public synchronized Map<String, Outcome> execute(ScenarioRunSession.Execution request,
+                                                       ScenarioPlanningSession.Prepared inputs) throws IOException {
+        if (inputs != null && inputs.project() != request.project()) {
+            throw new IllegalArgumentException("Prepared scenario snapshot does not match the execution project");
+        }
+        if (projectClasspath != null) {
+            try {
+                projectClasspath.requireCurrentBuild(projectRoot);
+            } catch (IOException changed) {
+                throw new CompilationFailure(changed);
+            }
+        }
         var workspace = Files.createTempDirectory("vernac-scenarios-");
         try {
             var applicationClasses = Files.createDirectory(workspace.resolve("application"));
             var testClasses = Files.createDirectory(workspace.resolve("tests"));
-            var sources = new LinkedHashMap<String, String>();
-            for (var file : vernac.generate(request.project(), SchemaModel.empty(), Map.of()).generatedFiles())
-                sources.put(className(file), file.toString());
-
             String bridge = className(request.bridge());
-            if (sources.containsKey(bridge))
-                throw new IOException("Generated application and scenario bridge declare the same class: " + bridge);
-            if (application != null && application.sources().equals(sources)) {
-                restore(application, applicationClasses);
-            } else {
-                tests = null;
-                application = build(sources, workspace.resolve("app-sources"), applicationClasses, classpath);
-                if (!sources.isEmpty()) applicationCompilations++;
-            }
+            prepareApplication(request.project(), inputs, workspace.resolve("app-sources"), applicationClasses, bridge);
+            var sources = application.sources();
 
             var testSources = Map.of(bridge, request.bridge().toString());
             if (tests != null && tests.sources().equals(testSources)) {
@@ -108,10 +139,15 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
                 var testClasspath = new ArrayList<Path>();
                 testClasspath.add(applicationClasses);
                 testClasspath.addAll(classpath);
-                tests = build(testSources, workspace.resolve("test-sources"), testClasses, testClasspath);
+                tests = build(testSources, workspace.resolve("test-sources"), testClasses, testClasspath,
+                        request.project().project().sourceRoot(), BehaviorSourceMap.empty());
             }
 
-            NativeBehaviorSourceMaps.write(request.project(), applicationClasses);
+            if (applicationResources == null) {
+                NativeBehaviorSourceMaps.write(request.project(), applicationClasses);
+            } else {
+                NativeBehaviorSourceMaps.writePrograms(applicationResources.programs(), applicationClasses);
+            }
             for (var template : request.project().webTemplates().entrySet()) {
                 var resource = applicationClasses.resolve("templates").resolve(template.getKey());
                 Files.createDirectories(resource.getParent());
@@ -134,10 +170,66 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
         }
     }
 
+    private void prepareApplication(ResolvedProject project, ScenarioPlanningSession.Prepared inputs,
+                                    Path sourceDirectory, Path classes, String bridge) throws IOException {
+        boolean sameWorkspace = inputs != null && applicationInputs != null && inputs.sameWorkspaceAs(applicationInputs);
+        boolean unchanged = applicationProject == project && (inputs == null || sameWorkspace);
+        if (unchanged) {
+            requireSeparateBridge(application.sources(), bridge);
+            restore(application, classes);
+            return;
+        }
+
+        var resources = resourceCandidate(project, inputs, sameWorkspace);
+        if (sameWorkspace && applicationResources != null && resources != null
+                && applicationResources.compatibleWith(resources)) {
+            requireSeparateBridge(application.sources(), bridge);
+            restore(application, classes);
+        } else {
+            var generated = vernac.generate(project, SchemaModel.empty(), Map.of());
+            applicationGenerations++;
+            var sources = new LinkedHashMap<String, String>();
+            for (var file : generated.generatedFiles()) sources.put(className(file), file.toString());
+            requireSeparateBridge(sources, bridge);
+            if (application != null && application.sources().equals(sources)) {
+                restore(application, classes);
+            } else {
+                var compiled = build(sources, sourceDirectory, classes, classpath,
+                        project.project().sourceRoot(), generated.debugMap());
+                application = compiled;
+                tests = null;
+                if (!sources.isEmpty()) applicationCompilations++;
+            }
+        }
+        applicationProject = project;
+        applicationInputs = inputs;
+        applicationResources = resources;
+    }
+
+    private DevelopmentBundleCompiler.Artifacts resourceCandidate(ResolvedProject project,
+            ScenarioPlanningSession.Prepared inputs, boolean sameWorkspace) {
+        if (inputs == null) return null;
+        try {
+            var previous = sameWorkspace ? applicationResources : null;
+            return DevelopmentBundleCompiler.artifacts(inputs.mainSources(), project,
+                    previous == null ? Map.of() : applicationInputs.mainSources().sources(),
+                    previous == null ? Map.of() : previous.bridgeInputs());
+        } catch (IOException | RuntimeException unavailable) {
+            // An unproven resource edit must use the ordinary generator and diagnostics.
+            return null;
+        }
+    }
+
+    private static void requireSeparateBridge(Map<String, String> sources, String bridge) throws IOException {
+        if (sources.containsKey(bridge)) {
+            throw new IOException("Generated application and scenario bridge declare the same class: " + bridge);
+        }
+    }
+
     private Compilation build(Map<String, String> sources, Path sourceDirectory, Path classes,
-                              List<Path> dependencies) throws IOException {
+                              List<Path> dependencies, Path vernacRoot, BehaviorSourceMap sourceMap) throws IOException {
         if (sources.isEmpty()) return new Compilation(Map.of(), Map.of());
-        compile(sources, Files.createDirectory(sourceDirectory), classes, dependencies);
+        compile(sources, Files.createDirectory(sourceDirectory), classes, dependencies, vernacRoot, sourceMap);
         var bytecode = new LinkedHashMap<Path, byte[]>();
         try (var paths = Files.walk(classes)) {
             for (var path : paths.filter(Files::isRegularFile).toList())
@@ -155,7 +247,8 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
         }
     }
 
-    private void compile(Map<String, String> files, Path sources, Path classes, List<Path> classpath) throws IOException {
+    private void compile(Map<String, String> files, Path sources, Path classes, List<Path> classpath,
+                         Path vernacRoot, BehaviorSourceMap sourceMap) throws IOException {
         var javaPaths = new ArrayList<Path>();
         for (var entry : files.entrySet()) {
             var path = sources.resolve(entry.getKey().replace('.', '/') + ".java");
@@ -165,10 +258,62 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
         try (var manager = javac.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
             String dependencies = classpath.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator));
-            var options = List.of("--release", "21", "-proc:none", "-classpath", dependencies, "-d", classes.toString());
+            var options = List.of("--release", "25", "-proc:none", "-classpath", dependencies, "-d", classes.toString());
             if (!Boolean.TRUE.equals(javac.getTask(null, manager, diagnostics, options, null,
                     manager.getJavaFileObjectsFromPaths(javaPaths)).call()))
-                throw new IOException("Could not compile generated scenario classes: " + diagnostics.getDiagnostics());
+                throw new CompilationFailure(sources, diagnostics.getDiagnostics(), vernacRoot, sourceMap);
+        }
+    }
+
+    record JavaDiagnostic(String source, long line, long column, String code, String message,
+                          String origin, @JsonInclude(JsonInclude.Include.NON_NULL) SourceLocation location,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) SourceLocation end) { }
+
+    static final class CompilationFailure extends IOException {
+        private final List<JavaDiagnostic> diagnostics;
+
+        CompilationFailure(IOException buildInputs) {
+            super(buildInputs.getMessage(), buildInputs);
+            diagnostics = List.of(new JavaDiagnostic("", 0, 0, "vernac.build.inputs",
+                    buildInputs.getMessage(), "build_inputs", null, null));
+        }
+
+        String phase() {
+            return getCause() == null ? "java_compile" : "build_inputs";
+        }
+
+        CompilationFailure(Path root, List<Diagnostic<? extends JavaFileObject>> problems,
+                           Path vernacRoot, BehaviorSourceMap sourceMap) {
+            super("Scenario was not executed: could not compile generated "
+                    + (root.getFileName().toString().equals("app-sources") ? "application" : "test") + " classes.");
+            diagnostics = problems.stream().filter(problem -> problem.getKind() == Diagnostic.Kind.ERROR)
+                    .map(problem -> {
+                        String file = problem.getSource() == null ? ""
+                                : root.relativize(Path.of(problem.getSource().toUri())).toString().replace(File.separatorChar, '/');
+                        var mapped = JavaSourceDiagnostics.locate(root, file, problem.getLineNumber(), problem.getColumnNumber(),
+                                problem.getEndPosition() - problem.getPosition(), vernacRoot, sourceMap);
+                        return new JavaDiagnostic(file, problem.getLineNumber(), problem.getColumnNumber(),
+                                problem.getCode(), problem.getMessage(Locale.ROOT), file.isEmpty() ? "compiler" : "generated_java",
+                                mapped.location(), mapped.end());
+                    })
+                    .toList();
+        }
+
+        List<JavaDiagnostic> diagnostics() { return diagnostics; }
+
+        String explanation(String profile) {
+            var message = getMessage() + " Profile: " + (profile == null ? "default" : profile) + ".";
+            if (diagnostics.stream().anyMatch(problem -> problem.code().equals("compiler.err.doesnt.exist")
+                    || problem.code().equals("compiler.err.cant.access"))) {
+                message += " Check the project dependencies and compiled outputs. "
+                        + "Supply the Maven test classpath via VERNAC_PROJECT_CLASSPATH if needed.";
+            }
+            if (diagnostics.stream().anyMatch(problem -> problem.code().equals("compiler.err.doesnt.exist")
+                    && problem.message().contains("package org.springframework.jdbc"))) {
+                message += " Generated JDBC adapters need spring-jdbc and vernac-runtime-jdbc. "
+                        + "Run Maven test-compile with the project's profile to refresh the scenario classpath.";
+            }
+            return message;
         }
     }
 

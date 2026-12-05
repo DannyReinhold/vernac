@@ -26,7 +26,7 @@ usecase ExportInvoice(InvoiceId) returns InvoiceId
         permission InvoicePermissions.EXPORT on invoiceId;
     }
 behavior {
-    execute { return invoiceId; }
+    execute { return invoiceId. }
 }
 ```
 

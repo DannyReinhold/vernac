@@ -23,7 +23,7 @@ class TypeModuleExecutionTest {
         Path base=project.getBasedir().toPath(),source=base.resolve("src/main/vernac"),output=base.resolve("target/generated-sources/vernac");
         var mojo=new VernacCompileMojo();mojo.setProject(project);mojo.setSourceDirectory(source.toFile());mojo.setOutputDirectory(output.toFile());mojo.execute();
         Path classes=Files.createDirectories(base.resolve("target/classes"));
-        var args=new ArrayList<>(List.of("--release","21","-proc:none","-classpath",System.getProperty("java.class.path")+java.io.File.pathSeparator+project.getArtifacts().stream().map(a->a.getFile().toString()).collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator)),"-d",classes.toString()));
+        var args=new ArrayList<>(List.of("--release","25","-proc:none","-classpath",System.getProperty("java.class.path")+java.io.File.pathSeparator+project.getArtifacts().stream().map(a->a.getFile().toString()).collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator)),"-d",classes.toString()));
         try(var files=Files.walk(output)){files.filter(p->p.toString().endsWith(".java")).map(Path::toString).forEach(args::add);}
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,args.toArray(String[]::new)));
         for(String directory:List.of("vernac-module","vernac-module-persistence","vernac-application")) {
@@ -38,7 +38,7 @@ class TypeModuleExecutionTest {
         Path classes=compile(producer),jar=root.resolve("values.jar");
         try(var out=new JarOutputStream(Files.newOutputStream(jar));var files=Files.walk(classes)){for(var file:files.filter(Files::isRegularFile).toList()){out.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\','/')));Files.copy(file,out);out.closeEntry();}}
         var consumer=project(root.resolve("consumer"),"app");var artifact=new DefaultArtifact("org.example","values","1.0.0","compile","jar",null,new DefaultArtifactHandler("jar"));artifact.setFile(jar.toFile());consumer.setArtifacts(Set.of(artifact));
-        Path local=consumer.getBasedir().toPath().resolve("src/main/vernac/app/model.vernac");Files.createDirectories(local.getParent());Files.writeString(local,"namespace app; import lib.values.Detail; import lib.values.Provider; value Snapshot(Detail); adapter LocalProvider implements Provider {behavior {public Detail echo(Detail detail) {return detail;}}}");
+        Path local=consumer.getBasedir().toPath().resolve("src/main/vernac/app/model.vernac");Files.createDirectories(local.getParent());Files.writeString(local,"namespace app; import lib.values.Detail; import lib.values.Provider; value Snapshot(Detail); adapter LocalProvider implements Provider {behavior {public Detail echo(Detail detail) java {return detail;}}}");
         Path consumerClasses=compile(consumer);
         assertEquals("Published name documentation.",ModuleArtifacts.read(List.of(jar)).getFirst().vocabulary().getFirst().description());
         assertTrue(Files.readString(consumer.getBasedir().toPath().resolve("target/vernac-glossary.md")).contains("Published name documentation."));
@@ -70,7 +70,7 @@ class TypeModuleExecutionTest {
         Path contractJar=jar(compile(contracts),"contracts");
         var providers=project(root.resolve("providers"),"providers");providers.setArtifacts(Set.of(artifact(contractJar,"contracts")));
         Path providerSource=providers.getBasedir().toPath().resolve("src/main/vernac/billing/providers/model.vernac");Files.createDirectories(providerSource.getParent());
-        Files.writeString(providerSource,"namespace billing.providers; import billing.api.Receipt; import billing.api.PaymentProvider; adapter Noop implements PaymentProvider {behavior {public Receipt pay(){return Receipt.of(\"noop\");}}} adapter Remote implements PaymentProvider {configuration {String apiKey from \"remote.api-key\";} behavior {public Receipt pay(){return Receipt.of(\"remote\");}}}");
+        Files.writeString(providerSource,"namespace billing.providers; import billing.api.Receipt; import billing.api.PaymentProvider; adapter Noop implements PaymentProvider {behavior {public Receipt pay() java {return Receipt.of(\"noop\");}}} adapter Remote implements PaymentProvider {configuration {String apiKey from \"remote.api-key\";} behavior {public Receipt pay() java {return Receipt.of(\"remote\");}}}");
         Files.writeString(providers.getBasedir().toPath().resolve(ModuleDefinition.FILE),"module billing.providers {export billing.providers.Noop;export billing.providers.Remote;}");
         Path providerClasses=compile(providers),providerJar=jar(providerClasses,"providers");
         assertFalse(Files.readString(providers.getBasedir().toPath().resolve("target/generated-sources/vernac/billing/providers/adapter/outbound/Remote.java")).contains("@Component"));
@@ -100,7 +100,7 @@ class TypeModuleExecutionTest {
     @Test void fixedBindingPreservesUppercaseJavaPackageSegments() throws Exception {
         var application=project(root.resolve("upper"),"upper");
         Path source=application.getBasedir().toPath().resolve("src/main/vernac/UPPER/Billing/model.vernac");Files.createDirectories(source.getParent());
-        Files.writeString(source,"namespace UPPER.Billing; port Payment {void pay();} adapter Noop implements Payment {behavior {public void pay(){}}}");
+        Files.writeString(source,"namespace UPPER.Billing; port Payment {void pay();} adapter Noop implements Payment {behavior {public void pay() java {}}}");
         Files.writeString(application.getBasedir().toPath().resolve("vernac-application.vapplication"),"application UPPER.Shop {bind UPPER.Billing.Payment to UPPER.Billing.Noop;}");
         Path classes=compile(application);
         assertTrue(Files.isRegularFile(classes.resolve("UPPER/Shop/configuration/__VernacApplication.class")));
@@ -108,18 +108,18 @@ class TypeModuleExecutionTest {
     @Test void functionalModuleRegistersInternalServiceAndExportedUsecaseWithoutScanning() throws Exception {
         var foundation=project(root.resolve("foundation"),"foundation");
         Path foundationSource=foundation.getBasedir().toPath().resolve("src/main/vernac/support/model.vernac");Files.createDirectories(foundationSource.getParent());
-        Files.writeString(foundationSource,"namespace support; service Format behavior {public String text(){return \"accepted\";}}");
+        Files.writeString(foundationSource,"namespace support; service Format behavior {public String text() java {return \"accepted\";}}");
         Files.writeString(foundation.getBasedir().toPath().resolve(ModuleDefinition.FILE),"module example.support {export support.Format;}");
         Path foundationJar=jar(compile(foundation),"foundation");
         var producer=project(root.resolve("functions"),"functions");producer.setArtifacts(Set.of(artifact(foundationJar,"foundation")));
         Path source=producer.getBasedir().toPath().resolve("src/main/vernac/billing/model.vernac");Files.createDirectories(source.getParent());
-        Files.writeString(source,"namespace billing; import support.Format; value Receipt(String); service Helper uses Format format behavior {public Receipt receipt(){return Receipt.of(self.format().text());}} usecase Pay() returns Receipt uses Helper helper behavior {execute {return self.helper().receipt();}}");
+        Files.writeString(source,"namespace billing; import support.Format; value Receipt(String); service Helper uses Format format behavior {public Receipt receipt() java {return Receipt.of(self.format().text());}} usecase Pay() returns Receipt uses Helper helper behavior {execute java {return self.helper().receipt();}}");
         Files.writeString(producer.getBasedir().toPath().resolve(ModuleDefinition.FILE),"module example.billing {export billing.Receipt;export billing.Pay;}");
         Path producerClasses=compile(producer),published=jar(producerClasses,"functions");
         assertFalse(Files.readString(producer.getBasedir().toPath().resolve("target/generated-sources/vernac/billing/domain/Helper.java")).contains("@Service"));
         var application=project(root.resolve("functional-app"),"functional-app");application.setArtifacts(Set.of(artifact(published,"functions"),artifact(foundationJar,"foundation")));
         Path local=application.getBasedir().toPath().resolve("src/main/vernac/app/model.vernac");Files.createDirectories(local.getParent());
-        Files.writeString(local,"namespace app; import billing.Pay; import billing.Receipt; usecase Checkout() returns Receipt uses Pay pay behavior {execute {return self.pay().execute();}}");
+        Files.writeString(local,"namespace app; import billing.Pay; import billing.Receipt; usecase Checkout() returns Receipt uses Pay pay behavior {execute java {return self.pay().execute();}}");
         Files.writeString(application.getBasedir().toPath().resolve("vernac-application.vapplication"),"application app {activate example.billing;}");
         Path classes=compile(application);
         try(var code=new URLClassLoader(new URL[]{classes.toUri().toURL(),published.toUri().toURL(),foundationJar.toUri().toURL()},getClass().getClassLoader());var context=new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
@@ -167,7 +167,7 @@ class TypeModuleExecutionTest {
     @Test void exportedEventsReachOnlyActivatedSynchronousReceiversInTheCallingTransaction() throws Exception {
         var publisher=project(root.resolve("event-publisher"),"event-publisher");
         Path publisherSource=publisher.getBasedir().toPath().resolve("src/main/vernac/events/api/model.vernac");Files.createDirectories(publisherSource.getParent());
-        Files.writeString(publisherSource,"namespace events.api; value Name(String); event Changed(Name); usecase Publish(Name) behavior {execute {self.emit(Changed.create(name));}}");
+        Files.writeString(publisherSource,"namespace events.api; value Name(String); event Changed(Name); usecase Publish(Name) behavior {execute java {self.emit(Changed.create(name));}}");
         Files.writeString(publisher.getBasedir().toPath().resolve(ModuleDefinition.FILE),"module example.publisher {export events.api.Name;export events.api.Changed;export events.api.Publish;}");
         var eventCompiler=new org.vernac.compiler.pipeline.VernacCompiler();
         var eventSchema=new org.vernac.compiler.persistence.SchemaBuilder(eventCompiler.analyzeProject(publisher.getBasedir().toPath().resolve("src/main/vernac")),org.vernac.compiler.persistence.SchemaModel.empty()).build();
@@ -176,13 +176,13 @@ class TypeModuleExecutionTest {
         Path publisherJar=jar(compile(publisher),"event-publisher");
         var observer=project(root.resolve("event-observer"),"event-observer");observer.setArtifacts(Set.of(artifact(publisherJar,"event-publisher")));
         Path observerSource=observer.getBasedir().toPath().resolve("src/main/vernac/events/observer/model.vernac");Files.createDirectories(observerSource.getParent());
-        Files.writeString(observerSource,"namespace events.observer; import events.api.Changed; synchronous listener Observe on Changed behavior {java imports {org.vernac.maven.ModuleEventProbe;} execute {ModuleEventProbe.observe(event.name().string());}}");
+        Files.writeString(observerSource,"namespace events.observer; import events.api.Changed; synchronous listener Observe on Changed behavior {java imports {org.vernac.maven.ModuleEventProbe;} execute java {ModuleEventProbe.observe(event.name().string());}}");
         Files.writeString(observer.getBasedir().toPath().resolve(ModuleDefinition.FILE),"module example.observer {}");
         Path observerClasses=compile(observer),observerJar=jar(observerClasses,"event-observer");
         assertFalse(Files.readString(observer.getBasedir().toPath().resolve("target/generated-sources/vernac/events/observer/adapter/inbound/event/Observe.java")).contains("@Service"));
         var application=project(root.resolve("events-app"),"events-app");application.setArtifacts(Set.of(artifact(publisherJar,"event-publisher"),artifact(observerJar,"event-observer")));
         Path appSource=application.getBasedir().toPath().resolve("src/main/vernac/app/model.vernac");Files.createDirectories(appSource.getParent());
-        Files.writeString(appSource,"namespace app; import events.api.Name; import events.api.Publish; usecase Forward(Name) uses Publish behavior {execute {self.publish().execute(name);}}");
+        Files.writeString(appSource,"namespace app; import events.api.Name; import events.api.Publish; usecase Forward(Name) uses Publish behavior {execute java {self.publish().execute(name);}}");
         for(boolean active:List.of(false,true)) {
             Files.writeString(application.getBasedir().toPath().resolve("vernac-application.vapplication"),"application app {activate example.publisher;"+(active?"activate example.observer;":"")+"}");
             Path classes=compile(application);ModuleEventProbe.reset();
@@ -218,8 +218,8 @@ class TypeModuleExecutionTest {
         Files.createDirectories(model.getParent());
         Files.writeString(model,"""
             namespace httpdomain;
-            value Title(String) validates {require(!self.string().isBlank(), "Private validation detail");};
-            usecase Echo(Title) returns Title behavior {execute {return title;}}
+            value Title(String) validates {require java (!self.string().isBlank(), "Private validation detail");};
+            usecase Echo(Title) returns Title behavior {execute java {return title;}}
             """);
         Files.writeString(domain.getBasedir().toPath().resolve(ModuleDefinition.FILE),"module example.httpdomain {export httpdomain.Title;export httpdomain.Echo;}");
         Path domainJar=jar(compile(domain),"http-domain");
@@ -326,7 +326,7 @@ class TypeModuleExecutionTest {
         assertTrue(ModuleArtifacts.read(List.of(published)).getFirst().persistent());
         var consumer=project(root.resolve("consumer-contracts"),"consumer-contracts");consumer.setArtifacts(Set.of(artifact(published,"persistent")));
         Path local=consumer.getBasedir().toPath().resolve("src/main/vernac/app/model.vernac");Files.createDirectories(local.getParent());
-        Files.writeString(local,"namespace app; import billing.Reference; import billing.InvoiceId; import billing.InvoiceRepository; value Snapshot(Reference); usecase Lookup(InvoiceId) returns Reference uses InvoiceRepository invoiceRepository behavior {execute {return self.invoiceRepository().byId(invoiceId).reference();}}");
+        Files.writeString(local,"namespace app; import billing.Reference; import billing.InvoiceId; import billing.InvoiceRepository; value Snapshot(Reference); usecase Lookup(InvoiceId) returns Reference uses InvoiceRepository invoiceRepository behavior {execute java {return self.invoiceRepository().byId(invoiceId).reference();}}");
         Files.writeString(consumer.getBasedir().toPath().resolve(ModuleDefinition.FILE),"module example.consumer {export app.Snapshot;export app.Lookup;}");
         Path classes=compile(consumer);
         assertFalse(Files.exists(consumer.getBasedir().toPath().resolve("target/generated-sources/vernac/billing")));

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Document draft</title>
+  <script defer th:src="@{/draft-autosave.js}"></script>
+</head>
+<body>
+  <div data-draft
+       th:attr="data-title-url=@{/drafts/{id}/title/autosave(id=${draft.draftId().value()})},data-notes-url=@{/drafts/{id}/notes/autosave(id=${draft.draftId().value()})}">
+    <p data-draft-status role="status" hidden></p>
+    <a data-draft-reload hidden th:href="@{/drafts/{id}(id=${draft.draftId().value()})}">Open current draft</a>
+    <main th:replace="~{vernac-generated/example/documents/drafts/DraftPage :: content}"></main>
+  </div>
+</body>
+</html>

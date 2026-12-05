@@ -131,7 +131,7 @@ public class VernacCompiler {
         return files;
     }
 
-    private VernacCompilationResult generate(CompilationUnitNode unit) {
+    VernacCompilationResult generate(CompilationUnitNode unit) {
         Path memoryRoot = Path.of(".").toAbsolutePath().normalize();
         var indexed = new VernacProjectLoader().index(memoryRoot,
                 List.of(new VernacSourceFile(memoryRoot.resolve("memory.vernac"), unit)));

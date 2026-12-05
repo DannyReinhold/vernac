@@ -163,20 +163,20 @@ class SemanticAnalyzerTest {
     @Test void shouldRejectDuplicateDependencyNames() {
         assertThatThrownBy(() -> compiler.compileSource("""
             namespace demo; id OrderId;
-            usecase Inner() behavior { execute {} }
-            usecase Outer(OrderId) uses Inner, Inner behavior { execute {} }
+            usecase Inner() behavior { execute java {} }
+            usecase Outer(OrderId) uses Inner, Inner behavior { execute java {} }
             """)).isInstanceOf(SemanticValidationException.class).hasMessageContaining("Duplicate");
     }
     @Test void shouldRejectNonBeanDependency() {
         assertThatThrownBy(() -> compiler.compileSource("""
             namespace demo; id OrderId;
-            usecase Outer(OrderId) uses OrderId dep behavior { execute {} }
+            usecase Outer(OrderId) uses OrderId dep behavior { execute java {} }
             """)).isInstanceOf(SemanticValidationException.class).hasMessageContaining("uses requires");
     }
     @Test void shouldRejectAggregateInTupleReturn() {
         assertThatThrownBy(() -> compiler.compileSource("""
             namespace demo; id OrderId; value Title(String); aggregate Order[OrderId](Title);
-            usecase Outer(OrderId) returns (Order order) behavior { execute { return null; } }
+            usecase Outer(OrderId) returns (Order order) behavior { execute java { return null; } }
             """)).isInstanceOf(SemanticValidationException.class).hasMessageContaining("Usecase inputs/results");
     }
 
@@ -260,7 +260,7 @@ class SemanticAnalyzerTest {
                 .hasMessageContaining("Port signatures require");
         }
         @Test void rejectsAdapterOptionalityMismatch() {
-            assertThatThrownBy(()->compiler.compileSource("namespace example; value Text(String); port P { Text? fetch(); } adapter A implements P { behavior { public Text fetch() { return Text.of(\"x\"); } } }"))
+            assertThatThrownBy(()->compiler.compileSource("namespace example; value Text(String); port P { Text? fetch(); } adapter A implements P { behavior { public Text fetch() java { return Text.of(\"x\"); } } }"))
                 .hasMessageContaining("optionality");
         }
         @Test void rejectsLegacyThrowsSyntax() {
@@ -284,7 +284,7 @@ class SemanticAnalyzerTest {
                 .isInstanceOf(SemanticValidationException.class);
         }
         @Test void acceptsVernacKeywordInNamespace() {
-            assertThat(compiler.compileSource("namespace example.adapter; port P { void run(); } adapter A implements P { behavior { public void run() {} } }").generatedFiles())
+            assertThat(compiler.compileSource("namespace example.adapter; port P { void run(); } adapter A implements P { behavior { public void run() java {} } }").generatedFiles())
                 .anySatisfy(file->assertThat(file.packageName()).isEqualTo("example.adapter.adapter.outbound"));
         }
     }
@@ -381,7 +381,7 @@ class SemanticAnalyzerTest {
                     namespace com.example.domain;
                     value WattHours(int value);
                     
-                    service TariffCalculator behavior { public WattHours calculate(mut WattHours capacity) {
+                    service TariffCalculator behavior { public WattHours calculate(mut WattHours capacity) java {
                         return capacity;
                     } }
                     """;
@@ -398,7 +398,7 @@ class SemanticAnalyzerTest {
                     namespace com.example.domain;
                     value WattHours(int value);
                     
-                    service TariffCalculator behavior { public UnknownType calculate(WattHours capacity) {
+                    service TariffCalculator behavior { public UnknownType calculate(WattHours capacity) java {
                         return capacity;
                     } }
                     """;
@@ -413,7 +413,7 @@ class SemanticAnalyzerTest {
         void shouldRejectJavaKeywordAsServiceName() {
             String dsl = """
                     namespace com.example.domain;
-                    service final behavior { public void run() {} }
+                    service final behavior { public void run() java {} }
                     """;
 
             assertThatThrownBy(() -> compiler.compileSource(dsl))
@@ -476,7 +476,7 @@ class SemanticAnalyzerTest {
             String dsl = """
                     namespace com.example.energy;
                     
-                    synchronous listener Alert on UnknownEvent behavior { execute {} }
+                    synchronous listener Alert on UnknownEvent behavior { execute java {} }
                     """;
 
             assertThatThrownBy(() -> compiler.compileSource(dsl))
@@ -491,8 +491,8 @@ class SemanticAnalyzerTest {
                     namespace com.example.energy;
                     
                     event OrderShipped();
-                    service NotificationPort behavior { public void send() {} }
-                    synchronous listener Alert on OrderShipped uses NotificationPort port1, NotificationPort port1 behavior { execute {} }
+                    service NotificationPort behavior { public void send() java {} }
+                    synchronous listener Alert on OrderShipped uses NotificationPort port1, NotificationPort port1 behavior { execute java {} }
                     """;
 
             assertThatThrownBy(() -> compiler.compileSource(dsl))
@@ -508,7 +508,7 @@ class SemanticAnalyzerTest {
                     
                     port NotificationPort { void notifyUser(); }
                     event OrderShipped();
-                    synchronous listener Alert on OrderShipped behavior { execute {} }
+                    synchronous listener Alert on OrderShipped behavior { execute java {} }
                     """;
 
             assertThat(compiler.compileSource(dsl)).isNotNull();

@@ -90,6 +90,7 @@ class RepositoryQueryPostgresTest {
                     probe.getMethod("usecaseTransaction",DataSource.class).invoke(null,data);
                     probe.getMethod("staleEdit",DataSource.class).invoke(null,data);
                     probe.getMethod("bookingReport",DataSource.class).invoke(null,data);
+                    probe.getMethod("bookingReportEndpoints",DataSource.class).invoke(null,data);
                     probe.getMethod("pagination",DataSource.class).invoke(null,data);
                     probe.getMethod("cursors",DataSource.class).invoke(null,data);
                     probe.getMethod("concurrent",DataSource.class,boolean.class).invoke(null,data,false);
@@ -101,7 +102,7 @@ class RepositoryQueryPostgresTest {
                     probe.getMethod("seedUpgrade",DataSource.class).invoke(null,data);
                     var path = root.resolve("querydemo/model.vernac");
                     Files.writeString(path, Files.readString(path).replace("Stop title must not be empty\");",
-                            "Stop title must not be empty\");\n    require(!self.title().string().equals(\"Legacy\"), \"Retired stop title\");"));
+                            "Stop title must not be empty\");\n    require java (!self.title().string().equals(\"Legacy\"), \"Retired stop title\");"));
                     var tightened = new SchemaBuilder(new VernacCompiler().analyzeProject(root), SchemaModel.empty()).build();
                     assertEquals(schema.fingerprint(), tightened.fingerprint());
                     try (var upgraded = compile(root, "upgraded")) {
@@ -132,7 +133,7 @@ class RepositoryQueryPostgresTest {
         try (var manager = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8);
              var paths = Files.walk(sources)) {
             var files = paths.filter(path -> path.toString().endsWith(".java")).toList();
-            var options = List.of("--release", "21", "-encoding", "UTF-8", "-proc:none",
+            var options = List.of("--release", "25", "-encoding", "UTF-8", "-proc:none",
                     "-classpath", System.getProperty("java.class.path"), "-d", classes.toString());
             assertTrue(compiler.getTask(null, manager, diagnostics, options, null,
                     manager.getJavaFileObjectsFromPaths(files)).call(), () -> diagnostics.getDiagnostics().toString());

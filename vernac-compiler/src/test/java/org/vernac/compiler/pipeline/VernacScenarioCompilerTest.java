@@ -38,7 +38,7 @@ class VernacScenarioCompilerTest {
         Files.writeString(source, """
                 namespace example;
                 id ItemId;
-                usecase Show(ItemId) behavior { execute {} }
+                usecase Show(ItemId) behavior { execute java {} }
                 adapter Pages inbound mvc uses Show {
                     error view "problem";
                     home { GET "/"; render "home"; }
@@ -309,16 +309,16 @@ class VernacScenarioCompilerTest {
         Files.writeString(directory.resolve("tasks.vernac"), """
                 namespace example.domain;
                 id TaskId;
-                value Title(String) validates { require(!self.string().isBlank(), "Blank title"); };
+                value Title(String) validates { require java (!self.string().isBlank(), "Blank title"); };
                 value Status = OPEN | DONE;
-                usecase CurrentStatus() returns Status behavior { execute { return Status.OPEN; } }
+                usecase CurrentStatus() returns Status behavior { execute java { return Status.OPEN; } }
                 aggregate Task[TaskId](Title title, mut Status) behavior {
-                    modify void complete() { self.status(Status.DONE); }
-                    modify void changeFrom(Status previous, Status to) {
+                    modify void complete() java { self.status(Status.DONE); }
+                    modify void changeFrom(Status previous, Status to) java {
                         if (self.status() == previous) self.status(to);
                     }
-                    read Status currentStatus() { return self.status(); }
-                    read Title? maybeTitle() { return Optional.of(self.title()); }
+                    read Status currentStatus() java { return self.status(); }
+                    read Title? maybeTitle() java { return Optional.of(self.title()); }
                 };
                 """);
         return new VernacCompiler().analyzeProject(root);

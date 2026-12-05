@@ -23,9 +23,9 @@ class EnumValueObjectContractTest {
                 id MeineId;
                 value MeinEnum = MeinTyp | MeineId | String | name | values | toString | dbValue
                         | value | custom | Größe | 𐐀name behavior {
-                    public String label() { return self.name(); }
-                    public MeinTyp echo(MeinTyp input) { return input; }
-                    public String number(int input) { return java.lang.String.valueOf(input); }
+                    public String label() java { return self.name(); }
+                    public MeinTyp echo(MeinTyp input) java { return input; }
+                    public String number(int input) java { return java.lang.String.valueOf(input); }
                 };
                 value Other = String | name;
                 value Holder(MeinEnum);
@@ -61,13 +61,13 @@ class EnumValueObjectContractTest {
     @Test void allowsCustomToStringOverloadsAndPreviouslyGeneratedHelperNames() throws Exception {
         var output = InMemoryJavaCompiler.compile(compile("""
                 value Status = PENDING | COMPLETED behavior {
-                    public String toString() { return "status:" + self.name(); }
-                    public String name(int ignored) { return self.name(); }
-                    public String values(int ignored) { return self.name(); }
-                    public String of() { return self.name(); }
-                    public String dbValue() { return "author-defined"; }
-                    public boolean equals(String text) { return self.name().equals(text); }
-                    public int compareTo(int ignored) { return 0; }
+                    public String toString() java { return "status:" + self.name(); }
+                    public String name(int ignored) java { return self.name(); }
+                    public String values(int ignored) java { return self.name(); }
+                    public String of() java { return self.name(); }
+                    public String dbValue() java { return "author-defined"; }
+                    public boolean equals(String text) java { return self.name().equals(text); }
+                    public int compareTo(int ignored) java { return 0; }
                 };
                 """));
         assertTrue(output.success(), output.diagnostics().toString());
@@ -80,29 +80,29 @@ class EnumValueObjectContractTest {
 
     @Test void rejectsActualMethodConflictsAndIncompatibleOverrides() {
         for (String method : List.of(
-                "public String name() { return \"x\"; }",
-                "public int ordinal() { return 0; }",
-                "public int hashCode() { return 0; }",
-                "public String values() { return \"x\"; }",
-                "public Status valueOf(String input) { return A; }",
-                "public String getDeclaringClass() { return \"x\"; }",
-                "public String describeConstable() { return \"x\"; }",
-                "public Status clone() { return this; }",
-                "public void finalize() {}",
-                "public void notify() {}",
-                "public int compareTo(Status other) { return 0; }",
-                "public int compareTo(enums.Status other) { return 0; }",
-                "public int toString() { return 0; }",
-                "private String toString() { return \"x\"; }",
-                "public String? toString() { return Optional.empty(); }")) {
+                "public String name() java { return \"x\"; }",
+                "public int ordinal() java { return 0; }",
+                "public int hashCode() java { return 0; }",
+                "public String values() java { return \"x\"; }",
+                "public Status valueOf(String input) java { return A; }",
+                "public String getDeclaringClass() java { return \"x\"; }",
+                "public String describeConstable() java { return \"x\"; }",
+                "public Status clone() java { return this; }",
+                "public void finalize() java {}",
+                "public void notify() java {}",
+                "public int compareTo(Status other) java { return 0; }",
+                "public int compareTo(enums.Status other) java { return 0; }",
+                "public int toString() java { return 0; }",
+                "private String toString() java { return \"x\"; }",
+                "public String? toString() java { return Optional.empty(); }")) {
             var error = assertThrows(SemanticValidationException.class,
                     () -> compile("value Status = A behavior { " + method + " };"), method);
             assertTrue(error.getMessage().contains("conflicts with"), error.getMessage());
         }
         assertThrows(SemanticValidationException.class, () -> compile("""
                 value Status = A behavior {
-                    public int compare(Status first) { return 0; }
-                    public String compare(enums.Status second) { return "x"; }
+                    public int compare(Status first) java { return 0; }
+                    public String compare(enums.Status second) java { return "x"; }
                 };
                 """));
     }

@@ -8,7 +8,7 @@ aggregate Receipt[ReceiptId](InvoiceId, CustomerName);
 repository ReceiptRepository for Receipt {}
 usecase RecordPurchase(CustomerName) returns InvoiceId
     uses OpenInvoice, ReceiptRepository behavior {
-    execute {
+    execute java {
         var invoiceId = self.openInvoice().execute(customerName);
         self.receiptRepository().save(Receipt.create(invoiceId, customerName));
         return invoiceId;
@@ -18,7 +18,7 @@ usecase RecordPurchase(CustomerName) returns InvoiceId
 // Registered only when the Receipts module is activated; no independent transaction.
 synchronous listener ObserveInvoiceOpened on InvoiceOpened behavior {
     java imports { org.slf4j.LoggerFactory; }
-    execute {
+    execute java {
         LoggerFactory.getLogger("example.receipts.ObserveInvoiceOpened").info(
             "Receipts observed InvoiceOpened {} for {} synchronously", event.eventId(), event.customerName().text());
     }
@@ -31,7 +31,7 @@ repository NotificationRepository for Notification {}
 
 deferred listener NotifyInvoiceOpened on InvoiceOpened uses NotificationRepository behavior {
     java imports { example.receipts.adapter.inbound.event.fixture.DeliveryProbe; }
-    execute {
+    execute java {
         self.notificationRepository().save(Notification.create(event.invoiceId(), event.customerName()));
         DeliveryProbe.afterWrite(event.eventId().toString());
     }

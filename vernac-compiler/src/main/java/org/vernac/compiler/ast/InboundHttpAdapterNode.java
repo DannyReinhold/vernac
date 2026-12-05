@@ -61,16 +61,21 @@ public record InboundHttpAdapterNode(
             Optional<String> contentField,
             Optional<String> attachmentName,
             boolean binary,
-            boolean generated) {
+            boolean generated,
+            boolean fragment) {
+        public String viewName() {
+            return generated && fragment ? template + " :: content" : template;
+        }
+
         public boolean fileResponse() {
             return attachment.isPresent() || attachmentName.isPresent();
         }
     }
 
-    public record ErrorView(Optional<String> template, Optional<String> reload, List<String> fields) {
+    public record ErrorView(Optional<String> template, Optional<String> reload, List<String> fields, boolean fragment) {
         public ErrorView { fields = List.copyOf(fields); }
         public ErrorView(Optional<String> template, Optional<String> reload) {
-            this(template, reload, List.of());
+            this(template, reload, List.of(), false);
         }
     }
 
@@ -141,6 +146,7 @@ public record InboundHttpAdapterNode(
             int status,
             Optional<String> code,
             Optional<String> message,
+            Optional<String> messageKey,
             Optional<ErrorView> view) {
         public ErrorRule(
                 SourceLocation location,
@@ -162,6 +168,7 @@ public record InboundHttpAdapterNode(
                     status,
                     code,
                     message,
+                    Optional.empty(),
                     Optional.empty());
         }
     }

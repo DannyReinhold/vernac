@@ -29,7 +29,7 @@ class EditorValueObjectsTest {
     void inboundDtoEditsReplaceTheLiveRecordShapeWithoutGeneration() throws Exception {
         String text = """
                 value Caption(String);
-                usecase Read() returns Caption behavior {execute {return Caption.of("page");}}
+                usecase Read() returns Caption behavior {execute java {return Caption.of("page");}}
                 adapter Api inbound http uses Read read {
                     base "/api";get {GET "/";execute read {} respond 200 Reply using output;}
                     schema Reply(String text);mapping output: Reply <- Caption {text <- source;}
@@ -49,8 +49,8 @@ class EditorValueObjectsTest {
     void inboundHttpAndMvcUseProductionControllersDtosAndMappingsWithoutOutput() throws Exception {
         var project = model("""
                 id ItemId; value Caption(String);
-                usecase Read() returns Caption behavior {execute {return Caption.of("page");}}
-                usecase Write(Caption) returns ItemId behavior {execute {return ItemId.create();}}
+                usecase Read() returns Caption behavior {execute java {return Caption.of("page");}}
+                usecase Write(Caption) returns ItemId behavior {execute java {return ItemId.create();}}
                 adapter Api inbound http uses Read read, Write write {
                     base "/api/items";
                     get {GET "/"; execute read {} respond 200 Reply using output;}
@@ -93,7 +93,7 @@ class EditorValueObjectsTest {
     void invalidInboundContractIsWithheldWithoutHidingIndependentAdapters() throws Exception {
         var project = model("""
                 value Caption(String);
-                usecase Read() returns Caption behavior {execute {return Caption.of("page");}}
+                usecase Read() returns Caption behavior {execute java {return Caption.of("page");}}
                 adapter Bad inbound http uses Read read {
                     base "/bad";get {GET "/";execute missing {} respond 204;}
                 }
@@ -126,9 +126,9 @@ class EditorValueObjectsTest {
                 adapter LocalNotices implements Notices {
                     schema Payload(String caption);
                     mapping payload: Payload <- Caption { caption <- source.string; }
-                    behavior {public void send(Caption caption) {}}
+                    behavior {public void send(Caption caption) java {}}
                 }
-                synchronous listener Alert on Changed uses TasksRepository behavior {execute {}}
+                synchronous listener Alert on Changed uses TasksRepository behavior {execute java {}}
                 """);
         var api = new EditorValueObjects().build(project);
         assertTrue(api.values().containsKey("model.domain.TasksRepository"), api.values().keySet().toString());
@@ -160,7 +160,7 @@ class EditorValueObjectsTest {
                 value Caption(String);
                 repository Broken for Missing {}
                 port Notices {void send(Caption);}
-                adapter Bad implements Missing {behavior {public void send(Caption caption){}}}
+                adapter Bad implements Missing {behavior {public void send(Caption caption) java {}}}
                 event Changed(Caption);
                 """);
         assertTrue(api.values().containsKey("model.domain.Changed"));
@@ -172,14 +172,14 @@ class EditorValueObjectsTest {
     void servicesEventsPortsAndUsecasesExposeProductionApisWithoutCompanions() throws Exception {
         var project = model("""
                 value Title(String);
-                event Changed(Title) validates { require(!self.title().string().isBlank()); };
+                event Changed(Title) validates { require java (!self.title().string().isBlank()); };
                 port Notifications { void send(Title); }
                 service Policy uses Notifications behavior {
-                    public Title choose(Title title) { self.notifications().send(title); return title; }
+                    public Title choose(Title title) java { self.notifications().send(title); return title; }
                 }
                 usecase Rename(Title? title) returns (Title? title) uses Policy
-                validates { require(self.title().isPresent()); }
-                behavior { execute { return Result.of(title); } }
+                validates { require java (self.title().isPresent()); }
+                behavior { execute java { return Result.of(title); } }
                 """);
         var api = new EditorValueObjects().build(project);
         assertTrue(api.values().containsKey("model.domain.Changed"), api.values().keySet().toString());
@@ -202,8 +202,8 @@ class EditorValueObjectsTest {
     void invalidApplicationSignaturesDoNotHideValidServices() throws Exception {
         var api = view("""
                 value Title(String);
-                service Valid behavior { public Title choose(Title title) { return title; } }
-                usecase Broken(Missing) behavior { execute {} }
+                service Valid behavior { public Title choose(Title title) java { return title; } }
+                usecase Broken(Missing) behavior { execute java {} }
                 event Bad(Missing);
                 """);
         assertTrue(api.values().containsKey("model.domain.Valid"));
@@ -216,7 +216,7 @@ class EditorValueObjectsTest {
     void unsavedValueHasFactoriesGettersAndPublicBehaviorWithoutWritingOutput() throws Exception {
         var api =
                 view(
-                        "value Count(int) behavior {public int doubled(){return"
+                        "value Count(int) behavior {public int doubled() java {return"
                                 + " self.intValue()*2;}};");
         String java = api.values().get("model.domain.Count").javaSource();
         assertTrue(java.contains("public static Count of(int intValue)"));
@@ -230,7 +230,7 @@ class EditorValueObjectsTest {
     void optionalGetterResultAndParameterUseTheSharedContract() throws Exception {
         String java =
                 view("value Text(String? text, int number) behavior {public String?"
-                         + " decorate(String? suffix){return Optional.ofNullable(suffix);}};")
+                         + " decorate(String? suffix) java {return Optional.ofNullable(suffix);}};")
                         .values()
                         .get("model.domain.Text")
                         .javaSource();
@@ -256,7 +256,7 @@ class EditorValueObjectsTest {
                         "value Bad(int?);",
                         "value Bad(int, int);",
                         "value Bad(String toString);",
-                        "value Bad(int) behavior {public Missing result(){return null;}};")) {
+                        "value Bad(int) behavior {public Missing result() java {return null;}};")) {
             var api = view("value Count(int); " + bad);
             assertTrue(api.values().containsKey("model.domain.Count"), bad);
             assertFalse(api.values().containsKey("model.domain.Bad"), bad);
@@ -290,7 +290,7 @@ class EditorValueObjectsTest {
         var changed =
                 view(
                         "value Count(int amount, String? label) behavior {public String"
-                                + " describe(){return self.label().orElse(\"\");}};");
+                                + " describe() java {return self.label().orElse(\"\");}};");
         String java = changed.values().get("model.domain.Count").javaSource();
         assertTrue(java.contains("public int amount()"));
         assertFalse(java.contains("public int intValue()"));
@@ -369,7 +369,7 @@ class EditorValueObjectsTest {
 
     @Test
     void newValidatedValueAlsoSuppliesItsActualReadInterface() throws Exception {
-        var api = view("value Count(int) validates {require(self.intValue() >= 0);};");
+        var api = view("value Count(int) validates {require java (self.intValue() >= 0);};");
         assertTrue(api.values().containsKey("model.domain.Count"));
         assertTrue(
                 api.values()
@@ -418,9 +418,9 @@ class EditorValueObjectsTest {
     void listAndSetViewsKeepTheirDifferentApisAndIndependentBehaviors() throws Exception {
         var api = view("""
             value Name(String) list behavior {
-                public int longest(){return 0;}
+                public int longest() java {return 0;}
             }, set ChosenNames behavior {
-                public boolean accepts(Name name){return true;}
+                public boolean accepts(Name name) java {return true;}
             };
             """);
         String list = api.values().get("model.domain.Names").javaSource();
@@ -440,7 +440,7 @@ class EditorValueObjectsTest {
         var api = view("""
             id ItemId;
             value Name(String) list Names, set BadNames behavior {
-                public Missing broken(){return null;}
+                public Missing broken() java {return null;}
             };
             value State = NEW | NEW;
             """);
@@ -463,7 +463,7 @@ class EditorValueObjectsTest {
 
     @Test
     void enumMethodSignaturesUseTheSameBehaviorContract() throws Exception {
-        var api = view("value State = NEW | DONE behavior {public String label(){return self.name();}};");
+        var api = view("value State = NEW | DONE behavior {public String label() java {return self.name();}};");
         String java = api.values().get("model.domain.State").javaSource();
         assertTrue(java.contains("public enum State"));
         assertTrue(java.contains("NEW"));
@@ -507,12 +507,12 @@ class EditorValueObjectsTest {
             id LineId; id OrderId;
             value Label(String);
             entity Line[LineId](Label label, mut Label? note) behavior {
-                read Label describe(){return self.label();}
-                modify void annotate(Label? note){self.note(note);}
+                read Label describe() java {return self.label();}
+                modify void annotate(Label? note) java {self.note(note);}
             } list Lines, set UniqueLines;
             aggregate Order[OrderId](Label, mut Lines, mut Line? preferred) behavior {
-                read Lines planned(){return self.lines();}
-                modify void replace(Lines lines){self.lines(lines);}
+                read Lines planned() java {return self.lines();}
+                modify void replace(Lines lines) java {self.lines(lines);}
             } list Orders, set SelectedOrders;
             """);
         var api = new EditorValueObjects().build(project);
@@ -555,7 +555,7 @@ class EditorValueObjectsTest {
             "entity Bad[MissingId]() list Bads;",
             "entity Bad[ValidId](Missing field) list Bads;",
             "entity Bad[ValidId](int number) list Bads;",
-            "entity Bad[ValidId]() behavior {public void legacy(){}} list Bads;",
+            "entity Bad[ValidId]() behavior {public void legacy() java {}} list Bads;",
             "aggregate Bad[ValidId](Other child) list Bads;")) {
             var api = view("id ValidId; value Label(String); aggregate Other[ValidId](); " + declaration);
             for (String name : List.of("model.domain.Bad", "model.domain.Bads", "model.domain.access.BadRead",
@@ -570,7 +570,7 @@ class EditorValueObjectsTest {
         var api = view("""
             id LineId;
             entity Line[LineId]() list Lines, set Broken behavior {
-                public Missing rejected(){return null;}
+                public Missing rejected() java {return null;}
             };
             """);
         assertTrue(api.values().containsKey("model.domain.Line"));
@@ -584,8 +584,8 @@ class EditorValueObjectsTest {
         var api = view("""
             id LineId; value Label(String);
             entity Line[LineId](mut Label) behavior {
-                read Label describe(){self.}
-                modify void rename(Label label){self.}
+                read Label describe() java {self.}
+                modify void rename(Label label) java {self.}
             };
             value Broken(Missing);
             """);
@@ -599,12 +599,12 @@ class EditorValueObjectsTest {
         var project = model("""
             id LineId; id OrderId; value Label(String);
             entity Line[LineId](mut Label) behavior {
-                read Label describe(){return self.label();}
-                modify void rename(Label label){self.label(label);}
+                read Label describe() java {return self.label();}
+                modify void rename(Label label) java {self.label(label);}
             } list Lines;
             aggregate Order[OrderId](mut Lines) behavior {
-                modify void add(Line line){self.lines(self.lines().plus(line));}
-                modify void rename(Line line, Label label){line.rename(label);}
+                modify void add(Line line) java {self.lines(self.lines().plus(line));}
+                modify void rename(Line line, Label label) java {line.rename(label);}
             };
             """);
         var api = new EditorValueObjects().build(project);

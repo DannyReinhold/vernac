@@ -40,7 +40,7 @@ class EditorSourceParserTest {
 
     @Test
     void retainsCompleteTypesBeforeAnUnclosedBehavior() throws Exception {
-        var loaded = load(PREFIX + "usecase Broken(Count) behavior { execute { self.");
+        var loaded = load(PREFIX + "usecase Broken(Count) behavior { execute java { self.");
         assertEquals(Set.of("Count"), names(loaded));
         assertFalse(loaded.diagnostics().isEmpty());
     }
@@ -53,7 +53,7 @@ class EditorSourceParserTest {
                 // 🧭 Unicode offsets stay source based.
                 term Count {description "A counter.";}
                 value Count(int) behavior {
-                    public int doubled() { return self.intValue() * 2; }
+                    public int doubled() java { return self.intValue() * 2; }
                 };
                 value Other(Count);
                 value Broken(;
@@ -108,7 +108,7 @@ class EditorSourceParserTest {
         var loaded =
                 load(
                         PREFIX
-                                + "usecase Demo(Count) returns Count behavior {execute {return"
+                                + "usecase Demo(Count) returns Count behavior {execute java {return"
                                 + " count.;}}");
         assertTrue(loaded.diagnostics().isEmpty());
         assertTrue(names(loaded).contains("Demo"));
@@ -183,10 +183,10 @@ class EditorSourceParserTest {
     void smallDeletionsAroundDeclarationsAndBodiesDoNotCrashRecovery() {
         String original =
                 "namespace model; import other.Name; term Count {description \"A counter\";} id"
-                    + " CountId; value Count(int) behavior {public int doubled(){return"
+                    + " CountId; value Count(int) behavior {public int doubled() java {return"
                     + " self.intValue()*2;}}; aggregate Model[CountId](mut Count) behavior {modify"
-                    + " void change(Count count){self.count(count);}}; usecase Demo(Count) returns"
-                    + " Count behavior {execute {return count;}}";
+                    + " void change(Count count) java {self.count(count);}}; usecase Demo(Count) returns"
+                    + " Count behavior {execute java {return count;}}";
         for (int start = 0; start < original.length(); start++) {
             for (int length = 1; length <= Math.min(5, original.length() - start); length++) {
                 String edit = original.substring(0, start) + original.substring(start + length);

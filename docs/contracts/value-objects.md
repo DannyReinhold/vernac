@@ -4,6 +4,23 @@ Status: normative contract for the 0.4.0 language revision. MUST and MUST NOT
 express requirements; implementation verification is tracked separately.
 The runtime exception hierarchy and validation order below are part of this contract.
 
+## Native value behavior
+
+Public value methods use Vernac by default. A method can read its fields
+through `self` and send keyword messages to value objects:
+
+```vernac
+value Count(int) behavior {
+    public int plus(int amount) { return self intValue + amount. }
+    public int increase(int amount) { return self plus: amount. }
+};
+```
+
+Inline Java uses `java { ... }`. An optional result can return `absent`, a value of the element type, or an
+already optional expression. The generated Java result is `Optional<T>`.
+A native private helper receives explicit parameters. Call it with a
+message such as `helper adjust: amount`.
+
 ## Scope
 
 This contract describes ordinary Vernac value objects and their generated Java API.

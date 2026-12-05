@@ -106,7 +106,7 @@ class ModuleAuthorizationPostgresTest extends GeneratedAuthorizationPostgresTest
         assertNotNull(context.getBean("sample.auth.Internal"));
     }
     private static void compile(Path java,Path output,String classpath) throws Exception {
-        var args=new ArrayList<>(List.of("--release","21","-parameters","-g","-classpath",classpath,"-d",output.toString()));
+        var args=new ArrayList<>(List.of("--release","25","-parameters","-g","-classpath",classpath,"-d",output.toString()));
         try(var files=Files.walk(java)){files.filter(p->p.toString().endsWith(".java")).map(Path::toString).forEach(args::add);}
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,args.toArray(String[]::new)));
     }

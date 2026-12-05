@@ -92,7 +92,7 @@ class VernacViewInspectorTest {
                                                 }
                                             }
                                 """);
-        var options = new ArrayList<>(List.of("--release", "21", "-g", "-d", root.toString()));
+        var options = new ArrayList<>(List.of("--release", "25", "-g", "-d", root.toString()));
         for (var source : sources.entrySet()) {
             Path file = root.resolve(source.getKey());
             Files.createDirectories(file.getParent());

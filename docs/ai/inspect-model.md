@@ -1,6 +1,6 @@
 # Find a use case and its tests
 
-Vernac 0.7.0 can inspect the saved model through the CLI or MCP. Start at the
+Inspect the saved model through the CLI or MCP. Start at the
 application root. Use the exact symbol IDs returned by Vernac.
 
 ## CLI for Pi and other shell agents
@@ -68,8 +68,7 @@ result also identifies the operation and parameter types. Validation IDs contain
 a declaration-local ordinal. Refresh them after a source revision changes.
 `validates` points from the rule to the declaration it belongs to. The owning
 declaration lists its rules in `validations` and reports
-`validationAvailability: unavailable` for a dependency built before the validation
-inventory was added. Rebuild such a dependency with 0.7.0 to see exported rules.
+`validationAvailability: unavailable` when a dependency provides no validation inventory.
 Published rule positions are relative to the producer's source root and prefixed
 with `dependency/<module>/`. Edit those rules in the producer checkout.
 

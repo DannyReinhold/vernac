@@ -13,8 +13,8 @@ value PageNumber(int) validates { require self intValue > 0 else InvalidPageNumb
 value TaskCard(TaskId, TaskTitle, TaskStatus) list TaskCards;
 
 aggregate Task[TaskId](TaskTitle, mut TaskStatus) behavior {
-    modify void complete() vernac { self taskStatus = TaskStatus DONE. }
-    modify void reopen() vernac { self taskStatus = TaskStatus OPEN. }
+    modify void complete() { self taskStatus = TaskStatus DONE. }
+    modify void reopen() { self taskStatus = TaskStatus OPEN. }
 } list Tasks;
 
 repository TaskRepository for Task {
@@ -22,28 +22,28 @@ repository TaskRepository for Task {
 }
 
 usecase CreateTask(TaskTitle) returns TaskId uses TaskRepository behavior {
-    execute vernac {
+    execute {
         let task = Task taskTitle: taskTitle taskStatus: (TaskStatus OPEN).
         taskRepository save: task.
         return task id.
     }
 }
 usecase CompleteTask(TaskId) uses TaskRepository behavior {
-    execute vernac {
+    execute {
         let task = taskRepository byId: taskId.
         task complete.
         taskRepository save: task.
     }
 }
 usecase ReopenTask(TaskId) uses TaskRepository behavior {
-    execute vernac {
+    execute {
         let task = taskRepository byId: taskId.
         task reopen.
         taskRepository save: task.
     }
 }
 usecase ReadTasks(PageNumber) returns counted offset TaskCards uses TaskRepository behavior {
-    execute vernac {
+    execute {
         let page = taskRepository latestPage: (pageNumber intValue) size: 12.
         return page collect: [task | TaskCard taskId: (task id) taskTitle: (task taskTitle)
             taskStatus: (task taskStatus)] into: TaskCards.

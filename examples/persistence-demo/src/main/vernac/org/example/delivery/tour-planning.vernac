@@ -4,9 +4,9 @@ service TourPlanning
 behavior {
     public void moveStop(Tour source, Tour target, StopId)
     validates {
-        require(!self.source().id().equals(self.target().id()),
+        require java (!self.source().id().equals(self.target().id()),
                 "Source and target tour must differ");
-    } {
+    } java {
         var stop = source.allStops().by(stopId).orElseThrow();
         source.removeStop(stopId);
         target.addStop(stop);
@@ -16,7 +16,7 @@ behavior {
 usecase MoveStopToTour(TourId sourceTourId, TourId targetTourId, StopId)
     uses TourRepository, TourPlanning
 behavior {
-    execute {
+    execute java {
         var source = self.tourRepository().byId(sourceTourId);
         var target = self.tourRepository().byId(targetTourId);
         self.tourPlanning().moveStop(source, target, stopId);

@@ -92,10 +92,8 @@ public final class InboundMvcGenerator {
                             .build())
                     .returns(VIEW);
             InboundAccessGenerator.requireAuthentication(adapter, page);
-            type.addMethod(page.addStatement("var view = new $T($S)", VIEW, endpoint.view().orElseThrow().template())
-                    .addStatement("view.setStatus($T.valueOf($L))",
-                            ClassName.get("org.springframework.http", "HttpStatusCode"), endpoint.status())
-                    .addStatement("return view")
+            type.addMethod(page.addStatement("return $T.view($S, $L, null, null, $T.empty())",
+                            RESPONSES, endpoint.view().orElseThrow().viewName(), endpoint.status(), INPUTS)
                     .build());
         }
         if (plan.endpoints().isEmpty()) {
@@ -162,6 +160,7 @@ public final class InboundMvcGenerator {
                     new MappingGenerator()
                             .generate(
                                     adapter.name(),
+                                    adapter,
                                     pkg + ".mapping",
                                     unit,
                                     project,
@@ -207,10 +206,19 @@ public final class InboundMvcGenerator {
                         .addMember("method", "$T.$L", annotation("RequestMethod"), source.verb())
                         .addMember("produces", "$S", source.view().map(InboundHttpAdapterNode.View::fileResponse).orElse(false)
                                 ? (source.view().orElseThrow().binary() ? "application/octet-stream" : "text/plain") : "text/html");
+        boolean urlEncodedForm = endpoint.upload() == null
+                && source.bindings().stream().anyMatch(b -> b.kind().equals("form"));
+        boolean handlesMissingContentType = urlEncodedForm
+                && (source.errorRules().stream().anyMatch(rule -> rule.selector().equals("invalidrequest"))
+                    || source.errorImplementation().isEmpty()
+                        && adapter.errorRules().stream().anyMatch(rule -> rule.selector().equals("invalidrequest")));
         if (endpoint.upload() != null)
             mapping.addMember("consumes", "$S", "multipart/form-data");
-        else if (source.bindings().stream().anyMatch(b -> b.kind().equals("form")))
+        else if (urlEncodedForm) {
             mapping.addMember("consumes", "$S", "application/x-www-form-urlencoded");
+            if (handlesMissingContentType)
+                mapping.addMember("consumes", "$S", "application/octet-stream");
+        }
         var contract = AnnotationSpec.builder(ClassName.get("org.vernac.runtime.http.inbound", "MvcFormContract"));
         for (var binding : source.bindings()) {
             if (binding.kind().equals("form") || binding.kind().equals("query"))
@@ -229,6 +237,21 @@ public final class InboundMvcGenerator {
         InboundAccessGenerator.requireAuthentication(adapter, method);
         method.addStatement("var inputs = $T.empty()", INPUTS)
                         .beginControlFlow("try");
+        if (handlesMissingContentType) {
+            // Spring matches a missing Content-Type as application/octet-stream.
+            var nonFormBindings = source.bindings().stream().filter(b -> !b.kind().equals("form")).toList();
+            method.addStatement("var contentType = request.getContentType()")
+                    .beginControlFlow("if (contentType == null)")
+                    .addStatement("inputs = $T.capture(request, $L)", INPUTS,
+                            bindings(nonFormBindings, Map.of(), adapter.name() + "." + source.name()))
+                    .addStatement("throw new $T($S)",
+                            ClassName.get("org.vernac.runtime.http.inbound", "WireValueException"), "Content-Type")
+                    .endControlFlow()
+                    .beginControlFlow("if ($1T.APPLICATION_OCTET_STREAM.includes($1T.parseMediaType(contentType)))",
+                            ClassName.get("org.springframework.http", "MediaType"))
+                    .addStatement("return $T.unsupportedMediaType()", RESPONSES)
+                    .endControlFlow();
+        }
         method.addStatement("inputs = $T.capture(request, $L)", INPUTS, bindings(source.bindings(), endpoint.rows(), adapter.name() + "." + source.name()))
                 .addStatement("return __$N(inputs, request)", source.name())
                 .nextControlFlow("catch ($T error)", Exception.class)
@@ -404,7 +427,7 @@ public final class InboundMvcGenerator {
             method.addStatement(
                     "return $T.view($S, $L, $L, $L, inputs)",
                     RESPONSES,
-                    view.template(),
+                    view.viewName(),
                     source.status(),
                     view.modelName().map(s -> CodeBlock.of("$S", s)).orElse(CodeBlock.of("null")),
                     model);
@@ -540,16 +563,18 @@ public final class InboundMvcGenerator {
             InboundHttpAdapterNode adapter,
             List<InboundHttpAdapterNode.ErrorRule> rules,
             ResolvedProject project) {
-        for (var rule : rules) {
+        for (var rule : InboundErrorConditions.ordered(rules)) {
             method.beginControlFlow("if ($L)", InboundErrorConditions.condition(rule, project));
             CodeBlock reply =
                     rule.code().isPresent()
                             ? CodeBlock.of(
-                                    "new $T($L, $S, $S)",
+                                    "new $T($L, $S, $L)",
                                     ERRORS.nestedClass("Reply"),
                                     rule.status(),
                                     rule.code().get(),
-                                    rule.message().orElseThrow())
+                                    rule.messageKey().map(key -> CodeBlock.of("$T.publicMessage(request, $S, $S)",
+                                            RESPONSES, key, rule.message().orElseThrow()))
+                                            .orElseGet(() -> CodeBlock.of("$S", rule.message().orElseThrow())))
                             : CodeBlock.of("$T.withStatus(error, $L)", ERRORS, rule.status());
             var reload = rule.view().flatMap(InboundHttpAdapterNode.ErrorView::reload);
             if (reload.isPresent()) {

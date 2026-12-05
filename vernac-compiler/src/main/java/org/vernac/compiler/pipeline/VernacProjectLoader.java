@@ -97,6 +97,15 @@ public final class VernacProjectLoader {
     private record ParseRevision(VernacProject project, Map<Path, ParsedSource> entries,
                                  ParseStatistics statistics) { }
 
+    static List<Path> sourceFiles(Path root) throws IOException {
+        try (var files = Files.walk(root)) {
+            return files.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    .filter(path -> path.getFileName().toString().endsWith(".vernac"))
+                    .sorted()
+                    .toList();
+        }
+    }
+
     private ParseRevision loadSources(Path sourceRoot, Map<Path, String> snapshots,
             List<CompilerDiagnostic> diagnostics, boolean editorRecovery, Map<Path, ParsedSource> previous,
             boolean includeDisk) throws IOException {
@@ -114,11 +123,7 @@ public final class VernacProjectLoader {
         }
         Set<Path> paths = new TreeSet<>(overlays.keySet());
         if (includeDisk && Files.isDirectory(root)) {
-            try (var files = Files.walk(root)) {
-                files.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
-                        .filter(path -> path.getFileName().toString().endsWith(".vernac"))
-                        .forEach(paths::add);
-            }
+            paths.addAll(sourceFiles(root));
         }
         List<VernacSourceFile> sources = new ArrayList<>();
         Map<Path, ParsedSource> entries = previous == null ? null : new HashMap<>();
@@ -232,6 +237,7 @@ public final class VernacProjectLoader {
 
     private Declaration describe(TopLevelDefinition definition) {
         return switch (definition) {
+            case CollectionDeclaration node -> throw new IllegalArgumentException("Collections are registered through their element declaration");
             case IdDeclarationNode node -> new Declaration(node.name(), TypeSymbol.Kind.ID);
             case ValueObjectNode node -> new Declaration(node.name(), node.isEnum()
                     ? TypeSymbol.Kind.ENUM : TypeSymbol.Kind.VALUE_OBJECT);

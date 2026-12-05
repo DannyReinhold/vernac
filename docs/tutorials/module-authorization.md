@@ -31,7 +31,7 @@ usecase PrepareExport(InvoiceId) returns InvoiceId
         permission InvoicePermissions.EXPORT on invoiceId;
     }
 behavior {
-    execute { return invoiceId; }
+    execute java { return invoiceId; }
 }
 ```
 
@@ -72,7 +72,7 @@ usecase RequestExport(InvoiceId) returns InvoiceId
     requires permission InvoicePermissions.EXPORT on invoiceId
     uses PrepareExport prepareExport
 behavior {
-    execute { return self.prepareExport().execute(invoiceId); }
+    execute java { return self.prepareExport().execute(invoiceId); }
 }
 ```
 

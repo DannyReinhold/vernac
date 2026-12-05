@@ -23,32 +23,41 @@ class ValidationSourceMapTest {
                 namespace example.checks;
                 // 🧭 code points before source positions
                 value Name(String) validates {
-                    require(
+                    require java (
                         !self.string().isBlank(),
                         "A name is required"
                     );
-                    require(self.string().length() < 40, "Too long");
+                    require java (self.string().length() < 40, "Too long");
                 };
                 id ParcelId;
                 entity Parcel[ParcelId](mut Name) validates {
-                    require(self.name().string().length() > 1, "Too short");
+                    require java (self.name().string().length() > 1, "Too short");
                 };
                 id ShipmentId;
                 aggregate Shipment[ShipmentId](Name, Parcel) validates {
-                    require(self.name().string().length() > 1, "Too short");
+                    require java (self.name().string().length() > 1, "Too short");
                 };
                 usecase Check(Name) returns Name validates {
-                    require(self.name().string().length() > 1, "Too short");
-                } behavior { execute { return name; } }
+                    require java (self.name().string().length() > 1, "Too short");
+                } behavior { execute java { return name; } }
                 service Policy behavior {
-                    private Name helper(Name name) { return name; }
+                    private Name helper(Name name) java { return name; }
                     public Name check(Name name)
-                    validates { require(self.name().string().length() > 1, "Too short"); } {
+                    validates { require (!(name string isBlank)) else BLANK_NAME. } java {
                         return helper(name);
                     }
                     public Name check(Name first, Name second)
-                    validates { require(!self.first().equals(self.second()), "Different names required"); } {
+                    validates { require (!(first string isBlank)) else BLANK_FIRST. } java {
                         return first;
+                    }
+                }
+                port Archive { Name save(Name name); }
+                adapter ArchiveAdapter implements Archive {
+                    behavior {
+                        public Name save(Name name)
+                        validates { require (!(name string isBlank)) else BLANK_ARCHIVE_NAME. } java {
+                            return name;
+                        }
                     }
                 }
                 """
@@ -59,7 +68,7 @@ class ValidationSourceMapTest {
                 result.debugMap().entries().stream()
                         .filter(e -> e.javaClass().contains(".__VernacValidation_"))
                         .toList();
-        assertEquals(7, entries.size(), "Exactly one breakpoint entry per require");
+        assertEquals(8, entries.size(), "Exactly one breakpoint entry per require");
         assertEquals(
                 Set.of("validate1", "validate2"),
                 new HashSet<>(
@@ -68,12 +77,12 @@ class ValidationSourceMapTest {
                                 .map(BehaviorSourceMap.Entry::method)
                                 .toList()));
         assertEquals(
-                5, entries.stream().map(BehaviorSourceMap.Entry::javaClass).distinct().count());
+                6, entries.stream().map(BehaviorSourceMap.Entry::javaClass).distinct().count());
         assertEquals(
-                7,
+                8,
                 entries.stream().map(e -> e.javaClass() + ":" + e.javaLine()).distinct().count());
         for (var entry : entries) {
-            assertTrue(text.lines().toList().get(entry.sourceLine() - 1).contains("require("));
+            assertTrue(text.lines().toList().get(entry.sourceLine() - 1).contains("require "));
             String java =
                     result.generatedFiles().stream()
                             .filter(
@@ -104,7 +113,7 @@ class ValidationSourceMapTest {
         Files.writeString(
                 source,
                 "namespace example.checks; value Name(String) validates {"
-                    + " require(!self.string().isBlank(), \"Nonempty\"); };");
+                    + " require java (!self.string().isBlank(), \"Nonempty\"); };");
         var compiler = new VernacCompiler();
         var resolved = compiler.analyzeProject(root);
         var generated =

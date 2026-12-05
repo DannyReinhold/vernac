@@ -63,7 +63,7 @@ class ValidationDebugExecutionTest {
         var target = entries.getFirst();
         var original =
                 Files.readAllLines(example.resolve("src/main/vernac").resolve(target.source()));
-        assertTrue(original.get(target.sourceLine() - 1).contains("require("));
+        assertTrue(original.get(target.sourceLine() - 1).contains("require java ("));
         Path generated = root.resolve("java");
         result.writeTo(generated);
         Path classes = Files.createDirectories(root.resolve("classes"));
@@ -71,7 +71,7 @@ class ValidationDebugExecutionTest {
                 new ArrayList<>(
                         List.of(
                                 "--release",
-                                "21",
+                                "25",
                                 "-g",
                                 "-proc:none",
                                 "-classpath",

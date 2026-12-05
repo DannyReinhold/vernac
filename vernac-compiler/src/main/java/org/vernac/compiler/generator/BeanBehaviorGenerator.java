@@ -86,6 +86,7 @@ final class BeanBehaviorGenerator {
         new BehaviorGenerator().addBodyImports(impl, owner, service.javaImports(), unit, project, bodies);
         List<JavaFile> files = new ArrayList<>();
         int index = 0;
+        int nativeProgram = 0;
         for (var operation : service.methods()) {
             var method = operation.method();
             boolean exposed = method.accessModifier().equals("public");
@@ -94,7 +95,10 @@ final class BeanBehaviorGenerator {
             if (exposed) implementation.addParameter(access, "self");
             else implementation.addModifiers(Modifier.PRIVATE);
             for (var parameter : method.parameters()) implementation.addParameter(parameter(parameter.type(), project), parameter.name());
-            if (method.implementation().isPresent()) {
+            if (!method.nativeBody().isEmpty()) {
+                NativeValidationCompiler.emitBody(implementation, impl, owner, adapter == null ? service : adapter,
+                        method, nativeProgram++, project);
+            } else if (method.implementation().isPresent()) {
                 String arguments = "self" + (method.parameters().isEmpty() ? "" : ", " + names(method));
                 implementation.addStatement((result.equals(TypeName.VOID) ? "" : "return ") + "$L.$N($L)",
                         org.vernac.compiler.util.JavaImplementations.resolve(method.implementation().get(), service.javaImports(), owner.packageName()), method.name(), arguments);
@@ -139,18 +143,36 @@ final class BeanBehaviorGenerator {
         var validation = TypeSpec.classBuilder("__VernacValidation_" + service.name()).addModifiers(Modifier.FINAL).addAnnotation(NullMarked.class)
                 .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
         boolean hasValidation = false;
+        int nativeIndex = 0;
         for (int i = 0; i < service.methods().size(); i++) {
             var operation = service.methods().get(i);
             if (operation.validations().isEmpty()) continue;
             hasValidation = true;
             var validate = MethodSpec.methodBuilder("validate" + i).addModifiers(Modifier.STATIC).addParameter(access.nestedClass("Input" + i), "self");
-            for (var rule : operation.validations()) validate.beginControlFlow("if ($L)", ConditionUtils.negate(rule.condition()))
-                    .addStatement("throw new $T($S)", DomainValidationException.class, rule.message().isBlank() ? service.name() + "." + operation.method().name() + ": precondition failed" : rule.message()).endControlFlow();
+            var compiler = new NativeValidationCompiler(service, project, operation.method().parameters());
+            for (var rule : operation.validations()) {
+                if (rule.nativeRule().isPresent()) {
+                    var nativeRule = rule.nativeRule().orElseThrow();
+                    String field = "nativeRule" + nativeIndex++;
+                    validation.addField(FieldSpec.builder(
+                                    ParameterizedTypeName.get(ClassName.get(NativeValidation.Expression.class), access.nestedClass("Input" + i)),
+                                    field, Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                            .initializer(compiler.compile(nativeRule.predicate())).build());
+                    validate.beginControlFlow("if (!(boolean) $N.evaluate(self))", field)
+                            .addStatement("throw new $T($S)", NativeValidation.Rejection.class, nativeRule.rejection())
+                            .endControlFlow();
+                } else {
+                    validate.beginControlFlow("if ($L)", ConditionUtils.negate(rule.condition()))
+                            .addStatement("throw new $T($S)", DomainValidationException.class,
+                                    rule.message().isBlank() ? service.name() + "." + operation.method().name() + ": precondition failed" : rule.message())
+                            .endControlFlow();
+                }
+            }
             validation.addMethod(validate.build());
         }
         if (hasValidation) {
             new BehaviorGenerator().addBodyImports(validation, owner, service.javaImports(), unit, project, service.methods().toString());
-            if(adapter == null) BehaviorGenerator.addDebugFingerprint(validation,file(owner.packageName(),validation),unit,project);
+            BehaviorGenerator.addDebugFingerprint(validation, file(owner.packageName(), validation), unit, project);
             files.add(file(owner.packageName(), validation));
         }
         bean.addType(delegate.build());

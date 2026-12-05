@@ -47,7 +47,7 @@ final class WarmWorkspace {
     private static final int START_MILLIS = 10_000;
     private static final int REPLY_MILLIS = 60_000;
     private static final int MAX_REPLY = 16 * 1024 * 1024;
-    private static final String PROTOCOL = "vernac-workspace-v5";
+    private static final String PROTOCOL = "vernac-workspace-v8";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HexFormat HEX = HexFormat.of();
 
@@ -125,7 +125,13 @@ final class WarmWorkspace {
     private static Path directory(Path root, String profile) throws IOException {
         var key = new StringBuilder(PROTOCOL).append('\n').append(root).append('\n').append(profile)
                 .append('\n').append(System.getProperty("java.home")).append('\n').append(Runtime.version());
-        for (Path entry : ScenarioDaemonLauncher.classpath()) {
+        var project = MavenScenarioClasspath.read(root);
+        var roots = project.sourceRoots(root);
+        key.append("\nmain:").append(roots.main()).append("\ntests:").append(roots.tests());
+        for (var output : project.outputs(root)) key.append("\noutput:").append(output);
+        var effective = java.util.stream.Stream.concat(project.classpath().stream(),
+                ScenarioDaemonLauncher.classpath().stream()).distinct().toList();
+        for (Path entry : effective) {
             key.append('\n').append(entry.toAbsolutePath().normalize());
             if (Files.isRegularFile(entry))
                 key.append('\n').append(Files.size(entry)).append('\n').append(Files.getLastModifiedTime(entry));
@@ -300,7 +306,8 @@ final class WarmWorkspace {
 
     private static void serve(ServerSocket server, Endpoint endpoint, Path root, String profile) throws IOException {
         ScenarioWorkspace workspace = null;
-        var executor = ScenarioDaemonLauncher.executor(root, ScenarioDaemonLauncher.classpath());
+        var project = MavenScenarioClasspath.read(root);
+        var executor = ScenarioDaemonLauncher.executor(root, ScenarioDaemonLauncher.classpath(), project);
         Map<Path, ProjectOutput> previousOutputs = null;
         long revisionBase = 0;
         boolean changedOutputs = false;
@@ -335,13 +342,13 @@ final class WarmWorkspace {
                 Object reply;
                 try {
                     if (workspace == null) {
-                        workspace = ScenarioWorkspace.openSaved(root, executor, profile);
+                        workspace = ScenarioWorkspace.openSaved(root, executor, profile, project);
                     } else {
                         try {
                             workspace.refreshSavedSources(workspace.revision());
                         } catch (ScenarioWorkspace.ConfigurationChanged change) {
                             long revision = Math.addExact(revisionBase, workspace.revision());
-                            workspace = ScenarioWorkspace.openSaved(root, executor, profile);
+                            workspace = ScenarioWorkspace.openSaved(root, executor, profile, project);
                             executor.invalidate();
                             revisionBase = Math.incrementExact(revision);
                         }
@@ -349,7 +356,7 @@ final class WarmWorkspace {
                     if (request.operation().equals("check")) {
                         var check = workspace.check(workspace.revision());
                         reply = Map.of("revision", Math.addExact(revisionBase, check.revision()),
-                                "valid", check.valid(), "diagnostics", check.diagnostics());
+                                "valid", check.valid(), "phase", "model", "diagnostics", check.diagnostics());
                     } else if (request.operation().equals("inspect")) {
                         var query = JSON.readTree(request.scenario());
                         long revision = workspace.revision();
@@ -357,7 +364,7 @@ final class WarmWorkspace {
                         inspection.put("revision", Math.addExact(revisionBase, revision));
                         reply = inspection;
                     } else {
-                        var outputs = projectOutputs(root);
+                        var outputs = projectOutputs(project.outputs(root));
                         if (previousOutputs != null && !Objects.equals(outputs, previousOutputs)) {
                             executor.invalidate();
                             changedOutputs = true;
@@ -377,6 +384,9 @@ final class WarmWorkspace {
                 } catch (IllegalArgumentException failure) {
                     reply = Map.of("error", request.operation().equals("inspect") ? "invalid_request" : "execution_error",
                             "message", String.valueOf(failure.getMessage()));
+                } catch (InProcessScenarioExecutor.CompilationFailure failure) {
+                    reply = Map.of("error", "scenario_compilation_failed", "phase", failure.phase(), "message", failure.explanation(profile),
+                            "diagnostics", failure.diagnostics());
                 } catch (IOException | RuntimeException failure) {
                     reply = Map.of("error", "execution_error", "message", String.valueOf(failure.getMessage()));
                 }
@@ -396,9 +406,9 @@ final class WarmWorkspace {
 
     private record ProjectOutput(FileTime modified, long size, Object fileKey) { }
 
-    private static Map<Path, ProjectOutput> projectOutputs(Path root) throws IOException {
+    private static Map<Path, ProjectOutput> projectOutputs(List<Path> directories) throws IOException {
         var outputs = new HashMap<Path, ProjectOutput>();
-        for (var directory : List.of(root.resolve("target/classes"), root.resolve("target/test-classes"))) {
+        for (var directory : directories) {
             if (!Files.isDirectory(directory)) continue;
             try (var files = Files.walk(directory)) {
                 for (Path path : files.toList()) {

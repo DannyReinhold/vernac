@@ -36,8 +36,8 @@ abstract class ModuleMigrationFixture {
     protected boolean upgraded,durable,tenant,parallel,unique;
     protected Published publish(String folder,String text,String exports) throws Exception {
         Path sourceRoot=root.resolve(folder+"/src/main/vernac"),source=sourceRoot.resolve("db/"+folder+"/model.vernac");Files.createDirectories(source.getParent());Files.writeString(source,text);
-        if(durable && folder.equals("required"))text=text.replace("event Started(RootId);","recorded event Started(RootId);\ndeferred listener AuditStarted on Started uses RootRepository behavior {execute {self.rootRepository().byId(event.rootId());}} ");
-        if(durable && folder.equals("dependent"))text=text.replace("namespace db.dependent;","namespace db.dependent; import db.required.Started;")+"\ndeferred listener DeliverStarted on Started uses ReceiptRepository behavior {java imports {org.vernac.maven.ModuleDeferredEventProbe;} execute {self.receiptRepository().save(Receipt.create(Name.of(\"delivered\")));ModuleDeferredEventProbe.afterWrite();}}";
+        if(durable && folder.equals("required"))text=text.replace("event Started(RootId);","recorded event Started(RootId);\ndeferred listener AuditStarted on Started uses RootRepository behavior {execute {let root = rootRepository byId: (event rootId).}} ");
+        if(durable && folder.equals("dependent"))text=text.replace("namespace db.dependent;","namespace db.dependent; import db.required.Started;")+"\ndeferred listener DeliverStarted on Started uses ReceiptRepository behavior {java imports {org.vernac.maven.ModuleDeferredEventProbe;} execute java {self.receiptRepository().save(Receipt.create(Name.of(\"delivered\")));ModuleDeferredEventProbe.afterWrite();}}";
         if (upgraded) text=text.replace("value Name(String text, String? alias);", "value Name(String text, String? alias, String origin);");
         if (unique) text = text.replace("value Name(String text, String? alias);", "value Name(String text);")
                 .replace("aggregate Root[RootId](Name,", "aggregate Root[RootId](unique Name,");
@@ -76,13 +76,13 @@ abstract class ModuleMigrationFixture {
             repository RootRepository for Root {}
             event Started(RootId);
             synchronous listener CheckStarted on Started uses RootRepository behavior {
-                execute {
+                execute java {
                     if (self.rootRepository().byId(event.rootId()).name().text().equals("reject"))
                         throw new org.vernac.runtime.DomainValidationException("Synchronous receiver rejected the root");
                 }
             }
             usecase Start(Name) returns RootId uses RootRepository rootRepository behavior {
-                execute {var root=Root.create(name,Children.empty());self.rootRepository().save(root);self.emit(Started.create(root.id()));return root.id();}
+                execute java {var root=Root.create(name,Children.empty());self.rootRepository().save(root);self.emit(Started.create(root.id()));return root.id();}
             }
             ""","export db.required.RootId;export db.required.Name;export db.required.Start;export db.required.Started;");
         var second=publish("dependent","""
@@ -91,10 +91,10 @@ abstract class ModuleMigrationFixture {
             id ReceiptId; aggregate Receipt[ReceiptId](Name);
             repository ReceiptRepository for Receipt {}
             usecase Submit(Name) returns RootId uses Start start, ReceiptRepository receiptRepository behavior {
-                execute {var id=self.start().execute(name);self.receiptRepository().save(Receipt.create(name));return id;}
+                execute java {var id=self.start().execute(name);self.receiptRepository().save(Receipt.create(name));return id;}
             }
             usecase Reject(Name) uses Start start, ReceiptRepository receiptRepository behavior {
-                execute {self.start().execute(name);self.receiptRepository().save(Receipt.create(name));throw new IllegalStateException("fixture rollback");}
+                execute java {self.start().execute(name);self.receiptRepository().save(Receipt.create(name));throw new IllegalStateException("fixture rollback");}
             }
             ""","export db.dependent.Submit;export db.dependent.Reject;");
         ModuleContracts.checkDependencies(descriptors);
@@ -112,14 +112,14 @@ abstract class ModuleMigrationFixture {
                 + "aggregate Application[ApplicationId](Name); repository ApplicationRepository for Application {}";
         if (tenant) model = model.replace("aggregate ", "tenant aggregate ") + """
                 usecase Purchase(Name) returns RootId uses Submit submit, ApplicationRepository applicationRepository behavior {
-                    execute {
+                    execute java {
                         var id = self.submit().execute(name);
                         self.applicationRepository().save(Application.create(name));
                         return id;
                     }
                 }
                 usecase RejectPurchase(Name) uses Reject reject, ApplicationRepository applicationRepository behavior {
-                    execute {
+                    execute java {
                         self.applicationRepository().save(Application.create(name));
                         self.reject().execute(name);
                     }
@@ -146,7 +146,7 @@ abstract class ModuleMigrationFixture {
     }
 
     private void compileFixtures() throws Exception {
-        var arguments = new ArrayList<>(List.of("--release", "21", "-proc:none", "-classpath", System.getProperty("java.class.path"), "-d", resources.toString()));
+        var arguments = new ArrayList<>(List.of("--release", "25", "-proc:none", "-classpath", System.getProperty("java.class.path"), "-d", resources.toString()));
         for (Path java : javaSources) try (var paths = Files.walk(java)) {
             paths.filter(p -> p.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add);
         }

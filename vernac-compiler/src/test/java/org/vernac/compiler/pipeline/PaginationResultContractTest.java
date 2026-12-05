@@ -17,23 +17,23 @@ class PaginationResultContractTest {
     @Test void resultTypesAreExplicitAndUseValueListsRatherThanAggregateGraphs() {
         var result=new VernacCompiler().compileSource(BASE+"""
             usecase Board() returns (Title, counted offset Titles open, offset Titles closed, cursor Titles activity)
-                behavior { execute { throw new UnsupportedOperationException(); } }
-            usecase Single() returns cursor Titles behavior { execute { throw new UnsupportedOperationException(); } }
+                behavior { execute java { throw new UnsupportedOperationException(); } }
+            usecase Single() returns cursor Titles behavior { execute java { throw new UnsupportedOperationException(); } }
             """);
         String java=result.generatedFiles().stream().map(Object::toString).reduce("",String::concat);
         assertTrue(java.contains("CountedOffsetPage<Title, Titles> open"));
         assertTrue(java.contains("OffsetPage<Title, Titles> closed"));
         assertTrue(java.contains("CursorPage<Title, Titles> activity"));
         assertFalse(java.contains("Object open"));
-        reject("usecase Bad() returns offset SelectedTitles behavior {execute {}}","declared list");
-        reject("usecase Bad() returns offset Issues behavior {execute {}}","project aggregates first");
-        reject("usecase Bad() returns cursor Title behavior {execute {}}","declared list");
-        reject("usecase Bad() returns cursor Titles? behavior {execute {}}","must be required");
-        reject("usecase Bad() returns (offset Titles, cursor Titles) behavior {execute {}}","titles");
-        reject("usecase Bad() returns (mut offset Titles page) behavior {execute {}}","cannot declare mut");
+        reject("usecase Bad() returns offset SelectedTitles behavior {execute java {}}","declared list");
+        reject("usecase Bad() returns offset Issues behavior {execute java {}}","project aggregates first");
+        reject("usecase Bad() returns cursor Title behavior {execute java {}}","declared list");
+        reject("usecase Bad() returns cursor Titles? behavior {execute java {}}","must be required");
+        reject("usecase Bad() returns (offset Titles, cursor Titles) behavior {execute java {}}","titles");
+        reject("usecase Bad() returns (mut offset Titles page) behavior {execute java {}}","cannot declare mut");
     }
     @Test void dtoMappingsPreserveTheVariantAndCannotDiscardMetadataImplicitly() {
-        String usecase="usecase Board() returns (counted offset Titles page) behavior {execute {throw new UnsupportedOperationException();}} ";
+        String usecase="usecase Board() returns (counted offset Titles page) behavior {execute java {throw new UnsupportedOperationException();}} ";
         String adapter="adapter Api inbound http uses Board board {base \"/\"; get {GET \"/\"; execute board {} respond 200 Reply using output;} ";
         reject(usecase+adapter+"schema Reply(offset list<String> page); mapping output: Reply <- Board.Result {page <- source.page;} }","No exact conversion");
         reject(usecase+adapter+"schema Reply(list<String> page); mapping output: Reply <- Board.Result {page <- source.page;} }","No exact conversion");

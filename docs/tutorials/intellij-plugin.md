@@ -32,19 +32,20 @@ implementation.
 The plugin and the Maven compiler have different responsibilities: the plugin helps you edit models; the Maven build
 generates and compiles Java sources. Editor diagnostics do not replace a successful build or application tests.
 
-## What's new in 0.7.0
+## What's new in 0.9.0
 
-Native Vernac bodies and validations support typed completion for keyword
-messages and field paths, navigation to declarations and local bindings,
-formatting and diagnostics in unsaved buffers.
+Vernac is the default for executable model logic, including validations,
+behaviors and computed mappings. The editor supports typed keyword messages,
+optional assignments, navigation and diagnostics in unsaved buffers. Use an
+explicit `java` block for embedded Java.
 
 To run warm tests from the IDE:
 
-1. Extract the matching 0.7.0 CLI distribution. Set `VERNAC_HOME` to its root
+1. Extract the matching 0.9.0 CLI distribution. Set `VERNAC_HOME` to its root
    directory, one level above `bin`, in the environment that launches IntelliJ.
-2. Set `VERNAC_TEST_PROFILE` when you need `mvc` or `postgres`. Compile Spring
-   test fixtures first and set `VERNAC_PROJECT_CLASSPATH` when they need external
-   dependencies. Restart IntelliJ after changing its environment.
+2. Set `VERNAC_TEST_PROFILE` when you need `mvc` or `postgres`. Run the project’s Maven
+   `test-compile` to prepare Spring fixtures and the Maven classpath metadata.
+   Restart IntelliJ after changing its environment.
 3. Choose **Tools → Vernac → Run Warm Tests**. Enter a fully qualified scenario
    ID such as `example.documents.DocumentRules.rejectsBlankRename`, or leave it
    blank to run affected scenarios. The action saves documents first.
@@ -53,12 +54,12 @@ The warm process starts automatically. Run the CLI or MCP against the same
 workspace, profile, JDK and fixture classpath to share it. The bundled server
 provides editing features when `VERNAC_HOME` is unset.
 
-[Release notes](../maintainers/releases/0.7.0.md) ·
+[Release notes](../maintainers/releases/0.9.0.md) ·
 [Work with AI coding agents](../ai/work-with-agents.md)
 
 ## 1. Prepare your environment
 
-Use the **0.7.0 plugin** for the features on this page. Match its compiler/runtime version, and
+Use the **0.9.0 plugin** for the features on this page. Match its compiler/runtime version, and
 check the packaged descriptor for IDE compatibility.
 
 - Use a compatible IntelliJ IDEA installation. The current plugin descriptor requires build `262.10968.63` or newer and declares no upper build limit.
@@ -67,21 +68,24 @@ check the packaged descriptor for IDE compatibility.
   does not download a new JDK for you.
 - Allow internet access for the initial Maven Wrapper and dependency downloads.
 
-### Released plugin versus a source build
+### Local 0.9.0 release candidate
 
-A 0.7.0 release plugin selects matching 0.7.0 Maven artifacts.
-They are downloaded from Central; building the Vernac repository is unnecessary.
-Before that release is published, use the source-build route below instead.
-
-A development plugin built from this checkout uses **0.7.0-SNAPSHOT**. Install its
-matching artifacts from the repository root first:
+On `feature/0.9.0`, check `mvn -v` for JDK 25 and Maven 3.9.x. Run from
+the repository root:
 
 ```shell
-mvn clean install
+mvn -B -ntp -Pcli-distribution clean install
 ```
 
-Use JDK 25 and check `mvn -version`. The generated application still targets Java
-21. Installing the IDE plugin bundles its language server, not Maven artifacts.
+This installs the matching 0.9.0 artifacts in your local Maven repository,
+which the project wizard will use before Central publication. Use the same
+local Maven repository in IntelliJ. The clean build removes older files in
+each reactor module’s `target` directory. Install
+`vernac-intellij/target/vernac-intellij-0.9.0-plugin.zip` and extract
+`vernac-compiler/target/vernac-0.9.0-cli.zip` for warm tests. Generated
+applications also target Java 25.
+
+After publication, Maven can download the corresponding artifacts from Central.
 
 ## 2. Install the plugin
 
@@ -93,7 +97,7 @@ For a local development build or a verified release ZIP:
 
 1. Open **Settings → Plugins** and the gear menu.
 2. Choose **Install Plugin from Disk…**.
-3. Select the `vernac-intellij/target/*-plugin.zip` produced by the build, not a JAR.
+3. Select the `vernac-intellij-0.9.0-plugin.zip` produced by the build.
 4. Restart if requested and confirm Vernac is enabled.
 
 No separate language-server installation or LSP4IJ configuration is required. If
@@ -482,7 +486,7 @@ Add an ordinary VO to a namespace already used by your project. For example:
 ```vernac
 namespace example.live;
 value DraftCount(int) validates {
-    require(self.intValue() >= 0, "Count must not be negative");
+    require java (self.intValue() >= 0, "Count must not be negative");
 };
 ```
 
@@ -603,10 +607,10 @@ namespace example.live;
 value Caption(String);
 event CaptionSelected(Caption);
 service CaptionPolicy behavior {
-    public Caption choose(Caption caption) { return caption; }
+    public Caption choose(Caption caption) java { return caption; }
 }
 usecase SelectCaption(Caption) returns (Caption) uses CaptionPolicy behavior {
-    execute {
+    execute java {
         var chosen = self.captionPolicy().choose(caption);
         self.emit(CaptionSelected.create(chosen));
         return Result.of(chosen);

@@ -9,7 +9,7 @@ Create `src/main/vernac/example/names/model.vernac`:
 namespace example.names;
 
 value Name(String value) list Names behavior {
-    public boolean hasDuplicates() {
+    public boolean hasDuplicates() java {
         return !self.duplicates().isEmpty();
     }
 }, set SelectedNames;

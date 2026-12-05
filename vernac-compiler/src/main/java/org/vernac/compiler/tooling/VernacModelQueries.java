@@ -89,6 +89,8 @@ public final class VernacModelQueries {
         var identity = switch (resolved) {
             case ResolvedType.Declared declared -> Optional.of(declared.symbol().identity().qualifiedName());
             case ResolvedType.Builtin builtin -> Optional.of(builtin.javaType().getName());
+            case ResolvedType.MappingValue value -> Optional.of(value.type().identity());
+            case ResolvedType.CompositeResult result -> Optional.of(result.namespace() + "." + result.useCase() + ".Result");
             case ResolvedType.VoidReturn ignored -> Optional.of("void");
             case ResolvedType.Page page -> Optional.of(page.collection().symbol().identity().qualifiedName());
             case null -> Optional.<String>empty();

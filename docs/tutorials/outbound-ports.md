@@ -25,7 +25,7 @@ adapter SystemObservationClock implements ObservationClock {
             java.time.Clock clock;
         }
 
-        public ReadingTime now() {
+        public ReadingTime now() java {
             return ReadingTime.of(self.clock().instant());
         }
     }
@@ -103,7 +103,9 @@ Public methods exactly implement the port; extra public methods, missing methods
 and mismatched optionality are compiler errors. Names of implementation parameters
 may differ from port parameter names. Private inline helpers are supported and
 receive their dependencies explicitly; they do not receive an implicit self.
-Adapter validates blocks are not supported in this slice.
+Public adapter operations can declare `validates { require predicate else CODE. }`
+before the body or `implemented by` clause. The predicate reads the operation
+inputs and runs before delegation. A rejection carries `CODE`.
 
 An optional port input uses a nullable parameter at the public Java boundary and
 a nullable parameter inside behavior and external implementations as well. Optional

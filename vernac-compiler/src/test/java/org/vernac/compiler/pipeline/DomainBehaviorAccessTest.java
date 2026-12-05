@@ -36,16 +36,16 @@ class DomainBehaviorAccessTest {
             id RangeId;
             value Label(String); value Position(int);
             %s Range[RangeId](Label, mut Position start, mut Position end, mut Label? note)
-            validates { require(self.start().intValue() <= self.end().intValue(), "Start must not exceed end"); }
+            validates { require java (self.start().intValue() <= self.end().intValue(), "Start must not exceed end"); }
             behavior {
                 java imports { java.util.Locale; }
-                read int length() { return self.end().intValue() - self.start().intValue(); }
-                read String labelText() { return self.label().string().toUpperCase(Locale.ROOT) + suffix(); }
-                private String suffix() { return "!"; }
-                modify void startAt(int start) { self.start(Position.of(start)); }
-                modify void move(int start, int end) { self.startAt(start); self.end(Position.of(end)); }
-                modify int moveAndMeasure(int start, int end) { self.move(start, end); return self.length(); }
-                modify void note(Label? note) { self.note(note); }
+                read int length() java { return self.end().intValue() - self.start().intValue(); }
+                read String labelText() java { return self.label().string().toUpperCase(Locale.ROOT) + suffix(); }
+                private String suffix() java { return "!"; }
+                modify void startAt(int start) java { self.start(Position.of(start)); }
+                modify void move(int start, int end) java { self.startAt(start); self.end(Position.of(end)); }
+                modify int moveAndMeasure(int start, int end) java { self.move(start, end); return self.length(); }
+                modify void note(Label? note) java { self.note(note); }
                 %s
             };
             """.formatted(kind, body).replace("modify void note(Label? note)", "modify void annotate(Label? note)");
@@ -81,7 +81,7 @@ class DomainBehaviorAccessTest {
     }
     @Test void readCannotWriteCallModifyOrReadPrivateState() throws Exception {
         for (String body : List.of("self.start(15); return 1;", "self.move(1,2); return 1;", "return self.start;")) {
-            var result = InMemoryJavaCompiler.compile(generate(model("entity", "read int forbidden() { " + body + " }")));
+            var result = InMemoryJavaCompiler.compile(generate(model("entity", "read int forbidden() java { " + body + " }")));
             assertFalse(result.success(), body);
         }
     }
@@ -119,18 +119,18 @@ class DomainBehaviorAccessTest {
     @Test void childrenAndCollectionsRetainObjectIdentityAndParentValidatesAtOuterReturn() throws Exception {
         var sources = generate("""
             id StopId; id TourId; value Units(int);
-            entity Stop[StopId](mut Units units) validates { require(self.units().intValue() >= 0, "negative"); }
-            behavior { modify void change(int units) { self.units(Units.of(units)); } } list Stops;
+            entity Stop[StopId](mut Units units) validates { require java (self.units().intValue() >= 0, "negative"); }
+            behavior { modify void change(int units) java { self.units(Units.of(units)); } } list Stops;
             aggregate Tour[TourId](mut Units capacity, mut Stops)
-            validates { require(self.totalUnits() <= self.capacity().intValue(), "capacity"); }
+            validates { require java (self.totalUnits() <= self.capacity().intValue(), "capacity"); }
             behavior {
-                read int totalUnits() { return self.stops().stream().mapToInt(s -> s.units().intValue()).sum(); }
-                modify void change(StopId id, int units, int capacity) {
+                read int totalUnits() java { return self.stops().stream().mapToInt(s -> s.units().intValue()).sum(); }
+                modify void change(StopId id, int units, int capacity) java {
                     self.stops().by(id).orElseThrow().change(units);
                     self.capacity(Units.of(capacity));
                 }
-                modify void add(Stop stop) { self.stops(self.stops().plus(stop)); }
-                modify void remove(StopId id) { self.stops(self.stops().minusId(id)); }
+                modify void add(Stop stop) java { self.stops(self.stops().plus(stop)); }
+                modify void remove(StopId id) java { self.stops(self.stops().minusId(id)); }
             };
             """);
         sources.put("test.Scenario", """
@@ -157,9 +157,9 @@ class DomainBehaviorAccessTest {
     }
     @Test void rejectsContractCollisionsAndUnclassifiedMethods() {
         for (String declarations : List.of(
-                "id XId; value NumberValue(int); entity X[XId](mut NumberValue n) behavior { read int n() { return 0; } };",
-                "id XId; value NumberValue(int); entity X[XId](NumberValue n) behavior { public int f() { return 0; } };",
-                "id XId; value NumberValue(int); entity X[XId](NumberValue n) behavior { read int f(int self) { return 0; } };"))
+                "id XId; value NumberValue(int); entity X[XId](mut NumberValue n) behavior { read int n() java { return 0; } };",
+                "id XId; value NumberValue(int); entity X[XId](NumberValue n) behavior { public int f() java { return 0; } };",
+                "id XId; value NumberValue(int); entity X[XId](NumberValue n) behavior { read int f(int self) java { return 0; } };"))
             assertThrows(SemanticValidationException.class, () -> generate(declarations));
     }
 
@@ -173,8 +173,8 @@ class DomainBehaviorAccessTest {
         var sources = generate("""
             import shared.*;
             entity Task[Key](Title, mut Title? note) behavior {
-                read Title titleCopy() { return self.title(); }
-                modify void renameNote(Title? note) { self.note(note); }
+                read Title titleCopy() java { return self.title(); }
+                modify void renameNote(Title? note) java { self.note(note); }
             };
             """);
         var output = compile(sources);
@@ -190,7 +190,7 @@ class DomainBehaviorAccessTest {
         assertNotNull(type.getMethod("reconstitute", key, title, title));
     }
     @Test void reconstitutionChecksStateAndBodyExceptionsDiscardChanges() throws Exception {
-        var output = compile(generate(model("entity", "modify void fail() { self.start(Position.of(99)); throw new IllegalStateException(\"body\"); }")));
+        var output = compile(generate(model("entity", "modify void fail() java { self.start(Position.of(99)); throw new IllegalStateException(\"body\"); }")));
         var point = output.loadClass("test.domain.Position");
         var type = output.loadClass("test.domain.Range"); var label = output.loadClass("test.domain.Label"); var id = output.loadClass("test.domain.RangeId");
         Object text = label.getMethod("of", String.class).invoke(null,"a");

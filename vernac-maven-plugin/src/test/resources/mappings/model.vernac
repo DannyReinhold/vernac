@@ -1,6 +1,6 @@
 namespace mapdemo;
 id ProductId;
-value Title(String) validates { require(!self.string().isBlank(), "Title is required"); };
+value Title(String) validates { require java (!self.string().isBlank(), "Title is required"); };
 value Quantity(int);
 value Item(Title, Quantity) list Items;
 value Package(Title title, Items items, Title? note, ProductId productId);
@@ -18,7 +18,7 @@ adapter Client implements Remote {
         note <- source.note;
         identifier <- source.productId;
     }
-    behavior { public void ping() {} }
+    behavior { public void ping() java {} }
     schema Payload(String label, list<Row> rows, String? note, UUID identifier);
     schema Row(String text, int amount);
     schema Change(patch String? text, patch list<Row>? rows);
@@ -41,6 +41,37 @@ adapter Client implements Remote {
     }
     mapping copyRow: RowCopy <- Row { text <- source.text; amount <- source.amount; }
     mapping defaults: Defaults <- Row { }
+    mapping scaledAmount: int <- Row { return source amount * 3 + 1. }
+    mapping bump: int <- int { return source + 1. }
+    schema OptionalLabel(String? label, String fallback);
+    mapping labelOrFallback: String <- OptionalLabel {
+        return match (source label) { present label => label, absent => source fallback }.
+    }
+    mapping labelLength: int <- OptionalLabel {
+        return match (source label) { present label => label length, absent => source fallback length }.
+    }
+    schema Envelope(RowCopy? row);
+    mapping computedEnvelope: Envelope <- WithNested {
+        return Envelope row: (match (source row) {
+            present row => RowCopy text: (row text) amount: (row amount * 2),
+            absent => absent
+        }).
+    }
+    mapping computedOptional: String? <- WithNested {
+        return match (source row) { present row => row text, absent => absent }.
+    }
+    mapping computedItem: Item <- Row {
+        return Item title: (Title string: (source text)) quantity: (Quantity intValue: (source amount)).
+    }
+    schema LengthUpdate(patch int? length);
+    mapping computedPatch: LengthUpdate <- Change {
+        return LengthUpdate length: (match (source text) {
+            set text => Patch set: (text length),
+            clear => Patch clear,
+            unchanged => Patch unchanged
+        }).
+    }
+    mapping scaledAmountJava: int <- Row { java { return source.amount() * 3 + 1; } }
     mapping manualRow: Row <- Item {
         java imports { mapdemo.adapter.outbound.dto.ClientDtos.Row; }
         java { return Row.of(source.title().string(),source.quantity().intValue()); }

@@ -11,7 +11,7 @@ class VernacFormatterTest {
     private static List<String> tokens(String text){return new VernacLexer(CharStreams.fromString(text)).getAllTokens().stream().map(t->t.getType()+":"+t.getText()).toList();}
     @Test void nestedDeclarationsBecomeReadableAndKeepExactTokensAndJavaBodies() {
         String java="{\n  // Do not reinterpret { braces } or whitespace inside Java.\n  return Label.of(\"🧭 {\\\"quoted\\\"} \");\n}";
-        String source="// 🧭 header\nnamespace sample;permission Access{VIEW;EDIT;}role product.reader{permission Access.VIEW;}value Label(String text);usecase Read() returns Label requires all{permission Access.VIEW;any{permission Access.EDIT;}}behavior{execute "+java+"}";
+        String source="// 🧭 header\nnamespace sample;permission Access{VIEW;EDIT;}role product.reader{permission Access.VIEW;}value Label(String text);usecase Read() returns Label requires all{permission Access.VIEW;any{permission Access.EDIT;}}behavior{execute java "+java+"}";
         String formatted=VernacFormatter.format(source);
         assertNotEquals(source,formatted);assertTrue(formatted.contains("permission Access {\n    VIEW;\n    EDIT;\n}"),formatted);
         assertTrue(formatted.contains("requires all {\n    permission Access.VIEW;\n    any {\n        permission Access.EDIT;"),formatted);
@@ -19,7 +19,7 @@ class VernacFormatterTest {
         assertEquals(new VernacCompiler().compileSource(source).generatedFiles().stream().map(Object::toString).toList(),new VernacCompiler().compileSource(formatted).generatedFiles().stream().map(Object::toString).toList());
     }
     @Test void commentsAndEscapedStringsArePreservedIncludingLineCommentBoundaries() {
-        String source="namespace sample; /* multi\n line 🧭 comment */ value Note(String text) validates{require(self.text()!=\"a;//{\\\"\\n\",\"message\");}; // tail  \nvalue State=A|B; // final spaces  ";
+        String source="namespace sample; /* multi\n line 🧭 comment */ value Note(String text) validates{require java (self.text()!=\"a;//{\\\"\\n\",\"message\");}; // tail  \nvalue State=A|B; // final spaces  ";
         String result=VernacFormatter.format(source);
         assertNotEquals(source,result);assertEquals(tokens(source),tokens(result));assertEquals(result,VernacFormatter.format(result));assertTrue(result.contains("/* multi\n line 🧭 comment */"));
         assertTrue(result.contains("// tail  \n"));

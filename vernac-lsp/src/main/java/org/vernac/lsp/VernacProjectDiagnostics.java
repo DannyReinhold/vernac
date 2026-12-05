@@ -9,6 +9,7 @@ import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.ast.SourceLocation;
 import org.vernac.compiler.generator.NativeValidationCompiler;
 import org.vernac.compiler.pipeline.ProjectTypeResolver;
+import org.vernac.compiler.pipeline.MavenScenarioClasspath;
 import org.vernac.compiler.pipeline.ResolvedProject;
 import org.vernac.compiler.pipeline.VersionedSources;
 import org.vernac.compiler.pipeline.VernacProject;
@@ -200,7 +201,7 @@ final class VernacProjectDiagnostics {
     private static List<String> moduleInputStamp(Path root) {
         Path target=org.vernac.compiler.modules.ModuleArtifacts.projectDirectory(root).resolve("target");
         List<String> stamps=new ArrayList<>();
-        for(String name:List.of("vernac-module-index.json","vernac-module-sources.json")) {
+        for(String name:List.of("vernac-module-index.json","vernac-module-sources.json","vernac-scenario-classpath.json")) {
             try {
                 var attributes=Files.readAttributes(target.resolve(name),java.nio.file.attribute.BasicFileAttributes.class);
                 stamps.add(name+":"+attributes.lastModifiedTime()+":"+attributes.size()+":"+attributes.fileKey());
@@ -270,8 +271,18 @@ final class VernacProjectDiagnostics {
     }
 
     private void analyze(Path root, Map<String, List<Diagnostic>> diagnostics) {
-        Path workspace = root.getParent().getParent().getParent();
-        Path testRoot = workspace.resolve("src/test/vernac");
+        Path workspace = org.vernac.compiler.modules.ModuleArtifacts.projectDirectory(root);
+        Path testRoot;
+        try {
+            testRoot = MavenScenarioClasspath.read(workspace).sourceRoots(workspace).tests();
+        } catch (IOException invalid) {
+            open.keySet().stream().filter(path -> root.equals(rootFor(path))).forEach(path -> {
+                var diagnostic = problem(invalid.getMessage());
+                diagnostic.setCode("vernac.build.snapshot");
+                diagnostics.computeIfAbsent(uri(path), ignored -> new ArrayList<>()).add(diagnostic);
+            });
+            return;
+        }
         Map<Path, String> modelBuffers = new LinkedHashMap<>();
         Map<Path, String> testBuffers = new LinkedHashMap<>();
         open.forEach((path, document) -> {
@@ -335,6 +346,7 @@ final class VernacProjectDiagnostics {
         for (var diagnostic : problems.stream().distinct().toList()) {
             Path file = Path.of(diagnostic.location().sourceName()).toAbsolutePath().normalize();
             Diagnostic converted = problem(diagnostic.message());
+            converted.setCode(diagnostic.code());
             converted.setSeverity(diagnostic.severity() == CompilerDiagnostic.Severity.WARNING
                     ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error);
             int line = Math.max(0, diagnostic.location().line() - 1);
@@ -348,7 +360,9 @@ final class VernacProjectDiagnostics {
                 String current = lines[line];
                 column = current.offsetByCodePoints(0, Math.min(column, current.codePointCount(0, current.length())));
                 int end = column < current.length() ? column + Character.charCount(current.codePointAt(column)) : column;
-                converted.setRange(new Range(new Position(line, column), new Position(line, end)));
+                Position explicit = diagnostic.end() == null ? null : sourcePosition(text, diagnostic.end(), 0);
+                var start = new Position(line, column);
+                converted.setRange(new Range(start, explicit == null ? new Position(line, end) : explicit));
             } catch (IOException e) {
                 converted.setRange(new Range(new Position(line, column), new Position(line, column)));
             }
@@ -515,6 +529,19 @@ final class VernacProjectDiagnostics {
         for(Path candidate=file.getParent();candidate!=null;candidate=candidate.getParent())
             if(candidate.endsWith(Path.of("target","vernac-module-contracts")))
                 return candidate.getParent().getParent().resolve("src/main/vernac");
+        for (Path module = file.getParent(); module != null; module = module.getParent()) {
+            if (!Files.isRegularFile(module.resolve("pom.xml"))) continue;
+            try {
+                var roots = MavenScenarioClasspath.read(module).sourceRoots(module);
+                if (file.startsWith(roots.main()) || file.startsWith(roots.tests())
+                        || file.getParent().equals(module) && (file.getFileName().toString().equals(org.vernac.compiler.application.ApplicationDefinition.FILE)
+                        || file.getFileName().toString().equals(org.vernac.compiler.modules.ModuleDefinition.FILE))) return roots.main();
+            } catch (IOException invalid) {
+                if (file.startsWith(module.resolve("src/main/vernac")) || file.startsWith(module.resolve("src/test/vernac")))
+                    return module.resolve("src/main/vernac");
+            }
+            break;
+        }
         if(file.getFileName().toString().endsWith(".vapplication")) {
             return file.getFileName().toString().equals(org.vernac.compiler.application.ApplicationDefinition.FILE)
                     && org.vernac.compiler.modules.ModuleArtifacts.isProjectDirectory(file.getParent())

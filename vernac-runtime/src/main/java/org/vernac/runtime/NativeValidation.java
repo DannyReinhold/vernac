@@ -88,6 +88,15 @@ public final class NativeValidation {
         }
     }
 
+    public static <S> Expression<S> patchMatch(Expression<S> subject, Expression<MatchInput<S>> set,
+                                              Expression<S> clear, Expression<S> unchanged) {
+        return context -> {
+            var field = (org.vernac.runtime.ports.PatchField<?>) subject.evaluate(context);
+            if (field.isSet()) return set.evaluate(new MatchInput<>(context, field.value().orElseThrow()));
+            return (field.isClear() ? clear : unchanged).evaluate(context);
+        };
+    }
+
     public static <S> Expression<S> call(List<Expression<S>> arguments,
                                               BiFunction<S, List<Object>, Object> target) {
         return new Call<>(arguments, target);

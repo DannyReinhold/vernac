@@ -28,9 +28,9 @@ class AggregateGeneratorTest {
                 
                 id ProjectId; value ProjectName(String); value Money(BigDecimal amount);
                 aggregate Project[ProjectId](ProjectName name, mut Money budget) validates {
-                    require(self.budget().amount().signum() >= 0, "Budget cannot be negative");
+                    require java (self.budget().amount().signum() >= 0, "Budget cannot be negative");
                 } behavior {
-                    modify void assignBudget(Money newBudget) {
+                    modify void assignBudget(Money newBudget) java {
                         self.budget(newBudget);
                     }
                 };
@@ -71,7 +71,7 @@ class AggregateGeneratorTest {
                 id ProjectId; value ProjectName(String);
                 event ProjectRenamed(ProjectId, ProjectName);
                 aggregate Project[ProjectId](mut ProjectName name) behavior {
-                    modify void rename(ProjectName newName) {
+                    modify void rename(ProjectName newName) java {
                         self.name(newName);
                         self.emit(ProjectRenamed.create(self.id(), newName));
                     }
@@ -139,8 +139,8 @@ class AggregateGeneratorTest {
             namespace access.example;
             id CounterId; value Count(int);
             aggregate Counter[CounterId](mut Count count) behavior {
-                read int current() { return self.count().intValue(); }
-                modify void increase() { self.count(Count.of(self.count().intValue() + 1)); }
+                read int current() java { return self.count().intValue(); }
+                modify void increase() java { self.count(Count.of(self.count().intValue() + 1)); }
             };
             """);
         String owner = result.generatedFiles().stream().filter(f -> f.typeSpec().name().equals("Counter")).findFirst().orElseThrow().toString();

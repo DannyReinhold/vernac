@@ -3,7 +3,7 @@ namespace org.example.tasks;
 id TaskId;
 
 value Title(String) validates {
-    require(!self.string().isBlank(), "Task title must not be blank");
+    require java (!self.string().isBlank(), "Task title must not be blank");
 };
 
 value Status = PENDING | IN_PROGRESS | COMPLETED | CANCELLED;
@@ -12,7 +12,7 @@ aggregate Task[TaskId](
     Title title,
     mut Status
 ) behavior {
-    modify void complete() {
+    modify void complete() java {
         self.status(Status.COMPLETED);
     }
 };

@@ -18,11 +18,11 @@ class ValidationDelegateTest {
     @Test void valuesUseSeparateReadViewWithOptionalGettersAndPublicBehavior() throws Exception {
         var sources = sources("""
             value Name(String, String? note) validates {
-                require(self.upper().equals(self.string().toUpperCase(Locale.ROOT)), "upper");
-                require(self.note().isEmpty() || !self.note().orElseThrow().isBlank(), "note");
+                require java (self.upper().equals(self.string().toUpperCase(Locale.ROOT)), "upper");
+                require java (self.note().isEmpty() || !self.note().orElseThrow().isBlank(), "note");
             } behavior {
                 java imports { java.util.Locale; }
-                public String upper() { return self.string().toUpperCase(Locale.ROOT); }
+                public String upper() java { return self.string().toUpperCase(Locale.ROOT); }
             };
             """);
         sources.put("model.Scenario", """
@@ -50,22 +50,22 @@ class ValidationDelegateTest {
         for (String expression : List.of("self.number == 1", "self.change()", "self.number(1) == 1")) {
             var source = sources("""
                 id Key; value NumberValue(int);
-                entity Item[Key](mut NumberValue number) validates { require(%s, "bad"); }
-                behavior { modify boolean change() { self.number(NumberValue.of(1)); return true; } };
+                entity Item[Key](mut NumberValue number) validates { require java (%s, "bad"); }
+                behavior { modify boolean change() java { self.number(NumberValue.of(1)); return true; } };
                 """.formatted(expression));
             assertFalse(InMemoryJavaCompiler.compile(source).success(),expression);
         }
     }
     @Test void bareNamesAndGeneratedTypeCollisionsGetVernacDiagnostics() {
         for (String declaration : List.of(
-                "value Name(String) validates { require(!string.isBlank(), \"blank\"); };",
-                "value Name(String) validates { require(helper(), \"bad\"); } behavior { private boolean helper() { return true; } };",
-                "value __VernacValidation_Name(int); value Name(String) validates { require(true, \"ok\"); };")) {
+                "value Name(String) validates { require java (!string.isBlank(), \"blank\"); };",
+                "value Name(String) validates { require java (helper(), \"bad\"); } behavior { private boolean helper() java { return true; } };",
+                "value __VernacValidation_Name(int); value Name(String) validates { require java (true, \"ok\"); };")) {
             assertThrows(SemanticValidationException.class, () -> sources(declaration));
         }
     }
     @Test void expressionWhitespaceAndCommentsArePreserved() {
-        var sources=sources("value Name(String) validates { require(self.string() /* keep space */ != null, \"type\"); };");
+        var sources=sources("value Name(String) validates { require java (self.string() /* keep space */ != null, \"type\"); };");
         assertTrue(sources.get("model.domain.__VernacValidation_Name").contains("/* keep space */ != null"));
         assertTrue(InMemoryJavaCompiler.compile(sources).success());
     }

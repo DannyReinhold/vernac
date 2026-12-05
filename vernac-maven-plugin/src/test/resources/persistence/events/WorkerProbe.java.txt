@@ -29,7 +29,7 @@ public final class WorkerProbe {
  }
  public static void run(DataSource data) throws Exception {
   var test=new WorkerProbe(data);
-  test.successAndIndependentRetries(); test.parallelClaim(); test.expiredWorkerCannotCommit();
+  test.nativeHandlersDispatchAndRetry(); test.successAndIndependentRetries(); test.parallelClaim(); test.expiredWorkerCannotCommit();
   test.crashRecoveryAndExhaustion();test.missingListenerIsBlocked();test.globalHandlerCannotCommitUnderATenantPin();test.automaticPolling();
  }
  EventHandler listener(String name,Consumer<DomainEvent> action) {
@@ -61,6 +61,33 @@ public final class WorkerProbe {
  int effects(Changed event) {return jdbc.queryForObject("SELECT count(*) FROM effects WHERE event=:id",Map.of("id",event.eventId().value()),Integer.class);}
  void due() {jdbc.getJdbcTemplate().update("UPDATE "+JOBS+" SET \"nextAttemptAt\"=clock_timestamp()-interval '1 second' WHERE status='PENDING'");}
  void expire(Changed event) {jdbc.update("UPDATE "+JOBS+" SET \"leaseUntil\"=clock_timestamp()-interval '1 second' WHERE \"eventId\"=:id",Map.of("id",event.eventId().value()));}
+ void nativeHandlersDispatchAndRetry() {
+  var handlers=new org.springframework.beans.factory.support.DefaultListableBeanFactory().getBeanProvider(EventHandler.class);
+  var observed=new ArrayList<TaskId>();
+  var calls=new AtomicInteger();
+  var published=new java.util.concurrent.atomic.AtomicReference<Changed>();
+  var sync=new eventdemo.adapter.inbound.event.SyncNative(handlers, id->{
+   assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+   observed.add(id);
+  });
+  var deferred=new eventdemo.adapter.inbound.event.DeferredNative(handlers, id->{
+   assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+   assertEquals(published.get().id(), id);
+   effect(published.get(),"native");
+   if(calls.incrementAndGet()==1)throw new IllegalArgumentException("retry native listener");
+  });
+  var event=publish(sync,deferred);published.set(event);
+  assertEquals(List.of(event.id()),observed);
+  assertEquals(0,calls.get());
+  var worker=worker(List.of(deferred));
+  assertTrue(worker.runOnce());
+  assertEquals("PENDING",status(event,deferred.listenerId()));
+  assertEquals(0,effects(event));
+  due();assertTrue(worker.runOnce());
+  assertEquals("SUCCEEDED",status(event,deferred.listenerId()));
+  assertEquals(1,effects(event));
+  assertEquals(2,calls.get());
+ }
  void successAndIndependentRetries() {
   var calls=new AtomicInteger();var nested=Archived.create();
   var good=listener("good",e->effect(e,"good"));

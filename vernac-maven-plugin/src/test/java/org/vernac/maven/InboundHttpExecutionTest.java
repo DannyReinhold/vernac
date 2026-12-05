@@ -26,16 +26,16 @@ public class InboundHttpExecutionTest {
     private static final String MODEL="""
         namespace webdemo;
         id TaskId;
-        value Title(String) validates {require(!self.string().isBlank(), "Private validation details");};
+        value Title(String) validates {require java (!self.string().isBlank(), "Private validation details");};
         usecase Create(Title, Title? note) returns (TaskId, Title, Title? note) behavior {
-            execute {return Result.of(TaskId.create(), title, note);}
+            execute java {return Result.of(TaskId.create(), title, note);}
         }
-        usecase Complete(TaskId) behavior {execute {}}
+        usecase Complete(TaskId) behavior {execute java {}}
         usecase Find(Title) returns Title? behavior {
-            execute {return title.string().equals("missing") ? java.util.Optional.empty() : java.util.Optional.of(title);}
+            execute java {return title.string().equals("missing") ? java.util.Optional.empty() : java.util.Optional.of(title);}
         }
         usecase Fail(Title) returns Title behavior {
-            execute {
+            execute java {
                 switch(title.string()) {
                     case "missing": throw new org.vernac.runtime.AggregateNotFoundException(Object.class, "secret");
                     case "conflict": throw new org.springframework.dao.OptimisticLockingFailureException("secret");
@@ -54,7 +54,19 @@ public class InboundHttpExecutionTest {
             schema Request(String title, String? note);
             schema Created(UUID id, String title, String? note);
             schema TextResponse(String text);
-            mapping output: Created <- Create.Result {id <- source.taskId;title <- source.title;note <- source.note;}
+            mapping output: Created <- Create.Result {
+                return Created id: (source taskId value) title: (source title string)
+                    note: (match (source note) { present note => note string, absent => absent }).
+            }
+            schema PatchInput(patch String? text);
+            schema PatchOutput(patch int? length);
+            mapping measure: PatchOutput <- PatchInput {
+                return PatchOutput length: (match (source text) {
+                    set text => Patch set: (text length),
+                    clear => Patch clear,
+                    unchanged => Patch unchanged
+                }).
+            }
             mapping text: TextResponse <- Title {text <- source;}
             mapping broken: TextResponse <- Title {java {throw new org.vernac.runtime.DomainValidationException("secret");}}
         }
@@ -63,7 +75,7 @@ public class InboundHttpExecutionTest {
         Path input=root.resolve("model/webdemo/model.vernac");Files.createDirectories(input.getParent());Files.writeString(input,model);
         Path java=root.resolve("java"),classes=Files.createDirectories(root.resolve("classes"));
         new VernacCompiler().compileProject(root.resolve("model")).writeTo(java);
-        var args=new ArrayList<>(List.of("--release","21","-Xlint:deprecation,removal","-Werror","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
+        var args=new ArrayList<>(List.of("--release","25","-Xlint:deprecation,removal","-Werror","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
         try(var files=Files.walk(java)){files.filter(p->p.toString().endsWith(".java")).map(Path::toString).forEach(args::add);}
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,args.toArray(String[]::new)),"Generated controller, Result mappings and codecs must compile");
         return new URLClassLoader(new URL[]{classes.toUri().toURL()},getClass().getClassLoader());
@@ -90,6 +102,25 @@ public class InboundHttpExecutionTest {
             assertEquals("Remark",JSON.readTree(withNote.getContentAsString()).get("note").asString());
         }
     }
+    @Test void inboundComputedMappingPreservesPatchIntent() throws Exception {
+        try (var code = compile(MODEL)) {
+            var input = code.loadClass("webdemo.adapter.inbound.http.dto.ApiDtos$PatchInput");
+            var mappings = code.loadClass("webdemo.adapter.inbound.http.mapping.ApiMappings");
+            var patch = org.vernac.runtime.ports.PatchField.class;
+            var factory = input.getMethod("of", patch);
+            var measure = mappings.getMethod("measure", input);
+            var unchanged = org.vernac.runtime.ports.PatchField.<String>unchanged();
+            var clear = org.vernac.runtime.ports.PatchField.<String>clear();
+            var set = org.vernac.runtime.ports.PatchField.set("four");
+            var expected = List.of(unchanged, clear, org.vernac.runtime.ports.PatchField.set(4));
+            var supplied = List.of(unchanged, clear, set);
+            for (int i = 0; i < supplied.size(); i++) {
+                var response = measure.invoke(null, factory.invoke(null, supplied.get(i)));
+                assertEquals(expected.get(i), response.getClass().getMethod("length").invoke(response));
+            }
+        }
+    }
+
     @Test void errorsRemainRecognizableWithoutExposingExceptionDetails() throws Exception {
         try(var code=compile(MODEL)) {
             MockMvc mvc=mvc(code,"Api","Create","Complete","Find","Fail");

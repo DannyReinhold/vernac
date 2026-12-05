@@ -110,7 +110,7 @@ class GeneratedAuthorizationPostgresTest {
         Path java = temporary.resolve("java"), output = Files.createDirectories(temporary.resolve("classes"));
         new VernacCompiler().compileProject(sources).writeTo(java);
         write(java.resolve("fixture/Probe.java"), PROBE); write(java.resolve("fixture/External.java"), EXTERNAL);
-        var arguments = new ArrayList<>(List.of("--release", "21", "-parameters", "-g", "-classpath",
+        var arguments = new ArrayList<>(List.of("--release", "25", "-parameters", "-g", "-classpath",
                 System.getProperty("java.class.path"), "-d", output.toString()));
         try (var files = Files.walk(java)) { files.filter(p -> p.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add); }
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));

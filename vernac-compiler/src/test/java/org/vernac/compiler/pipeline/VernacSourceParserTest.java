@@ -41,6 +41,37 @@ class VernacSourceParserTest {
     }
 
     @Test
+    void reportsIndependentSyntaxErrorsWithCodesAndExclusiveRanges() {
+        var failure = assertThrows(SemanticValidationException.class,
+                () -> parser.parse("broken.vernac", """
+                        namespace org.example;
+                        value Route(String from);
+                        id ;
+                        value Good(int);
+                        """));
+        var reserved = failure.diagnostics().stream().filter(issue -> issue.code().equals("vernac.name.reserved"))
+                .findFirst().orElseThrow();
+        assertEquals(2, reserved.location().line());
+        assertEquals(4, reserved.end().column() - reserved.location().column());
+        assertTrue(failure.diagnostics().stream().anyMatch(issue -> issue.location().line() == 3));
+    }
+
+    @Test
+    void explainsPositionalConstructionInNativeBodies() {
+        var failure = assertThrows(SemanticValidationException.class,
+                () -> parser.parse("task.vernac", """
+                        namespace example;
+                        usecase AddTask() behavior {
+                            execute vernac { let task = Task(title, status). }
+                        }
+                        """));
+        var diagnostic = failure.diagnostics().getFirst();
+        assertEquals("vernac.syntax", diagnostic.code());
+        assertEquals(3, diagnostic.location().line());
+        assertTrue(diagnostic.message().contains("construct with keyword messages"), diagnostic.message());
+    }
+
+    @Test
     void handlesKeywordSegmentsInImportsAndQualifiedTypeReferences() {
         var unit = parser.parse("model.vernac", """
                 namespace org.example;

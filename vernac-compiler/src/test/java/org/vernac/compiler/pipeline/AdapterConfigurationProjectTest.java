@@ -16,7 +16,7 @@ class AdapterConfigurationProjectTest {
         "namespace example.configuration; value Text(String); port Archive { Text load(Text); }"
             + " adapter LocalArchive implements Archive { configuration { "
             + fields
-            + " } behavior { public Text load(Text) { "
+            + " } behavior { public Text load(Text) java { "
             + body
             + " } } }");
     return new VernacCompiler().compileProject(root);
@@ -80,7 +80,7 @@ class AdapterConfigurationProjectTest {
         file,
         "namespace demo; port Remote { void ping(); } adapter Client implements Remote {"
             + " configuration { String ping from \"remote.ping\"; } behavior { public void ping()"
-            + " {} } }");
+            + " java {} } }");
     assertThatThrownBy(() -> new VernacCompiler().compileProject(root))
         .hasMessageContaining("conflicts with dependency accessor");
   }

@@ -25,21 +25,21 @@ class ListenerSourceMapTest {
                 // 🧭 Unicode before receiver locations
                 value Label(String);
                 event Prepared(Label);
-                service Policy behavior { public Label choose(Label label) { return label; } }
+                service Policy behavior { public Label choose(Label label) java { return label; } }
                 synchronous listener Observe on Prepared uses Policy policy behavior {
-                    private void earlier(Prepared prepared) {
+                    private void earlier(Prepared prepared) java {
                         System.nanoTime();
                     }
-                    execute {
+                    execute java {
                         System.nanoTime();
                     }
                 }
                 deferred listener Deliver on Prepared behavior {
-                    execute {
+                    execute java {
                         String text = event.label().string();
                         System.out.println(text);
                     }
-                    private String helper(String text) {
+                    private String helper(String text) java {
                         return text.toUpperCase();
                     }
                 }

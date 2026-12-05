@@ -40,8 +40,15 @@ final class VernacMcpServer {
     private static final Map<String, Object> FIELDS = Map.of("type", "array", "items",
             schema(Map.of("name", TEXT, "type", TEXT, "optional", BOOLEAN, "mutable", BOOLEAN), "name", "type"));
 
+    private static final Set<String> WARM_OPERATIONS =
+            Set.of("checkSharedSaved", "testSharedScenario", "testSharedAffected");
+
     private record Tool(String name, String operation, String description, Map<String, Object> inputSchema) {
         Map<String, ?> advertised() {
+            if (WARM_OPERATIONS.contains(operation)) {
+                return Map.of("name", name, "description", description, "inputSchema", inputSchema,
+                        "_meta", Map.of("vernac.org/modelCalls", false));
+            }
             return Map.of("name", name, "description", description, "inputSchema", inputSchema);
         }
     }
@@ -232,7 +239,7 @@ final class VernacMcpServer {
                 }
             }
         }
-        if (Set.of("checkSharedSaved", "testSharedScenario", "testSharedAffected").contains(tool.operation())) {
+        if (WARM_OPERATIONS.contains(tool.operation())) {
             try {
                 var opaque = input.path("opaqueChange");
                 if (!opaque.isMissingNode() && !opaque.isBoolean())

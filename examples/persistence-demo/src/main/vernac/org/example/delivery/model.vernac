@@ -3,7 +3,7 @@ namespace org.example.delivery;
 id TourId;
 id StopId;
 id ParcelId;
-value Title(String) validates { require(!self.string().isBlank(), "Title must not be blank"); };
+value Title(String) validates { require java (!self.string().isBlank(), "Title must not be blank"); };
 value Money(BigDecimal amount, Currency currency);
 value Notes(String? description, String? comment);
 value Tag(String) list Tags;
@@ -14,8 +14,8 @@ value TourStatus = PLANNED | COMPLETED;
 
 entity Parcel[ParcelId](TrackingNumber, mut Weight) set Parcels;
 entity Stop[StopId](mut Address, mut Parcels) behavior {
-    modify void changeAddress(Address address) { self.address(address); }
-    modify void removeSharedParcels(Parcels retained) {
+    modify void changeAddress(Address address) java { self.address(address); }
+    modify void removeSharedParcels(Parcels retained) java {
         self.parcels(Parcels.of(self.parcels().stream().filter(parcel -> !retained.contains(parcel)).toList()));
     }
 } list Stops;
@@ -30,12 +30,12 @@ aggregate Tour[TourId](
     mut Stops niceStops,
     mut Stop? preferredStop
 ) behavior {
-    modify void recordNotes(Notes notes) { self.notes(notes); }
-    modify void prefer(StopId id) { self.preferredStop(self.allStops().by(id).orElseThrow()); }
-    modify void changeAddress(StopId id, Address address) { self.allStops().by(id).orElseThrow().changeAddress(address); }
-    modify void reverseStops() { self.allStops(Stops.of(self.allStops().asList().reversed())); }
-    modify void clearRecommendations() { self.niceStops(Stops.empty()); self.preferredStop(null); }
-    modify void removeStop(StopId id) {
+    modify void recordNotes(Notes notes) java { self.notes(notes); }
+    modify void prefer(StopId id) java { self.preferredStop(self.allStops().by(id).orElseThrow()); }
+    modify void changeAddress(StopId id, Address address) java { self.allStops().by(id).orElseThrow().changeAddress(address); }
+    modify void reverseStops() java { self.allStops(Stops.of(self.allStops().asList().reversed())); }
+    modify void clearRecommendations() java { self.niceStops(Stops.empty()); self.preferredStop(null); }
+    modify void removeStop(StopId id) java {
         var attached = java.util.stream.Stream.concat(
                 java.util.stream.Stream.concat(self.allStops().stream(), self.niceStops().stream()),
                 self.preferredStop().stream()).toList();
@@ -48,7 +48,7 @@ aggregate Tour[TourId](
         self.niceStops(self.niceStops().minusAllId(id));
         if (self.preferredStop().map(stop -> stop.id().equals(id)).orElse(false)) self.preferredStop(null);
     }
-    modify void addStop(Stop stop) { self.allStops(self.allStops().plus(stop)); }
+    modify void addStop(Stop stop) java { self.allStops(self.allStops().plus(stop)); }
 } list Tours;
 repository TourRepository for Tour {
     find Tours titledLike(String pattern) where title like :pattern order by title;

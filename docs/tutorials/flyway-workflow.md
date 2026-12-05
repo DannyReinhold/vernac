@@ -95,6 +95,11 @@ $env:VERNAC_CHECK_PASSWORD = 'local-demo-only'
 mvn vernac:schema-check
 ```
 
+Run the same goal in CI to catch missing event or delivery storage before a
+deferred listener runs. The report lists catalog findings even if the source
+model has moved beyond the recorded migration history. A missing table is
+reported once.
+
 For IntelliJ's Maven window, put the same variables in its Maven run configuration.
 The terminal environment and the already-running IDE do not automatically share
 newly assigned environment variables.
@@ -102,6 +107,19 @@ newly assigned environment variables.
 This structural check does not prove compatibility with real historical data or
 production operational constraints. It does not apply changes to the `delivery`
 database. Test the reviewed script with representative data as well.
+
+### Register a verified handwritten migration
+
+Check out the model that describes the complete schema produced by the
+handwritten migration. Run `mvn vernac:schema-check -Dvernac.reconcileHistory=preview`
+against disposable PostgreSQL. If the catalogs agree, review the model and
+SQL and repeat the goal with the printed token in place of `preview`.
+The goal replays the migrations again and records a snapshot against the
+latest handwritten root migration with a Vernac timestamp filename.
+Existing SQL stays intact. The snapshot pins the reviewed SQL content
+and its parent model fingerprint. Use a subsequent model change to generate
+a new candidate, with any required backfill or conversion supplied as usual.
+
 
 ## 5. Apply through Flyway and keep the old data
 
@@ -213,3 +231,13 @@ folder before using `docker compose --profile test down --volumes`. This removes
 project's Compose volumes, including test data; it is not a general recovery command.
 Do not run it if you need any data stored in those volumes. Recreate the local services
 with Compose and restart the application only after source history is consistent.
+
+### Offline checks for deferred delivery
+
+Run `vernac check . postgres` or `vernac check --warm . postgres` to see
+event and delivery tables that lack matching model snapshots in the default
+migration history. The daemon's PostgreSQL profile reports the same
+findings. These warnings use saved history and the current Vernac model,
+including unsaved model changes in an overlay. A matching snapshot is
+history evidence. Use the disposable PostgreSQL replay to verify what the
+SQL actually creates, including projects with custom Maven migration paths.

@@ -25,22 +25,26 @@ public final class DocumentWebFixtures {
     @Import({WorkspaceFixtures.Reader.class, Mvc.class})
     public static class Reader {}
 
+    static ThymeleafViewResolver views(ApplicationContext context) {
+        var templates = new SpringResourceTemplateResolver();
+        templates.setApplicationContext(context);
+        templates.setPrefix("classpath:/templates/");
+        templates.setSuffix(".html");
+        var engine = new SpringTemplateEngine();
+        engine.setTemplateResolver(templates);
+        var resolver = new ThymeleafViewResolver();
+        resolver.setTemplateEngine(engine);
+        resolver.setCharacterEncoding("UTF-8");
+        return resolver;
+    }
+
     @Configuration(proxyBeanMethods = false)
     static class Mvc {
         @Bean MockMvc web(ApplicationContext context, ShowDocument show, DeleteDocument delete) {
-            var templates = new SpringResourceTemplateResolver();
-            templates.setApplicationContext(context);
-            templates.setPrefix("classpath:/templates/");
-            templates.setSuffix(".html");
-            var engine = new SpringTemplateEngine();
-            engine.setTemplateResolver(templates);
-            var resolver = new ThymeleafViewResolver();
-            resolver.setTemplateEngine(engine);
-            resolver.setCharacterEncoding("UTF-8");
             var controller = new DocumentWeb(show, delete);
             return MockMvcBuilders.standaloneSetup(controller)
                     .setControllerAdvice(new DocumentWebErrors(controller))
-                    .setViewResolvers(resolver).build();
+                    .setViewResolvers(views(context)).build();
         }
     }
 }

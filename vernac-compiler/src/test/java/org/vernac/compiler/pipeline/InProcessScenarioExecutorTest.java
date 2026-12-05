@@ -33,6 +33,102 @@ class InProcessScenarioExecutorTest {
     @TempDir Path root;
 
     @Test
+    void reportsMissingMvcDependenciesBeforeRunningTheScenario() throws Exception {
+        var model = Files.createDirectories(root.resolve("example")).resolve("pages.vernac");
+        Files.writeString(model, """
+                namespace example;
+                adapter Pages inbound mvc {
+                    access public;
+                    home { GET "/"; render "home"; }
+                }
+                """);
+        var project = new VernacCompiler().analyzeProject(root);
+        var bridge = JavaFile.builder("proof", TypeSpec.classBuilder("ScenarioBridge").build()).build();
+        var execution = new ScenarioRunSession.Execution(0, project, bridge, List.of(),
+                org.junit.platform.engine.CancellationToken.create());
+        var executor = new InProcessScenarioExecutor(List.of());
+
+        var failure = assertThrows(InProcessScenarioExecutor.CompilationFailure.class,
+                () -> executor.execute(execution));
+        assertTrue(failure.explanation("domain").contains("Scenario was not executed"));
+        assertTrue(failure.explanation("domain").contains("Profile: domain"));
+        assertTrue(failure.explanation("domain").contains("VERNAC_PROJECT_CLASSPATH"));
+        assertTrue(failure.diagnostics().stream().anyMatch(diagnostic ->
+                diagnostic.source().endsWith("/Pages.java")
+                        && diagnostic.code().equals("compiler.err.doesnt.exist")
+                        && diagnostic.message().contains("org.springframework")));
+    }
+
+    @Test
+    void explainsMissingJdbcDependencies() throws Exception {
+        var model = Files.createDirectories(root.resolve("example")).resolve("tasks.vernac");
+        Files.writeString(model, """
+                namespace example;
+                id TaskId;
+                value Title(String);
+                aggregate Task[TaskId](Title);
+                repository Tasks for Task {}
+                """);
+        var project = new VernacCompiler().analyzeProject(root);
+        var bridge = JavaFile.builder("proof", TypeSpec.classBuilder("ScenarioBridge").build()).build();
+        var execution = new ScenarioRunSession.Execution(0, project, bridge, List.of(),
+                org.junit.platform.engine.CancellationToken.create());
+        var executor = new InProcessScenarioExecutor(List.of());
+
+        var failure = assertThrows(InProcessScenarioExecutor.CompilationFailure.class,
+                () -> executor.execute(execution));
+        assertEquals("java_compile", failure.phase());
+        assertTrue(failure.explanation("domain").contains("spring-jdbc and vernac-runtime-jdbc"));
+        assertTrue(failure.explanation("domain").contains("Maven test-compile"));
+    }
+
+    @Test
+    void reportsMissingMavenClasspathAsABuildInputFailure() throws Exception {
+        var model = Files.createDirectories(root.resolve("example")).resolve("values.vernac");
+        Files.writeString(model, "namespace example; value Counter(int);");
+        var snapshot = new MavenScenarioClasspath(List.of(root.resolve("missing.jar").toString()), List.of());
+        snapshot.write(root);
+        var project = new VernacCompiler().analyzeProject(root);
+        var bridge = JavaFile.builder("proof", TypeSpec.classBuilder("ScenarioBridge").build()).build();
+        var execution = new ScenarioRunSession.Execution(0, project, bridge, List.of(),
+                org.junit.platform.engine.CancellationToken.create());
+        var executor = ScenarioDaemonLauncher.executor(root, ScenarioDaemonLauncher.classpath(), snapshot);
+        var failure = assertThrows(InProcessScenarioExecutor.CompilationFailure.class,
+                () -> executor.execute(execution));
+        assertEquals("build_inputs", failure.phase());
+        assertEquals("vernac.build.inputs", failure.diagnostics().getFirst().code());
+        assertTrue(failure.getMessage().contains("Rerun Maven test-compile"));
+    }
+
+    @Test
+    void mapsCopiedJavaCompilerErrorsBackToTheirVernacLine() throws Exception {
+        var model = Files.createDirectories(root.resolve("example")).resolve("values.vernac");
+        Files.writeString(model, """
+                namespace example;
+                value Counter(int) behavior {
+                    public int compute() java {
+                        return missingSymbol;
+                    }
+                };
+                """);
+        var project = new VernacCompiler().analyzeProject(root);
+        var bridge = JavaFile.builder("proof", TypeSpec.classBuilder("ScenarioBridge").build()).build();
+        var execution = new ScenarioRunSession.Execution(0, project, bridge, List.of(),
+                org.junit.platform.engine.CancellationToken.create());
+        var executor = new InProcessScenarioExecutor(ScenarioDaemonLauncher.classpath());
+        var failure = assertThrows(InProcessScenarioExecutor.CompilationFailure.class,
+                () -> executor.execute(execution));
+        var diagnostic = failure.diagnostics().stream().filter(issue -> issue.message().contains("missingSymbol"))
+                .findFirst().orElseThrow();
+        assertTrue(diagnostic.source().endsWith("__VernacBehavior_Counter.java"));
+        assertTrue(diagnostic.code().startsWith("compiler.err."));
+        assertEquals(model.toString(), diagnostic.location().sourceName());
+        assertEquals(4, diagnostic.location().line());
+        assertEquals(16, diagnostic.location().column());
+        assertEquals("missingSymbol".length(), diagnostic.end().column() - diagnostic.location().column());
+    }
+
+    @Test
     void junitDoesNotStartFurtherScenariosAfterCancellation() throws Exception {
         var sources = new VersionedSources(root, Map.of());
         var planning = new ScenarioPlanningSession(root, Map.of(), List.of());
@@ -391,15 +487,75 @@ class InProcessScenarioExecutorTest {
         var original = planning.plan(Optional.empty(), new ScenarioPlanningSession.Inputs(sources.snapshot(), Map.of()), false, null);
         assertEquals(1, original.target().project().webTemplates().size());
         assertEquals(Map.of("resources", ScenarioRunSession.Outcome.PASSED), executor.execute(new ScenarioRunSession.Execution(
-                0, original.target().project(), bridge, List.of())));
+                0, original.target().project(), bridge, List.of()), original.target()));
 
-        var removed = sources.apply(0, List.of(new VersionedSources.Delete(viewFile)));
+        var changed = sources.apply(0, List.of(new VersionedSources.Put(viewFile,
+                "namespace app; view Welcome() { page \"Fresh view\" { heading \"Edited template\"; } }")));
+        var target = planning.plan(Optional.empty(), new ScenarioPlanningSession.Inputs(changed, Map.of()), false, null).target();
+        var changedProbe = MethodSpec.methodBuilder("resources").addAnnotation(Test.class)
+                .addAnnotation(AnnotationSpec.builder(DisplayName.class).addMember("value", "$S", "resources").build())
+                .addException(Exception.class)
+                .beginControlFlow("try (var input = $T.currentThread().getContextClassLoader().getResourceAsStream($S))",
+                        Thread.class, name)
+                .addStatement("$T.assertTrue(new String(input.readAllBytes(), $T.UTF_8).contains($S))",
+                        Assertions.class, StandardCharsets.class, "Edited template")
+                .endControlFlow().build();
+        var changedBridge = JavaFile.builder("app", TypeSpec.classBuilder("ResourceChecks").addMethod(changedProbe).build()).build();
+        assertEquals(Map.of("resources", ScenarioRunSession.Outcome.PASSED), executor.execute(new ScenarioRunSession.Execution(
+                1, target.project(), changedBridge, List.of()), target));
+        assertEquals(1, executor.applicationGenerationCount());
+        assertEquals(0, executor.applicationCompilationCount(), "Template changes need no application javac");
+        assertEquals(Map.of("resources", ScenarioRunSession.Outcome.PASSED), executor.execute(new ScenarioRunSession.Execution(
+                0, original.target().project(), bridge, List.of()), original.target()));
+        assertEquals(1, executor.applicationGenerationCount(), "Older template must be restored from its captured source");
+
+        var removed = sources.apply(1, List.of(new VersionedSources.Delete(viewFile)));
         var next = planning.plan(Optional.empty(), new ScenarioPlanningSession.Inputs(removed, Map.of()), false, null);
         assertEquals(Map.of(), next.target().project().webTemplates());
         var absentProbe = probe.addStatement("$T.assertNull(template)", Assertions.class).build();
         var absentBridge = JavaFile.builder("app", TypeSpec.classBuilder("ResourceChecks").addMethod(absentProbe).build()).build();
         assertEquals(Map.of("resources", ScenarioRunSession.Outcome.PASSED), executor.execute(new ScenarioRunSession.Execution(
-                1, next.target().project(), absentBridge, List.of())));
+                2, next.target().project(), absentBridge, List.of()), next.target()));
+        assertEquals(2, executor.applicationGenerationCount(), "Removing a view leaves the proven resource path");
+    }
+
+    @Test
+    void nativeLiteralUpdatesTheExecutedProgramAndStructuralEditRebuilds() throws Exception {
+        var path = Path.of("app/counter.vernac");
+        String model = """
+                namespace app;
+                value Counter(int) behavior {
+                    public void check() { require self intValue + 1 == 2 else WrongScore. }
+                };
+                """;
+        var sources = new VersionedSources(root, Map.of(path, model));
+        var testSources = Map.of("checks.vernac", """
+                namespace app;
+                suite Checks {
+                    scenario counter { given counter = Counter(1); when counter.check(); expect counter.intValue equals 1; }
+                }
+                """);
+        var executor = new InProcessScenarioExecutor(ScenarioDaemonLauncher.classpath());
+        var runner = new ScenarioRunSession(new ScenarioPlanningSession(root, Map.of(), List.of()), executor, null);
+        assertEquals(Map.of("app.Checks.counter", ScenarioRunSession.Outcome.PASSED),
+                runner.run(new ScenarioPlanningSession.Inputs(sources.snapshot(), testSources), false).outcomes());
+
+        var literal = sources.apply(0, List.of(new VersionedSources.Put(path, model.replace("+ 1 ==", "+ 2 =="))));
+        var literalInputs = new ScenarioPlanningSession.Inputs(literal, testSources);
+        var literalOutcome = runner.run(literalInputs, false).outcomes();
+        assertEquals(Map.of("app.Checks.counter", ScenarioRunSession.Outcome.FAILED), literalOutcome);
+        assertEquals(1, executor.applicationCompilationCount(), "Literal edit must reuse the compiled application");
+        assertEquals(1, executor.applicationGenerationCount(), "Literal edit must skip whole-application generation");
+
+        var structure = sources.apply(1, List.of(new VersionedSources.Put(path,
+                model.replace("require self intValue + 1 == 2", "let score = self intValue + 1. require score == 2"))));
+        assertEquals(Map.of("app.Checks.counter", ScenarioRunSession.Outcome.PASSED),
+                runner.run(new ScenarioPlanningSession.Inputs(structure, testSources), false).outcomes());
+        assertEquals(2, executor.applicationCompilationCount(), "Structural edit requires a verified new bridge");
+        assertEquals(2, executor.applicationGenerationCount());
+
+        assertEquals(literalOutcome, runner.run(literalInputs, false).outcomes(),
+                "Revisiting an earlier captured revision must execute that revision");
     }
 
     @Test
@@ -424,10 +580,13 @@ class InProcessScenarioExecutorTest {
         assertEquals(1, executor.applicationCompilationCount());
 
         var editedTests = Map.of("checks.vernac", tests.get("checks.vernac").replace("equals 1", "equals 2"));
-        var testOnly = runner.run(new ScenarioPlanningSession.Inputs(initial.main(), editedTests), false);
+        var sameMainAtNextRevision = new VersionedSources.Snapshot(1, initial.main().sources());
+        var testOnly = runner.run(new ScenarioPlanningSession.Inputs(sameMainAtNextRevision, editedTests), false);
+        assertEquals(1, testOnly.revision());
         assertEquals(Map.of("app.Checks.counter", ScenarioRunSession.Outcome.FAILED), testOnly.outcomes());
         assertEquals(3, executor.compilationCount());
         assertEquals(1, executor.applicationCompilationCount());
+        assertEquals(1, executor.applicationGenerationCount(), "Test-only edit must skip generation");
 
         var rejected = sources.apply(0, List.of(new VersionedSources.Put(path,
                 "namespace app; value Counter(int) validates { require self intValue > 1 else TooSmall. };")));
@@ -443,6 +602,8 @@ class InProcessScenarioExecutorTest {
         assertEquals(result.outcomes(), runner.run(changed, true).outcomes());
         assertEquals(7, executor.compilationCount());
         assertEquals(3, executor.applicationCompilationCount());
+        assertEquals(3, executor.applicationGenerationCount(), "Opaque edits invalidate the application");
+
         assertSame(originalLoader, Thread.currentThread().getContextClassLoader());
     }
 }

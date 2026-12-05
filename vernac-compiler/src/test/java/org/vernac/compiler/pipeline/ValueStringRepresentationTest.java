@@ -21,16 +21,16 @@ class ValueStringRepresentationTest {
             """
             namespace representation;
             value Secret(String encoded) validates {
-                require(!self.encoded().isBlank(), "Secret encoding required");
+                require java (!self.encoded().isBlank(), "Secret encoding required");
             } behavior {
-                public String toString() { return "Secret[REDACTED]"; }
-                public String toString(int ignored) { return "overload"; }
+                public String toString() java { return "Secret[REDACTED]"; }
+                public String toString(int ignored) java { return "overload"; }
             } list Secrets;
             value Holder(Secret secret, Secret? extra);
             id ContainerId;
             aggregate Container[ContainerId](Holder holder);
             value Ordinary(String text) behavior {
-                public String toString(int ignored) { return "overload"; }
+                public String toString(int ignored) java { return "overload"; }
             };
             """;
 
@@ -72,11 +72,11 @@ class ValueStringRepresentationTest {
     void invalidOverridesDuplicateSignaturesAndGetterCollisionsFailBeforeJavaGeneration() {
         for (String method :
                 List.of(
-                        "private String toString(){return \"x\";}",
-                        "public int toString(){return 1;}",
-                        "public String? toString(){return Optional.empty();}",
-                        "public void toString(){}",
-                        "public String toString(){return \"a\";} public String toString(){return"
+                        "private String toString() java {return \"x\";}",
+                        "public int toString() java {return 1;}",
+                        "public String? toString() java {return Optional.empty();}",
+                        "public void toString() java {}",
+                        "public String toString() java {return \"a\";} public String toString() java {return"
                             + " \"b\";}")) {
             var failure =
                     assertThrows(
@@ -93,10 +93,10 @@ class ValueStringRepresentationTest {
         for (String model :
                 List.of(
                         "value Bad(String toString);",
-                        "value Bad(String toString) behavior {public String toString(){return"
+                        "value Bad(String toString) behavior {public String toString() java {return"
                             + " \"x\";}};",
-                        "value Bad(String) behavior {public int hashCode(){return 0;}};",
-                        "id BadId; aggregate Bad[BadId]() behavior {read String toString(){return"
+                        "value Bad(String) behavior {public int hashCode() java {return 0;}};",
+                        "id BadId; aggregate Bad[BadId]() behavior {read String toString() java {return"
                             + " \"x\";}};"))
             assertThrows(
                     SemanticValidationException.class,
@@ -109,7 +109,7 @@ class ValueStringRepresentationTest {
                 new VernacCompiler()
                         .compileSource(
                                 "namespace representation; value Broken(String) behavior {public"
-                                    + " String toString(){return null;}};");
+                                    + " String toString() java {return null;}};");
         var java = InMemoryJavaCompiler.compile(result);
         assertTrue(java.success(), java.diagnostics().toString());
         var type = java.loadClass("representation.domain.Broken");
@@ -141,7 +141,7 @@ class ValueStringRepresentationTest {
         Files.writeString(
                 source.resolve("model.vernac"),
                 "namespace representation; value Secret(String) behavior {private String"
-                    + " toString(){return \"x\";}};");
+                    + " toString() java {return \"x\";}};");
         var invalid = new EditorValueObjects().build(new VernacProjectLoader().load(root));
         assertFalse(invalid.values().containsKey(name));
     }

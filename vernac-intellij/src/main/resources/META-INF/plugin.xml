@@ -25,7 +25,7 @@
         Select <b>New Project → Vernac</b> to create a Maven project
         with a small domain model and executable scenarios.
         Choose your project name, Maven coordinates, Java package,
-        and a registered JDK with Java 21 or newer.
+        and a registered JDK with Java 25 or newer.
     </p>
     <ul>
         <li>Ready-to-build project template with Maven Wrapper</li>
@@ -70,9 +70,8 @@
     Published release artifacts are downloaded automatically from Maven Central.
 </p>
 <p>
-    If the version ends in <code>-SNAPSHOT</code>, install the matching
-    Vernac artifacts in your local Maven repository before building
-    the generated project. Follow the Vernac repository build instructions.
+    For a local candidate or snapshot build, install the matching artifacts
+    in your local Maven repository before building the generated project.
 </p>
 <p>
     The bundled language server provides editor support;
@@ -101,6 +100,23 @@
 ]]></description>
 
     <change-notes><![CDATA[
+<h3>Vernac 0.9.0</h3>
+<ul>
+  <li>Write native Vernac by default in executable model logic, including validations, service operations and computed mappings. Mark embedded Java explicitly.</li>
+  <li>Edit and navigate native keyword messages, optional assignments and typed form bindings. The compiler and editor use the same source diagnostic contract.</li>
+  <li>Use JDK 25 and the matching CLI distribution for warm tests across IntelliJ, CLI and MCP. Warm runs reuse compiled application classes for scenario-only edits and verified literal or view changes.</li>
+  <li>Render MVC fragments and validate redirect bindings and model paths. The Document Workspace example shows autosave, asynchronous progress and multi-context composition.</li>
+</ul>
+<p><a href="https://vernac.org/maintainers/releases/0.9.0.html">Release notes</a> ·
+<a href="https://vernac.org/maintainers/upgrading-0.8-to-0.9.html">Upgrade guide</a></p>
+<h3>Vernac 0.8.0</h3>
+<ul>
+  <li>Aggregate commands validate the root and its contained entities before publishing changes. A rejected command leaves the previous state intact.</li>
+  <li>Create a Spring Boot project with the Small wins task board, including views, form bindings, use cases, and scenarios written in Vernac.</li>
+  <li>Build typed MVC forms with filters, conditional redirects, and field-level feedback when redisplaying invalid submissions.</li>
+  <li>Configure MCP roles to control which tools agents see and which declarations they can edit.</li>
+</ul>
+<p><a href="https://vernac.org/maintainers/releases/0.8.0.html">Release notes</a></p>
 <h3>Vernac 0.7.0</h3>
 <ul>
   <li>Write native behavior and validation with typed keyword messages. Complete fields and selectors, navigate to definitions and local bindings, and format native bodies in the editor.</li>

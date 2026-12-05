@@ -13,8 +13,8 @@ namespace example.paging;
 
 id IssueId;
 value Title(String);
-value PageNumber(int) validates { require(self.intValue() > 0, "Page number must be positive"); };
-value PageSize(int) validates { require(self.intValue() > 0, "Page size must be positive"); };
+value PageNumber(int) validates { require java (self.intValue() > 0, "Page number must be positive"); };
+value PageSize(int) validates { require java (self.intValue() > 0, "Page size must be positive"); };
 value CursorToken(String);
 value IssueStatus = OPEN | CLOSED;
 value IssueSummary(IssueId, Title) list IssueSummaries;
@@ -36,7 +36,7 @@ usecase ReadBoard(PageNumber openPage, PageNumber closedPage, PageSize, CursorTo
             org.vernac.runtime.pagination.CursorRequest;
             org.vernac.runtime.pagination.PageCursor;
         }
-        execute {
+        execute java {
             var open = self.issueRepository().withStatus(IssueStatus.OPEN)
                 .page(OffsetRequest.ofPage(openPage.intValue(), pageSize.intValue()))
                 .mapItems(IssueSummaries::of, issue -> summarize(issue));
@@ -50,7 +50,7 @@ usecase ReadBoard(PageNumber openPage, PageNumber closedPage, PageSize, CursorTo
                 .mapItems(IssueSummaries::of, issue -> summarize(issue));
             return Result.of(Title.of("Issue board"), open, closed, activity);
         }
-        private IssueSummary summarize(Issue issue) { return IssueSummary.of(issue.id(), issue.title()); }
+        private IssueSummary summarize(Issue issue) java { return IssueSummary.of(issue.id(), issue.title()); }
     }
 
 adapter BoardApi inbound http uses ReadBoard readBoard {
@@ -171,7 +171,7 @@ usecase InspectNames() behavior {
         org.vernac.runtime.pagination.CountedOffsetPage;
         org.vernac.runtime.pagination.OffsetRequest;
     }
-    execute {
+    execute java {
         var data = List.of(Name.of("Ada"), Name.of("Grace"), Name.of("Linus"));
         CountedOffsetQuery<Name, Names> sample = request -> {
             int start = (int) Math.min(request.offset(), data.size());

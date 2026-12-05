@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class MappingSymbolsTest {
     @Test void mappingTypesFieldsAndNamedConversionsUseTheirCorrectScope() {
         Path root=Path.of("mapping-workspace").toAbsolutePath(),path=root.resolve("demo/model.vernac");
-        String text="namespace demo; value Title(String); port Remote { void ping(); } adapter Client implements Remote { schema Dto(String label); behavior { public void ping() {} } mapping toTitle: Title <- Dto { string <- source.label using trim; } mapping trim: String <- String { java { return source.strip(); } } }";
+        String text="namespace demo; value Title(String); port Remote { void ping(); } adapter Client implements Remote { schema Dto(String label); behavior { public void ping() java {} } mapping toTitle: Title <- Dto { string <- source.label using trim; } mapping trim: String <- String { java { return source.strip(); } } }";
         var symbols=new VernacProjectSymbols(root,Map.of(path,text));
         int source=text.indexOf("source.label");
         assertEquals(List.of("source.label"),symbols.complete(path,new Position(0,source+8)).stream().map(c->c.getLabel()).toList());

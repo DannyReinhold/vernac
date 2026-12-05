@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
+import org.vernac.compiler.format.VernacFormatter;
 import org.vernac.compiler.persistence.SchemaModel;
 import org.vernac.compiler.pipeline.ResolvedProject;
 import org.vernac.compiler.pipeline.VernacCompiler;
@@ -52,6 +53,22 @@ class AiReferenceExamplesTest {
     @MethodSource("workedExamples")
     void workedExampleCompilesIndependently(String heading, String section) throws Exception {
         compile(temporary, blocks(section, "vernac"), blocks(section, "java"), null);
+    }
+
+    @Test void frozenBehaviorExampleFormatsIdempotentlyAndStillExecutes() throws Exception {
+        var example = blocks(Files.readString(DOCS.resolve("ai/native-behavior.md")), "vernac");
+        var model = VernacFormatter.format(example.get(0));
+        var scenario = VernacFormatter.format(example.get(1), VernacFormatter.Kind.TEST);
+        assertEquals(model, VernacFormatter.format(model));
+        assertEquals(scenario, VernacFormatter.format(scenario, VernacFormatter.Kind.TEST));
+        compile(temporary, List.of(model), List.of(), "```vernac-test\n" + scenario + "```\n");
+    }
+
+    @Test void syntaxQuickReferenceCompilesBothDialectsAndRunsItsScenario() throws Exception {
+        String page = Files.readString(DOCS.resolve("ai/syntax-quick-reference.md"));
+        var model = blocks(page, "vernac");
+        assertEquals(1, model.size());
+        compile(temporary, model, List.of(), page);
     }
 
     @Test void standaloneStarterRunsItsDomainScenario() throws Exception {
@@ -126,7 +143,7 @@ class AiReferenceExamplesTest {
             Files.writeString(file, source);
         }
         Path classes = Files.createDirectories(work.resolve("classes"));
-        var arguments = new ArrayList<>(List.of("--release", "21", "-proc:none", "-classpath",
+        var arguments = new ArrayList<>(List.of("--release", "25", "-proc:none", "-classpath",
                 System.getProperty("java.class.path"), "-d", classes.toString()));
         try (var files = Files.walk(sources)) {
             files.filter(file -> file.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add);

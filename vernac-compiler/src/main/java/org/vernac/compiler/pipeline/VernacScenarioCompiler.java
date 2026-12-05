@@ -846,7 +846,10 @@ public final class VernacScenarioCompiler {
                     yield new Expression(CodeBlock.of("($L($L))", prefix.operator(), operand.code()), operand.type());
                 }
                 case KeywordExpression.Binary binary -> predicateBinary(binary, fixtures);
-                case KeywordExpression.Match match -> predicateMatch(match, fixtures);
+                case KeywordExpression.Match match -> {
+                    if (match.onClear().isPresent()) throw error(match.location(), "PATCH match is available in computed mappings");
+                    yield predicateMatch(match, fixtures);
+                }
                 case KeywordExpression.Block block -> throw error(block.location(), "A block requires a collection message");
                 case KeywordExpression.Message message -> predicateMessage(message, fixtures);
             };

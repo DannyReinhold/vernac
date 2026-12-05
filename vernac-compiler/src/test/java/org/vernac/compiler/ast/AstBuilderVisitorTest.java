@@ -22,9 +22,9 @@ class AstBuilderVisitorTest {
                 namespace com.example.domain;
                 
                 aggregate Project[ProjectId](ProjectName, mut Money budget) validates {
-                    require(self.budget().amount().signum() >= 0, "Budget cannot be negative");
+                    require java (self.budget().amount().signum() >= 0, "Budget cannot be negative");
                 } behavior {
-                    modify void assignBudget(Money newBudget) {
+                    modify void assignBudget(Money newBudget) java {
                         self.budget(newBudget);
                     }
                 };
@@ -133,8 +133,8 @@ class AstBuilderVisitorTest {
                     namespace com.example.domain;
                     
                     value Money(BigDecimal amount, Currency currency) validates {
-                        require(amount >= 0, "Amount must be positive");
-                        require(currency != null, "Currency required");
+                        require java (amount >= 0, "Amount must be positive");
+                        require java (currency != null, "Currency required");
                     };
                     """;
 
@@ -155,9 +155,9 @@ class AstBuilderVisitorTest {
                     namespace com.example.domain;
                     
                     value Money(BigDecimal amount, String? comment) validates {
-                        require(amount.compareTo(BigDecimal.ZERO) >= 0, "Amount must be positive");
+                        require java (amount.compareTo(BigDecimal.ZERO) >= 0, "Amount must be positive");
                     } list MoneyTransactions behavior {
-                        public Money sum() {
+                        public Money sum() java {
                             return self.stream().reduce(Money.of(BigDecimal.ZERO), (a, b) -> Money.of(a.amount().add(b.amount())));
                         }
                     };
@@ -186,7 +186,7 @@ class AstBuilderVisitorTest {
                     namespace com.example.domain;
                     
                     value AcMode = ECO | COOL | HEAT | OFF behavior {
-                        public boolean isActive() {
+                        public boolean isActive() java {
                             return self != AcMode.OFF;
                         }
                     }
@@ -220,7 +220,7 @@ class AstBuilderVisitorTest {
                         namespace com.example.energy;
                         
                         synchronous listener Alert on StorageOverheated uses NotificationPort notifications behavior {
-                            execute { self.notifications().sendAlert("Overheated"); }
+                            execute java { self.notifications().sendAlert("Overheated"); }
                         }
                         """;
 
@@ -249,9 +249,9 @@ class AstBuilderVisitorTest {
                     namespace com.example.domain;
                     
                     aggregate Project[ProjectId](ProjectName title, Money? budget, mut Tasks tasks) validates {
-                        require(self.tasks().size() <= 100, "Max 100 tasks allowed");
+                        require java (self.tasks().size() <= 100, "Max 100 tasks allowed");
                     } behavior {
-                        modify TaskId addTask(TaskTitle title) {
+                        modify TaskId addTask(TaskTitle title) java {
                             TaskId newId = TaskId.create();
                             return newId;
                         }
@@ -392,7 +392,7 @@ class AstBuilderVisitorTest {
                         java imports { java.util.Locale; }
                         java uses { java.lang.StringBuilder buffer; }
                         public Text read(Text) implemented by example.External;
-                        public void store(Text) { self.buffer().append(text.string()); }
+                        public void store(Text) java { self.buffer().append(text.string()); }
                     }
                 }
                 """);
@@ -416,9 +416,9 @@ class AstBuilderVisitorTest {
                     namespace com.example.domain;
                     
                     value CustomType(String value, UUID id) validates {
-                        require(value != null && id != null, "value and id missing");
+                        require java (value != null && id != null, "value and id missing");
                     } behavior {
-                        public String combine(String id) {
+                        public String combine(String id) java {
                             return self.value() + id;
                         }
                     };
@@ -475,8 +475,8 @@ class AstBuilderVisitorTest {
                 namespace demo;
                 usecase Rename(TourId, Title title) returns (TourId, Title)
                     uses TourRepository, NotificationPort notifications
-                    validates { require(self.title().string().length() > 0, "Required"); }
-                behavior { execute { return Result.of(tourId,title); } }
+                    validates { require java (self.title().string().length() > 0, "Required"); }
+                behavior { execute java { return Result.of(tourId,title); } }
                 """).useCases().getFirst();
             assertThat(u.parameters().getFirst().name()).isEqualTo("tourId");
             assertThat(u.injections().getFirst().name()).isEqualTo("tourRepository");
@@ -505,7 +505,7 @@ class AstBuilderVisitorTest {
                     namespace com.example.domain;
                     service TariffCalculator uses PricingPolicy behavior {
                         public WattHours calculate(WattHours capacity, WattHours storedEnergy, WattHours)
-                        validates { require(self.capacity().value() > 0, "Capacity must be positive"); } {
+                        validates { require java (self.capacity().value() > 0, "Capacity must be positive"); } java {
                             return capacity;
                         }
                     }

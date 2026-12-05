@@ -38,7 +38,7 @@ usecase ExportInvoice(InvoiceId) returns ExportLocation
     }
     uses InvoiceExporter
 behavior {
-    execute {
+    execute java {
         return self.invoiceExporter().export(invoiceId);
     }
 }
@@ -46,7 +46,7 @@ behavior {
 usecase LandingPage() returns ExportLocation
     requires public
 behavior {
-    execute { return ExportLocation.of("/"); }
+    execute java { return ExportLocation.of("/"); }
 }
 ```
 

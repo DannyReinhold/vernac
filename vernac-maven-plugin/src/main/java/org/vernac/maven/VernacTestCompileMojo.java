@@ -10,6 +10,8 @@ import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.project.MavenProject;
+import org.apache.maven.artifact.DependencyResolutionRequiredException;
+import org.vernac.compiler.pipeline.MavenScenarioClasspath;
 import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.pipeline.VernacCompiler;
 import org.vernac.compiler.pipeline.VernacProject;
@@ -36,6 +38,9 @@ public final class VernacTestCompileMojo extends AbstractMojo {
 
     @Parameter(property = "vernac.testSourceDirectory", defaultValue = "${project.basedir}/src/test/vernac")
     private File testSourceDirectory;
+
+    @Parameter(property = "vernac.outputDirectory", defaultValue = "${project.build.directory}/generated-sources/vernac")
+    private File mainOutputDirectory;
 
     @Parameter(defaultValue = "${project.build.directory}/generated-test-sources/vernac")
     private File testOutputDirectory;
@@ -68,10 +73,16 @@ public final class VernacTestCompileMojo extends AbstractMojo {
                     .collect(Collectors.toUnmodifiableSet());
             int count = compiler.generateSelected(root, sources, main, output, profile, selected);
             project.addTestCompileSourceRoot(output.toString());
+            var build = project.getBuild();
+            new MavenScenarioClasspath(project.getTestClasspathElements(),
+                    List.of(build.getTestOutputDirectory(), build.getOutputDirectory()),
+                    sourceDirectory.getAbsolutePath(), testSourceDirectory.getAbsolutePath(),
+                    mainOutputDirectory == null ? null : mainOutputDirectory.getAbsolutePath(), output.toAbsolutePath().toString())
+                    .write(project.getBasedir().toPath());
             getLog().info("Selected " + count + " Vernac scenario(s) for " + (profile == null ? "the default profiles" : profile) + ".");
         } catch (SemanticValidationException e) {
             throw new MojoFailureException(e.getMessage(), e);
-        } catch (IOException e) {
+        } catch (IOException | DependencyResolutionRequiredException e) {
             throw new MojoExecutionException("Could not generate Vernac test sources", e);
         }
     }

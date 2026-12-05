@@ -35,6 +35,10 @@ public final class InboundResolver {
             if (rule.code().map(String::isBlank).orElse(false) || rule.message().map(String::isBlank).orElse(false))
                 error(rule.location(), "Public error code and message must not be blank.");
             String key = rule.selector()+":"+rule.responsibility()+":"+rule.category();
+            if (rule.selector().equals("errorcode")) {
+                if (rule.constant().isBlank()) error(rule.location(), "Inbound error selector code must not be blank.");
+                key += ":" + rule.constant();
+            }
             if (rule.selector().equals("integration")) {
                 try { org.vernac.runtime.ports.IntegrationCategory.valueOf(rule.category()); }
                 catch (IllegalArgumentException e) { error(rule.location(), "Unknown integration category: "+rule.category()); }
@@ -104,7 +108,17 @@ public final class InboundResolver {
                     || !names.add(endpoint.name())) error(endpoint.location(),"Invalid or duplicate inbound endpoint name: "+endpoint.name());
             route(endpoint.location(),endpoint.route(),true);
             String signature=endpoint.verb()+" "+join(adapter.base(),endpoint.route()).replaceAll("\\{[^}]+}","{}");
-            if(!routes.add(signature))error(endpoint.location(),"Duplicate HTTP route: "+signature);
+            if (routes.contains(signature)) error(endpoint.location(), "Duplicate HTTP route: " + signature);
+            else {
+                for (String other : routes.stream().sorted().toList()) {
+                    String preferred = literalRouteWinner(signature, other);
+                    if (preferred != null)
+                        errors.add(CompilerDiagnostic.warning(endpoint.location(),
+                                "Overlapping HTTP routes " + other + " and " + signature
+                                        + ". When both match, the more specific path wins: " + preferred));
+                }
+                routes.add(signature);
+            }
             if(endpoint.status()<200 || endpoint.status()>299)error(endpoint.location(),"Success response status must be 2xx.");
             if(endpoint.status()==204 || endpoint.status()==205) {
                 if(endpoint.responseType().isPresent())error(endpoint.location(),"204/205 responses cannot contain a body.");
@@ -130,7 +144,15 @@ public final class InboundResolver {
                     continue;
                 }
                 if(!b.structured() && (lookup.isEmpty() || b.type().name().equals("EventId") || !b.type().typeArguments().isEmpty())) {
-                    error(b.location(),"HTTP bindings require an approved wire scalar, not a domain type or collection.");continue;
+                    if (b.kind().equals("form")) {
+                        error(b.location(), "Form binding '" + b.name() + "' has unsupported wire type '"
+                                + b.type().name() + "'. Use 'form String " + b.name()
+                                + "' and convert the submitted value with the value object's factory"
+                                + " in an adapter mapping when binding a domain value.");
+                    } else {
+                        error(b.location(), "HTTP bindings require an approved wire scalar, not a domain type or collection.");
+                    }
+                    continue;
                 }
                 if(!VernacNames.isIdentifier(b.name()) || b.name().startsWith("__"))error(b.location(),"Invalid binding name: "+b.name());
                 if(b.externalName().isBlank() || b.externalName().codePoints().anyMatch(c->Character.isISOControl(c)))error(b.location(),"Invalid external binding name.");
@@ -202,6 +224,7 @@ public final class InboundResolver {
                 Type responseType=resolver.resolveType(endpoint.responseType().get());
                 response=mappingNames.get(endpoint.responseMapping().orElse(""));
                 if(result==null || responseType==null || responseType.kind()!=Kind.DTO || response==null
+                        || response.source().targetType().isOptional()
                         || !response.input().identity().equals(result.identity()) || !response.target().identity().equals(responseType.identity()))
                     error(endpoint.location(),"Response requires a local DTO and a mapping from the exact declared usecase result.");
             } else if(result!=null && !adapter.mvc())error(endpoint.location(),"A value-returning usecase requires an explicit response mapping.");
@@ -345,7 +368,8 @@ public final class InboundResolver {
             return new ResolvedInbound.Redirect(redirect.path(), redirect.htmx(), List.of());
 
         var primary = namedRedirect(adapter, endpoint, resolver, requestFields, result, scope,
-                redirect.endpoint().orElseThrow(), redirect.arguments(), redirect.htmx());
+                redirect.endpoint().orElseThrow(), redirect.arguments(), redirect.htmx(),
+                redirect.choice().isPresent() ? "then branch" : null);
         if (redirect.choice().isEmpty() || primary == null) return primary;
         var choice = redirect.choice().orElseThrow();
         var binding = endpoint.bindings().stream()
@@ -358,7 +382,7 @@ public final class InboundResolver {
             return null;
         }
         var fallback = namedRedirect(adapter, endpoint, resolver, requestFields, result, scope,
-                choice.fallback(), choice.arguments(), redirect.htmx());
+                choice.fallback(), choice.arguments(), redirect.htmx(), "otherwise branch");
         if (fallback == null) return null;
         return new ResolvedInbound.Redirect(primary.path(), primary.htmx(), primary.arguments(),
                 new ResolvedInbound.Choice(binding.kind() + "." + binding.externalName(), choice.value(),
@@ -367,7 +391,8 @@ public final class InboundResolver {
 
     private ResolvedInbound.Redirect namedRedirect(InboundHttpAdapterNode adapter,
             InboundHttpAdapterNode.Endpoint endpoint, MappingResolver resolver, List<Field> requestFields,
-            Type result, FileTypeScope scope, String qualified, List<MappingAssignmentNode> arguments, boolean htmx) {
+            Type result, FileTypeScope scope, String qualified, List<MappingAssignmentNode> arguments, boolean htmx,
+            String branch) {
         int split = qualified.lastIndexOf('.');
         var targetAdapter = split < 0 ? adapter : redirectAdapter(qualified.substring(0, split), endpoint.location(), scope);
         String endpointName = qualified.substring(split + 1);
@@ -396,6 +421,15 @@ public final class InboundResolver {
             var binding = candidates.getFirst();
             if (binding.repeated()) {
                 error(argument.location(), "Named redirects require scalar target arguments.");
+                continue;
+            }
+            if (!argument.path().isEmpty()
+                    && !Set.of("path", "query", "result").contains(argument.path().getFirst())) {
+                String destination = branch == null ? "redirect to " + qualified
+                        : branch + " of redirect to " + qualified;
+                error(argument.location(), "Invalid source '" + String.join(".", argument.path())
+                        + "' for parameter '" + argument.target() + "' in " + destination
+                        + ". Allowed sources are path, query and result.");
                 continue;
             }
             var parts = new ArrayList<String>();
@@ -443,6 +477,24 @@ public final class InboundResolver {
         String result=base.replaceAll("/+$","")+(route.equals("/")?"":route);
         return result.isEmpty()?"/":result;
     }
+    private static String literalRouteWinner(String route, String other) {
+        String[] segments = route.split("/", -1);
+        String[] peer = other.split("/", -1);
+        if (segments.length != peer.length) return null;
+        int direction = 0;
+        for (int i = 0; i < segments.length; i++) {
+            if (segments[i].equals(peer[i])) continue;
+            if (segments[i].equals("{}") && !peer[i].contains("{}")) {
+                if (direction > 0) return null;
+                direction = -1;
+            } else if (peer[i].equals("{}") && !segments[i].contains("{}")) {
+                if (direction < 0) return null;
+                direction = 1;
+            } else return null;
+        }
+        return direction > 0 ? route : direction < 0 ? other : null;
+    }
+
     private void route(SourceLocation at,String path,boolean placeholders) {
         if(!path.startsWith("/") || path.contains("//") || path.contains("?") || path.contains("#") || path.contains("*") || path.contains("\\")
                 || Arrays.stream(path.split("/")).anyMatch(s->s.equals(".") || s.equals(".."))

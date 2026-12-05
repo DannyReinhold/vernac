@@ -140,6 +140,12 @@ Endpoint rules precede adapter rules, followed by safe defaults. Rules use exist
 selectors: invalid request/cursor, validation, not found, optimistic conflict,
 domain rejection, typed rejection code, and integration responsibility/category.
 Codes remain typed enum constants where the existing HTTP contract requires them.
+Use `when is error "BUDGET_EXHAUSTED" then ...` to match a native
+rejection code or the complete message of a legacy `IllegalStateException`.
+Exact-code rules run before category rules within the same policy.
+Endpoint policies retain precedence over adapter policies. The separate
+rule response code and message determine the public feedback.
+
 Only the public code/message selected by a rule or safe defaults are exposed.
 Exception messages, causes, stack traces and infrastructure names are not exposed
 implicitly. `errors implemented by` retains the HTTP static Reply contract and uses
@@ -159,8 +165,19 @@ or have a loader default. No implicit usecase input is
 invented. Redisplay is endpoint-specific and MUST NOT be declared as an adapter-wide
 rule. It cannot recursively redisplay or rerun the failed POST usecase.
 
-A loader uses its declared inputs/defaults; original allowed form values are then
-restored into the public `inputs` model. Sensitive/header values are not restored.
+A loader uses its declared inputs/defaults. Its returned value is exposed under
+the name from `render ... model`, for example `page` when declared as
+`render "board" model page;`. On redisplay, the original allowed submitted
+values are restored into the separate public `inputs` model. Sensitive and
+header values are excluded.
+
+Generated render responses expose `inputs` as an immutable map keyed by binding
+kind and declared name. A normal GET has no previous form values. It can still
+have entries such as `query.page` when the request supplies a public loader
+binding. For Thymeleaf use index access, for example
+`${inputs['form.title']}`. For templates shared with handwritten controllers or
+0.8.0 template-only routes that may omit the map, use
+`${inputs?.get('form.title')}`.
 The original POST's HTTP status is replaced with the rule's error status. If the
 loader fails, the operation MUST end at the safe fallback error view with status
 500; no recursive policy or optimistic retry is attempted. The original transaction
@@ -173,6 +190,13 @@ technical failure 500. Technical integration status customization uses the same
 explicit policies, for example remote TIMEOUT → 503. Technical failures are logged;
 the boundary itself MUST NOT log input maps. Custom exceptions/logging remain the
 application author's responsibility.
+
+For URL-encoded form endpoints with an applicable `when invalid request` rule,
+a missing Content-Type triggers that rule before form capture or usecase
+execution. Redisplay can still use the declared loader bindings. Explicitly
+unsupported media types return 415, as do missing Content-Type headers on
+form endpoints without such a rule. Multipart uploads retain their own
+media-type contract.
 
 Error views receive a safe code and message in `error` and permitted raw strings
 in `inputs`. On `when invalid request then redisplay ...`, MVC validates all
@@ -281,3 +305,49 @@ model-supplied display name, use `export filename from version binary;` with
 a non-optional String field. The application
 selects an `AttachmentStorage` provider and establishes the verified tenant
 context. See the [attachment storage contract](inbound-http.md#serve-an-approved-binary-attachment).
+
+### External Thymeleaf fragments
+
+Use `render fragment "planning/board :: panel" model page status 200;` to
+render the named fragment of an external Thymeleaf template. The same form
+works in an error rule, for example
+`when is error "BUDGET_EXHAUSTED" then render fragment "planning/board :: panel" status 409 "BUDGET_EXHAUSTED" "No planning budget remains.";`.
+
+Spring's Thymeleaf view resolver selects the fragment. Vernac validates the
+literal template path and selector syntax. The template must define the named
+fragment. Use a regular render or redirect on a separate endpoint when a
+full-page response is needed. A fragment response applies to every request
+matched by its endpoint. For htmx to swap a response with status 409, configure
+the client to allow swaps for that status.
+
+Use `render fragment PlanningPage model page;` to render the main content
+of a Vernac-owned page. The compiler checks the same page reference and
+model type as a full render. An error rule can render the fragment of a
+Vernac page declared without a model.
+
+Append `message key "planning.budget"` after an error rule's public code
+and fallback text to resolve localized text through Spring's message source.
+The configured literal text is used if no translation is available.
+
+### Checking mixed Spring mappings and htmx swaps
+
+In a Spring integration test, call `MvcRouteAudit.inspect(mapping, request)`
+with the application's `RequestMappingHandlerMapping` and a representative
+request. The audit evaluates the effective registrations, including registered
+controller prefixes and Spring's method, parameter, header and media-type
+conditions. A report lists matching handlers and the most specific handler
+when Spring can distinguish them. Repeat the check for requests that matter
+to the application. Spring still rejects duplicate registrations at startup.
+
+The opt-in browser test uses Playwright Chromium and a local copy of htmx
+2.x. Install Playwright and its Chromium browser, then run from the repository root.
+
+```sh
+mvn -pl vernac-maven-plugin -am \
+  -Dtest=InboundMvcExecutionTest#browserSwapsGeneratedMvcSuccessAndConflictFragments \
+  -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dvernac.htmx.script=/absolute/path/to/htmx.min.js test
+```
+
+The test submits a real browser form to the generated MVC fixture and checks
+the DOM after htmx receives 200 and 409 responses.

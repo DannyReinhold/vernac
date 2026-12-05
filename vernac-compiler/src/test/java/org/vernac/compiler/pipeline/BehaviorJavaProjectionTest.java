@@ -32,18 +32,18 @@ class BehaviorJavaProjectionTest {
                 namespace model;
                 term Label { description "A parcel's human-readable label."; }
                 value Label(String) behavior {
-                    public String decorate(String suffix) {
+                    public String decorate(String suffix) java {
                         String normalized = self.string().strip();
                         return normalized.toUpperCase(java.util.Locale.ROOT) + suffix;
                     }
-                    public String withMarker() { return self.string() + marker(); }
-                    private String marker() { return "!"; }
+                    public String withMarker() java { return self.string() + marker(); }
+                    private String marker() java { return "!"; }
                     public String externallyDecorated()
                         implemented by example.debug.handwritten.LabelFormatting;
                 };
                 term "Second concept" { description "Another term between types."; }
                 value Second(String) validates {
-                    require(!self.string().isBlank(), "blank");
+                    require java (!self.string().isBlank(), "blank");
                 };
                 """;
         var blocks = project(source);
@@ -78,10 +78,10 @@ class BehaviorJavaProjectionTest {
     @Test void eventAndListenerProjectionMatchesGeneratedAccess() {
         String source="""
             namespace model; value Title(String);
-            event Changed(Title) validates { require(!self.title().string().isBlank(), "blank"); };
+            event Changed(Title) validates { require java (!self.title().string().isBlank(), "blank"); };
             synchronous listener Observe on Changed behavior {
-                execute { System.out.println(event.title()); }
-                private String suffix() { return "!"; }
+                execute java { System.out.println(event.title()); }
+                private String suffix() java { return "!"; }
             }
             """;
         var blocks=project(source);
@@ -98,7 +98,7 @@ class BehaviorJavaProjectionTest {
                 // 😀 verifies UTF-16 offsets
                 service Planning behavior {
                     public Title? choose(Title? title)
-                    validates { require(self.title().isPresent(), "required"); } { return title; }
+                    validates { require java (self.title().isPresent(), "required"); } java { return title; }
                 }
                 """;
         var blocks = project(text);
@@ -113,8 +113,8 @@ class BehaviorJavaProjectionTest {
     @Test void usecaseFragmentsExposeInputsDependenciesAndReadOnlyValidation() {
         String source="""
             namespace model; id TourId;
-            usecase Echo(TourId? id) returns TourId? validates { require(self.id().isPresent(), "id"); }
-            behavior { execute { return helper(id); } private TourId? helper(TourId? id) { return id; } }
+            usecase Echo(TourId? id) returns TourId? validates { require java (self.id().isPresent(), "id"); }
+            behavior { execute java { return helper(id); } private TourId? helper(TourId? id) java { return id; } }
             """;
         var blocks=project(source);
         assertEquals(2,blocks.size());
@@ -129,8 +129,8 @@ class BehaviorJavaProjectionTest {
             // 😀 before validation
             namespace model;
             value Größe(String) validates {
-                require(!self.string().isBlank(), "blank");
-                require(self.string().toUpperCase(Locale.ROOT).length() > 0, "length");
+                require java (!self.string().isBlank(), "blank");
+                require java (self.string().toUpperCase(Locale.ROOT).length() > 0, "length");
             } behavior { java imports { java.util.Locale; } };
             """;
         var block = project(text).getFirst();
@@ -152,9 +152,9 @@ class BehaviorJavaProjectionTest {
                 namespace model;
                 value Name(String) behavior {
                     java imports { java.util.Locale; }
-                    public String upper() { return self.string().toUpperCase(Locale.ROOT) + suffix(); }
-                    private String suffix() { return "!"; }
-                    public String? alternative(String? candidate) { return Optional.ofNullable(candidate); }
+                    public String upper() java { return self.string().toUpperCase(Locale.ROOT) + suffix(); }
+                    private String suffix() java { return "!"; }
+                    public String? alternative(String? candidate) java { return Optional.ofNullable(candidate); }
                 };
                 """;
         var blocks = project(text);
@@ -180,8 +180,8 @@ class BehaviorJavaProjectionTest {
                 // 😀 Supplementary characters before the injected code
                 namespace größe;
                 value Größe(String) behavior {
-                    public String größer() { return "😀 { }" + self.string(); /* } */ }
-                    private String leer() {}
+                    public String größer() java { return "😀 { }" + self.string(); /* } */ }
+                    private String leer() java {}
                 };
                 """;
         var block = project(text).getFirst();
@@ -196,11 +196,11 @@ class BehaviorJavaProjectionTest {
                 namespace model;
                 value State = OPEN | CLOSED behavior {
                     java imports { java.util.Locale; }
-                    public String label() { return self.name().toLowerCase(Locale.ROOT); }
+                    public String label() java { return self.name().toLowerCase(Locale.ROOT); }
                 } list States behavior {
-                    public int total() { return self.size(); }
+                    public int total() java { return self.size(); }
                 };
-                id TaskId set TaskIds behavior { public boolean none() { return self.isEmpty(); } };
+                id TaskId set TaskIds behavior { public boolean none() java { return self.isEmpty(); } };
                 """;
         var blocks = project(text);
         assertEquals(List.of("State", "States", "TaskIds"), blocks.stream().map(BehaviorJavaProjection.Block::owner).toList());
@@ -214,7 +214,7 @@ class BehaviorJavaProjectionTest {
                 namespace view;
                 import model.*;
                 value Text(String) behavior {
-                    public Name name() { return Name.of(self.string()); }
+                    public Name name() java { return Name.of(self.string()); }
                 };
                 """;
         var code = java(text, project(text, "namespace model; value Name(String);").getFirst());
@@ -223,9 +223,9 @@ class BehaviorJavaProjectionTest {
     }
 
     @Test void ambiguousAndConflictingImportsDoNotProduceMisleadingJavaContexts() {
-        String text = "namespace view; import one.*; import two.*; value Text(String) behavior { public Name name() { return null; } };";
+        String text = "namespace view; import one.*; import two.*; value Text(String) behavior { public Name name() java { return null; } };";
         assertTrue(project(text, "namespace one; value Name(String);", "namespace two; value Name(String);").isEmpty());
-        assertTrue(project("namespace model; value Name(String) behavior { java imports { foreign.String; } public String label() { return null; } };").isEmpty());
+        assertTrue(project("namespace model; value Name(String) behavior { java imports { foreign.String; } public String label() java { return null; } };").isEmpty());
     }
 
     @Test void externalOnlyBehaviorDoesNotInjectAnEmptyJavaFile() {
@@ -237,9 +237,9 @@ class BehaviorJavaProjectionTest {
             namespace model;
             id TaskId; value Count(int);
             entity Task[TaskId](mut Count count) behavior {
-                read int current() { return self.count().intValue(); }
-                modify void increase() { self.count(Count.of(self.count().intValue() + 1)); }
-                private int one() { return 1; }
+                read int current() java { return self.count().intValue(); }
+                modify void increase() java { self.count(Count.of(self.count().intValue() + 1)); }
+                private int one() java { return 1; }
             };
             """;
         var block = project(source).getFirst();
@@ -258,10 +258,10 @@ class BehaviorJavaProjectionTest {
                 namespace model;
                 value Name(String) list History behavior {
                     java imports { java.util.Locale; }
-                    public String role() { return helper().toUpperCase(Locale.ROOT); }
-                    private String helper() { return "history"; }
+                    public String role() java { return helper().toUpperCase(Locale.ROOT); }
+                    private String helper() java { return "history"; }
                 }, set Selection behavior {
-                    public String role() { return "selection"; }
+                    public String role() java { return "selection"; }
                 };
                 """;
         var blocks = project(source);
@@ -280,9 +280,9 @@ class BehaviorJavaProjectionTest {
         String source = """
             namespace model;
             id ItemId; value Label(String);
-            entity Item[ItemId](mut Label) validates {require(!self.label().string().isBlank());} behavior {
-                read Label display(){return self.label();}
-                modify void rename(Label label){self.label(label);}
+            entity Item[ItemId](mut Label) validates {require java (!self.label().string().isBlank());} behavior {
+                read Label display() java {return self.label();}
+                modify void rename(Label label) java {self.label(label);}
             };
             """;
         var blocks = project(source);

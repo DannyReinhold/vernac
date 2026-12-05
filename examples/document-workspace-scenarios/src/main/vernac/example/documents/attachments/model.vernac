@@ -16,35 +16,35 @@ tenant aggregate DocumentAttachment[AttachmentId](
     AttachmentName name,
     mut AttachmentPhase phase
 ) behavior {
-    modify void register(UploadVersion staged) vernac {
+    modify void register(UploadVersion staged) {
         require self uploadVersion == staged else WrongUploadVersion.
         require self phase == AttachmentPhase RESERVED else ReservationClosed.
         self phase = AttachmentPhase QUARANTINED.
     }
 
-    modify void recordCleanScan(UploadVersion scanned) vernac {
+    modify void recordCleanScan(UploadVersion scanned) {
         require self uploadVersion == scanned else WrongUploadVersion.
         require self phase == AttachmentPhase QUARANTINED else NotAwaitingScan.
         self phase = AttachmentPhase CLEAN.
     }
 
-    modify void recordRejectedScan(UploadVersion scanned) vernac {
+    modify void recordRejectedScan(UploadVersion scanned) {
         require self uploadVersion == scanned else WrongUploadVersion.
         require self phase == AttachmentPhase QUARANTINED else NotAwaitingScan.
         self phase = AttachmentPhase REJECTED.
     }
 
-    modify void markAvailable() vernac {
+    modify void markAvailable() {
         require self phase == AttachmentPhase CLEAN else ScanClearanceRequired.
         self phase = AttachmentPhase AVAILABLE.
     }
 
-    modify void abandon() vernac {
+    modify void abandon() {
         require self phase == AttachmentPhase RESERVED else ReservationClosed.
         self phase = AttachmentPhase ABANDONED.
     }
 
-    modify void retire() vernac {
+    modify void retire() {
         require self phase == AttachmentPhase AVAILABLE else NotAvailable.
         self phase = AttachmentPhase RETIRED.
     }
@@ -65,7 +65,7 @@ permission AttachmentPermissions { ADD; DOWNLOAD; RETIRE; }
 usecase RegisterAttachment(WorkspaceDocumentId document, UploadVersion staged)
     requires permission AttachmentPermissions.ADD on document
     uses DocumentAttachments attachments behavior {
-    execute {
+    execute java {
         var current = self.attachments().byDocumentVersion(document, staged)
             .orElseThrow(() -> new org.vernac.runtime.AggregateNotFoundException(DocumentAttachment.class, staged));
         current.register(staged);
@@ -84,7 +84,7 @@ usecase ReserveAttachment(WorkspaceDocumentId document, AttachmentName name)
     returns AllocatedUpload
     requires permission AttachmentPermissions.ADD on document
     uses WorkspaceDocuments documents, DocumentAttachments attachments, UploadVersionAllocator versions behavior {
-    execute vernac {
+    execute {
         let owner = documents byId: document.
         let allocated = versions allocateFor: document.
         let reserved = DocumentAttachment document: (owner id)
@@ -98,7 +98,7 @@ recorded event AttachmentCleared(AttachmentId attachment, UploadVersion version)
 recorded event AttachmentRejected(AttachmentId attachment, UploadVersion version);
 
 usecase RecordCleanAttachmentScan(AttachmentId attachment, UploadVersion scanned) uses DocumentAttachments attachments behavior {
-    execute vernac {
+    execute {
         let current = attachments byId: attachment.
         current recordCleanScan: scanned.
         attachments save: current.
@@ -107,7 +107,7 @@ usecase RecordCleanAttachmentScan(AttachmentId attachment, UploadVersion scanned
 }
 
 usecase RecordRejectedAttachmentScan(AttachmentId attachment, UploadVersion scanned) uses DocumentAttachments attachments behavior {
-    execute vernac {
+    execute {
         let current = attachments byId: attachment.
         current recordRejectedScan: scanned.
         attachments save: current.
@@ -127,7 +127,7 @@ port AttachmentFileEffects {
 deferred listener ScanRegisteredAttachment on AttachmentRegistered
     uses DocumentAttachments attachments, AttachmentFileEffects files,
          RecordCleanAttachmentScan recordClean, RecordRejectedAttachmentScan recordRejected behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.QUARANTINED && current.uploadVersion().equals(event.version())) {
             var verdict = self.files().scan(event.version());
@@ -142,7 +142,7 @@ deferred listener ScanRegisteredAttachment on AttachmentRegistered
 
 deferred listener PromoteClearedAttachment on AttachmentCleared
     uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.CLEAN && current.uploadVersion().equals(event.version())) {
             self.files().promote(event.version());
@@ -154,7 +154,7 @@ deferred listener PromoteClearedAttachment on AttachmentCleared
 
 deferred listener DiscardRejectedAttachment on AttachmentRejected
     uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.REJECTED && current.uploadVersion().equals(event.version())) {
             self.files().discard(event.version());
@@ -167,7 +167,7 @@ recorded event AttachmentRetired(AttachmentId attachment, UploadVersion version)
 usecase RetireAttachment(AttachmentId attachment)
     requires permission AttachmentPermissions.RETIRE on attachment
     uses DocumentAttachments attachments behavior {
-    execute vernac {
+    execute {
         let current = attachments byId: attachment.
         current retire.
         attachments save: current.
@@ -177,7 +177,7 @@ usecase RetireAttachment(AttachmentId attachment)
 
 deferred listener DiscardRetiredAttachment on AttachmentRetired
     uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.RETIRED && current.uploadVersion().equals(event.version())) {
             self.files().discard(event.version());
@@ -189,7 +189,7 @@ recorded event AttachmentAbandoned(AttachmentId attachment, UploadVersion versio
 
 usecase AbandonAttachmentReservation(AttachmentId attachment)
     uses DocumentAttachments attachments behavior {
-    execute vernac {
+    execute {
         let current = attachments byId: attachment.
         current abandon.
         attachments save: current.
@@ -199,7 +199,7 @@ usecase AbandonAttachmentReservation(AttachmentId attachment)
 
 deferred listener DiscardAbandonedAttachment on AttachmentAbandoned
     uses DocumentAttachments attachments, AttachmentFileEffects files behavior {
-    execute {
+    execute java {
         var current = self.attachments().byId(event.attachment());
         if (current.phase() == AttachmentPhase.ABANDONED && current.uploadVersion().equals(event.version())) {
             self.files().discardAbandoned(event.version());
@@ -213,7 +213,7 @@ value DownloadableAttachment(UUID version, String filename);
 usecase ShowAttachmentPage(WorkspaceDocumentId document) returns AttachmentPage
     requires permission AttachmentPermissions.ADD on document
     uses WorkspaceDocuments documents behavior {
-    execute vernac {
+    execute {
         let owner = documents byId: document.
         return AttachmentPage document: (owner id).
     }
@@ -222,7 +222,7 @@ usecase ShowAttachmentPage(WorkspaceDocumentId document) returns AttachmentPage
 usecase DownloadAttachment(WorkspaceDocumentId document, UploadVersion staged)
     returns DownloadableAttachment? requires permission AttachmentPermissions.DOWNLOAD on document
     uses DocumentAttachments attachments behavior {
-    execute {
+    execute java {
         return self.attachments().byDocumentVersion(document, staged)
             .filter(attachment -> attachment.phase() == AttachmentPhase.AVAILABLE)
             .map(attachment -> DownloadableAttachment.of(

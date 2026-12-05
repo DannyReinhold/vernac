@@ -131,7 +131,7 @@ public final class VernacProjectTemplate {
                 if (relativePath.endsWith("tasks.vernac")) {
                     content = ("namespace " + basePackage + ";\n\nid TaskId;\n"
                             + "value Title(String) validates {\n"
-                            + "    require(!self.string().isBlank(), \"Title must not be blank\");\n"
+                            + "    require java (!self.string().isBlank(), \"Title must not be blank\");\n"
                             + "} list Titles;\n").getBytes(StandardCharsets.UTF_8);
                 } else if (relativePath.equals("pom.xml")) {
                     String pom = new String(content, StandardCharsets.UTF_8);
@@ -229,8 +229,9 @@ public final class VernacProjectTemplate {
                 + "required by the Vernac repository."
                 : "This project uses Vernac `" + version + "`.\n\n"
                 + "Maven downloads the published compiler and runtime artifacts "
-                + "from Maven Central automatically. You do not need to build "
-                + "the Vernac source repository first.";
+                + "from Maven Central automatically. When testing an unpublished "
+                + "candidate, install the matching artifacts locally with "
+                + "`mvn clean install` from the Vernac repository first.";
 
         readme = replaceSection(
                 readme,

@@ -1,7 +1,7 @@
 namespace pageweb;
 value Label(String) list Labels;
-value PageNumber(int) validates { require(self.intValue() > 0, "Positive page number required"); };
-value PageSize(int) validates { require(self.intValue() > 0, "Positive page size required"); };
+value PageNumber(int) validates { require java (self.intValue() > 0, "Positive page number required"); };
+value PageSize(int) validates { require java (self.intValue() > 0, "Positive page size required"); };
 value CursorToken(String);
 
 usecase Board(PageNumber firstPage, PageNumber secondPage, PageSize, CursorToken? cursorToken)
@@ -17,7 +17,7 @@ usecase Board(PageNumber firstPage, PageNumber secondPage, PageSize, CursorToken
             org.vernac.runtime.pagination.CursorRequest;
             org.vernac.runtime.pagination.PageCursor;
         }
-        execute {
+        execute java {
             var values = List.of(Label.of("A"), Label.of("B"), Label.of("C"), Label.of("D"), Label.of("E"), Label.of("F"));
             var firstRequest = OffsetRequest.ofPage(firstPage.intValue(), pageSize.intValue());
             int firstStart = (int) Math.min(firstRequest.offset(), values.size());
@@ -42,7 +42,7 @@ usecase Board(PageNumber firstPage, PageNumber secondPage, PageSize, CursorToken
 
 usecase Single() returns counted offset Labels behavior {
     java imports { org.vernac.runtime.pagination.CountedOffsetPage; org.vernac.runtime.pagination.OffsetRequest; }
-    execute { return CountedOffsetPage.of(Labels.of(Label.of("single")), OffsetRequest.ofPage(1, 2), 1); }
+    execute java { return CountedOffsetPage.of(Labels.of(Label.of("single")), OffsetRequest.ofPage(1, 2), 1); }
 }
 
 adapter Api inbound http uses Board board, Single single {

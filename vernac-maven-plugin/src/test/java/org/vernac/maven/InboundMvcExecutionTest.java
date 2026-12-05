@@ -37,7 +37,11 @@ import org.vernac.runtime.tenancy.TenantId;
 import java.io.ByteArrayInputStream;
 
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.*;
@@ -57,7 +61,7 @@ class InboundMvcExecutionTest {
             value DownloadLookup(UUID uuid);
             value DownloadGrant(UUID version, String filename);
             usecase ResolveDownload(DownloadLookup lookup) returns DownloadGrant behavior {
-                execute { return DownloadGrant.of(lookup.uuid(), "Beleg März.pdf"); }
+                execute java { return DownloadGrant.of(lookup.uuid(), "Beleg März.pdf"); }
             }
             adapter Downloads inbound mvc uses ResolveDownload resolve {
                 base "/downloads";
@@ -73,11 +77,11 @@ class InboundMvcExecutionTest {
             value Reservation(UUID version);
             usecase ReserveUpload(Text title) returns Reservation behavior {
                 java imports { fixture.Probe; }
-                execute { return Reservation.of(Probe.reserve(title.string())); }
+                execute java { return Reservation.of(Probe.reserve(title.string())); }
             }
             usecase RegisterUpload(DownloadLookup lookup) behavior {
                 java imports { fixture.Probe; }
-                execute { Probe.register(lookup.uuid()); }
+                execute java { Probe.register(lookup.uuid()); }
             }
             view UploadPage() {
                 page "Upload" {
@@ -100,27 +104,27 @@ class InboundMvcExecutionTest {
                     redirect page;
                 }
             }
-            value Text(String) validates {require(!self.string().isBlank() && !self.string().equals("bad-note"), "PRIVATE_TITLE_DETAIL");};
-            value Index(int) validates {require(self.intValue() > 0, "PRIVATE_PAGE_DETAIL");};
+            value Text(String) validates {require java (!self.string().isBlank() && !self.string().equals("bad-note"), "PRIVATE_TITLE_DETAIL");};
+            value Index(int) validates {require java (self.intValue() > 0, "PRIVATE_PAGE_DETAIL");};
             value Reason = CLOSED;
             value OtherReason = CLOSED;
             usecase Read(Index) returns Text behavior {
                 java imports { fixture.Probe; }
-                execute {return Probe.read(index.intValue());}
+                execute java {return Probe.read(index.intValue());}
             }
             value Tag(String) list Tags;
             usecase Submit(Text text, Text? password, Text? note, Tags? tags) behavior {
                 java imports { fixture.Probe; }
-                execute {if (tags != null) Probe.labels = tags.asList().stream().map(Tag::string).toList();
+                execute java {if (tags != null) Probe.labels = tags.asList().stream().map(Tag::string).toList();
                     Probe.submit(text.string());}
             }
             value Address(String city, String postcode);
             value Line(String description, int quantity, String? note, Address? address)
-                validates { require(self.quantity() > 0, "PRIVATE_ROW_DETAIL"); }
+                validates { require java (self.quantity() > 0, "PRIVATE_ROW_DETAIL"); }
                 list Lines;
             usecase SubmitRows(Lines lines) behavior {
                 java imports { fixture.Probe; }
-                execute { Probe.labels = lines.asList().stream()
+                execute java { Probe.labels = lines.asList().stream()
                     .map(line -> line.description() + ":" + line.quantity() + ":" + line.note().orElse("") + line.address().map(a -> ":" + a.city() + ":" + a.postcode()).orElse(""))
                     .toList(); }
             }
@@ -132,17 +136,17 @@ class InboundMvcExecutionTest {
             value Choice(String code, String caption) list Choices;
             value EditModel(Choices, Tags, String title, String? description, boolean accepted, Lines lines);
             usecase EditData() returns EditModel behavior {
-                execute { return EditModel.of(Choices.of(Choice.of("alpha", "<Alpha>"), Choice.of("beta", "Beta")),
+                execute java { return EditModel.of(Choices.of(Choice.of("alpha", "<Alpha>"), Choice.of("beta", "Beta")),
                     Tags.of(Tag.of("alpha")), "Starting title", "First line", true, Lines.of(Line.of("Initial", 1, null, Address.of("Bremen", "28199")))); }
             }
-            usecase Maybe() returns Text? behavior {execute {return java.util.Optional.empty();}}
+            usecase Maybe() returns Text? behavior {execute java {return java.util.Optional.empty();}}
             usecase CreateItem() returns ItemId behavior {
-                execute { return ItemId.of("00000000-0000-4000-8000-000000000001"); }
+                execute java { return ItemId.of("00000000-0000-4000-8000-000000000001"); }
             }
             usecase ReadItem(ItemId) returns Text behavior {
-                execute { return Text.of(itemId.asString()); }
+                execute java { return Text.of(itemId.asString()); }
             }
-            usecase ConfirmItem(ItemId) behavior { execute {} }
+            usecase ConfirmItem(ItemId) behavior { execute java {} }
             adapter Items inbound mvc uses CreateItem, ReadItem, ConfirmItem {
                 base "/items";
                 error view "problem";
@@ -183,7 +187,7 @@ class InboundMvcExecutionTest {
                 access public;
                 about { GET "/about"; render "about"; }
             }
-            usecase PrivateAction() behavior { execute {} }
+            usecase PrivateAction() behavior { execute java {} }
             adapter PrivatePage inbound mvc {
                 base "/private";
                 access authenticated;
@@ -252,8 +256,18 @@ class InboundMvcExecutionTest {
                     errors {
                         when invalid request then redisplay board status 400 "FORM_INPUT" "Check the submitted fields.";
                         when validation then redisplay board status 422 "FORM_VALIDATION" "Choose valid values.";
+                        when is error "BUDGET_EXHAUSTED" then redisplay board status 409 "BUDGET_EXHAUSTED" "No planning budget remains.";
                         when rejection Reason.CLOSED then render "conflict" status 409 "ALREADY_CLOSED" "Already closed.";
                         when integration remote TIMEOUT then render "problem" status 503 "DEPENDENCY_DOWN" "Try later.";
+                    }
+                }
+                submitFragment {
+                    POST "/submit-fragment"; form String title; sensitive form String? password;
+                    execute submitter {text <- form.title; password <- form.password;}
+                    render fragment "planning :: panel" status 200;
+                    errors {
+                        when is error "BUDGET_EXHAUSTED" then render fragment "planning :: panel" status 409
+                            "BUDGET_EXHAUSTED" "No planning budget remains." message key "planning.budget";
                     }
                 }
                 editPage {
@@ -324,6 +338,7 @@ class InboundMvcExecutionTest {
                     var controller = new mvc.adapter.inbound.http.Page(new mvc.usecase.Read(events),
                         new mvc.usecase.Submit(events), new mvc.usecase.Maybe(events), new mvc.usecase.EditData(events), new mvc.usecase.SubmitRows(events), new mvc.usecase.ValidateRows(events));
                     var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/submit");
+                    request.setContentType("application/x-www-form-urlencoded");
                     request.addParameter("title", "parcel");
                     request.setAttribute(org.springframework.web.servlet.DispatcherServlet.OUTPUT_FLASH_MAP_ATTRIBUTE,
                         new org.springframework.web.servlet.FlashMap());
@@ -342,6 +357,9 @@ class InboundMvcExecutionTest {
                         case "auth-denied" -> throw new org.vernac.runtime.authorization.AuthorizationException(org.vernac.runtime.authorization.AuthorizationException.Code.ACCESS_DENIED);
                         case "auth-unavailable" -> throw new org.vernac.runtime.authorization.AuthorizationException(org.vernac.runtime.authorization.AuthorizationException.Code.AUTHORIZATION_UNAVAILABLE);
                         case "invalid" -> throw new org.vernac.runtime.DomainValidationException("PRIVATE_DOMAIN_DETAIL");
+                        case "budget" -> throw new IllegalStateException("BUDGET_EXHAUSTED");
+                        case "native-budget" -> throw new org.vernac.runtime.NativeValidation.Rejection("BUDGET_EXHAUSTED");
+                        case "budget-detail" -> throw new IllegalStateException("BUDGET_EXHAUSTED PRIVATE_DETAIL");
                         case "bug" -> throw new IllegalStateException("PRIVATE_INTERNAL_DETAIL");
                         case "conflict" -> throw new org.springframework.dao.OptimisticLockingFailureException("PRIVATE_LOCK_DETAIL");
                         case "stale" -> throw new org.vernac.runtime.StaleAggregateVersionException();
@@ -394,7 +412,7 @@ class InboundMvcExecutionTest {
                 new ArrayList<>(
                         List.of(
                                 "--release",
-                                "21",
+                                "25",
                                 "-Xlint:deprecation,removal",
                                 "-Werror",
                                 "-g",
@@ -454,9 +472,21 @@ class InboundMvcExecutionTest {
         var uploadsAdvice = loader.loadClass("mvc.adapter.inbound.http.UploadsErrors").getConstructors()[0].newInstance(uploads);
         var engine = new org.thymeleaf.spring6.SpringTemplateEngine();
         engine.setTemplateResolver(new org.thymeleaf.templateresolver.StringTemplateResolver());
+        var messages = new org.springframework.web.context.support.StaticWebApplicationContext();
+        messages.refresh();
+        messages.getStaticMessageSource().addMessage("planning.budget", Locale.GERMAN, "Kein Planungsbudget verfügbar.");
         MockMvc web =
-                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details, downloads, uploads)
+                MockMvcBuilders.standaloneSetup(controller, landing, privatePage, privateApi, items, details, downloads, uploads, new NewItemController())
                         .setControllerAdvice(advice, privateApiAdvice, uploadsAdvice)
+                        .addInterceptors(new org.springframework.web.servlet.HandlerInterceptor() {
+                            @Override
+                            public boolean preHandle(jakarta.servlet.http.HttpServletRequest request,
+                                    jakarta.servlet.http.HttpServletResponse response, Object handler) {
+                                request.setAttribute(org.springframework.web.servlet.DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE,
+                                        messages);
+                                return true;
+                            }
+                        })
                         .addFilters(new ExceptionTranslationFilter(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                         .setViewResolvers(
                                 (name, locale) ->
@@ -475,6 +505,13 @@ class InboundMvcExecutionTest {
                                                     throws Exception {
                                                 response.setContentType("text/html");
                                                 var template = project.webTemplates().get(name + ".html");
+                                                boolean fragment = name.equals("planning :: panel");
+                                                if (fragment) {
+                                                    template = "<main><aside>Full layout</aside><section th:fragment='panel'>"
+                                                            + "<span th:text=\"${inputs.get('form.title')}\"></span>"
+                                                            + "<p th:if=\"${error != null}\" th:text=\"${error.message()}\"></p>"
+                                                            + "</section></main>";
+                                                }
                                                 if (template == null) {
                                                     response.getWriter().write("<html>MVC fixture</html>");
                                                     return;
@@ -483,11 +520,40 @@ class InboundMvcExecutionTest {
                                                         .buildApplication(request.getServletContext());
                                                 var context = new org.thymeleaf.context.WebContext(
                                                         app.buildExchange(request, response), locale, new HashMap<>(model));
-                                                engine.process(template, context, response.getWriter());
+                                                if (fragment) engine.process(template, Set.of("panel"), context, response.getWriter());
+                                                else engine.process(template, context, response.getWriter());
                                             }
                                         })
                         .build();
         return new Fixture(loader, web, loader.loadClass("fixture.Probe"));
+    }
+
+    @org.springframework.stereotype.Controller
+    @org.springframework.web.bind.annotation.RequestMapping("/items")
+    static class NewItemController {
+        @org.springframework.web.bind.annotation.GetMapping("/new")
+        @org.springframework.web.bind.annotation.ResponseBody
+        String newItem() {
+            return "New item";
+        }
+    }
+
+    @Test
+    void mixedSpringRouteAuditFindsTheLiteralHandlerAndHonorsTheRequestMethod() throws Exception {
+        try (var f = fixture()) {
+            var servlet = f.web.getDispatcherServlet();
+            var context = servlet.getWebApplicationContext();
+            var mapping = context.getBean(
+                    org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+            var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/items/new");
+            var overlap = org.vernac.runtime.http.inbound.MvcRouteAudit.inspect(mapping, request).orElseThrow();
+            assertEquals(2, overlap.candidates().size());
+            assertEquals("newItem", overlap.winner().orElseThrow().getMethod().getName());
+            f.web.perform(get("/items/new")).andExpect(status().isOk()).andExpect(content().string("New item"));
+
+            request.setMethod("DELETE");
+            assertTrue(org.vernac.runtime.http.inbound.MvcRouteAudit.inspect(mapping, request).isEmpty());
+        }
     }
 
     private record Fixture(URLClassLoader loader, MockMvc web, Class<?> probe)
@@ -989,6 +1055,134 @@ class InboundMvcExecutionTest {
             f.web.perform(get("/").param("page", "abc")).andExpect(status().isBadRequest());
             f.web.perform(get("/").param("page", "0")).andExpect(status().isConflict());
             assertEquals(1, f.count("submits"));
+        }
+    }
+
+    @Test
+    void fragmentResponsesRenderOnlyThePanelAndPreserveSafeFeedback() throws Exception {
+        try (var f = fixture()) {
+            for (String title : List.of("valid", "budget")) {
+                var response = f.web.perform(post("/submit-fragment")
+                                .contentType("application/x-www-form-urlencoded")
+                                .header("HX-Request", "true")
+                                .param("title", title).param("password", "private"))
+                        .andExpect(status().is(title.equals("budget") ? 409 : 200))
+                        .andExpect(view().name("planning :: panel"))
+                        .andReturn();
+                String html = response.getResponse().getContentAsString();
+                assertTrue(html.contains("<section"), html);
+                assertFalse(html.contains("Full layout"), html);
+                assertFalse(html.contains("private"), html);
+                if (title.equals("budget")) {
+                    assertTrue(html.contains("No planning budget remains."), html);
+                    assertTrue(html.contains("budget"), html);
+                }
+            }
+            var localized = f.web.perform(post("/submit-fragment")
+                            .contentType("application/x-www-form-urlencoded")
+                            .locale(Locale.GERMAN).param("title", "budget"))
+                    .andExpect(status().isConflict()).andReturn();
+            assertEquals("Kein Planungsbudget verfügbar.", error(localized).message());
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "vernac.htmx.script", matches = ".+")
+    void browserSwapsGeneratedMvcSuccessAndConflictFragments() throws Exception {
+        byte[] htmx = Files.readAllBytes(Path.of(System.getProperty("vernac.htmx.script")));
+        try (var f = fixture()) {
+            var server = com.sun.net.httpserver.HttpServer.create(
+                    new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+            server.createContext("/htmx.js", exchange -> browserResponse(exchange, 200, "text/javascript", htmx));
+            server.createContext("/submit-fragment", exchange -> {
+                try {
+                    var request = post("/submit-fragment")
+                            .header("HX-Request", exchange.getRequestHeaders().getFirst("HX-Request"))
+                            .contentType(exchange.getRequestHeaders().getFirst("Content-Type"))
+                            .content(exchange.getRequestBody().readAllBytes());
+                    var response = f.web.perform(request).andReturn().getResponse();
+                    browserResponse(exchange, response.getStatus(), "text/html; charset=UTF-8",
+                            response.getContentAsByteArray());
+                } catch (Exception failure) {
+                    browserResponse(exchange, 500, "text/plain", failure.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            });
+            server.createContext("/", exchange -> browserResponse(exchange, 200, "text/html; charset=UTF-8", """
+                    <!doctype html>
+                    <meta name="htmx-config" content='{"responseHandling":[{"code":"409","swap":true},{"code":"[23]..","swap":true}]}'>
+                    <script src="/htmx.js"></script>
+                    <form hx-post="/submit-fragment" hx-target="#result">
+                      <input name="title">
+                      <input name="password" type="hidden" value="private-input">
+                      <button>Save</button>
+                    </form>
+                    <div id="result"></div>
+                    """.getBytes(StandardCharsets.UTF_8)));
+            server.start();
+            try {
+                var log = temporary.resolve("htmx-browser.log");
+                var browser = new ProcessBuilder("python3", "src/test/browser/mvc-fragment.py",
+                        "http://127.0.0.1:" + server.getAddress().getPort() + "/")
+                        .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+                try {
+                    assertTrue(browser.waitFor(45, TimeUnit.SECONDS), "The htmx browser test timed out.");
+                    assertEquals(0, browser.exitValue(), Files.readString(log));
+                } finally {
+                    if (browser.isAlive()) browser.destroyForcibly();
+                }
+            } finally {
+                server.stop(0);
+            }
+        }
+    }
+
+    private static void browserResponse(com.sun.net.httpserver.HttpExchange exchange, int status,
+            String type, byte[] body) throws IOException {
+        try (exchange) {
+            exchange.getResponseHeaders().set("Content-Type", type);
+            exchange.sendResponseHeaders(status, body.length);
+            exchange.getResponseBody().write(body);
+        }
+    }
+
+    @Test
+    void exactErrorCodeSelectsPublicFeedbackBeforeGenericValidation() throws Exception {
+        try (var f = fixture()) {
+            for (String input : List.of("budget", "native-budget")) {
+                var result = f.web.perform(submit(input))
+                        .andExpect(status().isConflict())
+                        .andExpect(view().name("board"))
+                        .andReturn();
+                assertEquals("BUDGET_EXHAUSTED", error(result).code());
+                assertEquals("No planning budget remains.", error(result).message());
+                assertEquals(Map.of("form.title", input), result.getModelAndView().getModel().get("inputs"));
+            }
+            var unknown = f.web.perform(submit("budget-detail"))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(view().name("problem"))
+                    .andReturn();
+            assertFalse(error(unknown).message().contains("PRIVATE_DETAIL"));
+        }
+    }
+
+    @Test
+    void missingFormContentTypeUsesTheDeclaredRequestPolicy() throws Exception {
+        try (var f = fixture()) {
+            var missing = f.web.perform(post("/submit").content("title=ignored").param("title", "ignored"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(view().name("board"))
+                    .andReturn();
+            assertEquals("FORM_INPUT", error(missing).code());
+            assertEquals(Map.of(), missing.getModelAndView().getModel().get("inputs"));
+            for (String mediaType : List.of("application/octet-stream", "application/json")) {
+                f.web.perform(post("/submit").contentType(mediaType).content("title=invalid"))
+                        .andExpect(status().isUnsupportedMediaType());
+            }
+            f.web.perform(post("/custom").content("title=ignored"))
+                    .andExpect(status().isUnsupportedMediaType());
+            assertEquals(0, f.count("submits"));
+            assertEquals(0, f.count("policies"));
+            assertEquals(1, f.count("loads"));
         }
     }
 

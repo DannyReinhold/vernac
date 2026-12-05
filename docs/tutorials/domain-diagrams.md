@@ -18,7 +18,7 @@ entity Stop[StopId](Address) list Stops;
 aggregate Tour[TourId](Title, Stops);
 repository TourRepository for Tour {}
 usecase InspectTour(TourId) returns Title uses TourRepository behavior {
-    execute {return self.tourRepository().byId(tourId).title();}
+    execute java {return self.tourRepository().byId(tourId).title();}
 }
 ```
 

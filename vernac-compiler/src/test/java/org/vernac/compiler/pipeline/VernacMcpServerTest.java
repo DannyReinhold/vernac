@@ -41,7 +41,17 @@ class VernacMcpServerTest {
         assertEquals("2025-06-18", replies.get(1).at("/result/protocolVersion").asText());
         var version = replies.get(1).at("/result/serverInfo/version").asText();
         assertTrue(version.matches("[0-9]+\\.[0-9]+\\.[0-9]+.*"), version);
-        assertTrue(replies.get(2).at("/result/tools").size() >= 10);
+        var advertised = replies.get(2).at("/result/tools");
+        assertTrue(advertised.size() >= 10);
+        var operationsWithoutModelCalls = advertised.valueStream()
+                .filter(tool -> {
+                    var modelCalls = tool.path("_meta").path("vernac.org/modelCalls");
+                    return modelCalls.isBoolean() && !modelCalls.asBoolean();
+                })
+                .map(tool -> tool.path("name").asText())
+                .toList();
+        assertEquals(List.of("check_shared_saved", "test_shared_affected", "test_shared_scenario"),
+                operationsWithoutModelCalls);
         var resources = replies.get(3).at("/result/resources");
         assertTrue(resources.valueStream().anyMatch(resource ->
                 resource.path("uri").asText().equals("vernac://docs/ai/work-with-agents.md")));

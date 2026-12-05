@@ -1,5 +1,20 @@
 grammar Vernac;
 
+@parser::members {
+    private boolean allowImplicitJava;
+
+    public void allowImplicitJavaForMigration() {
+        allowImplicitJava = true;
+    }
+
+    private void requireJavaMarker(Token marker, Token open, String syntax) {
+        if (!allowImplicitJava && marker == null) {
+            notifyErrorListeners(open, "Use Vernac syntax or mark Java explicitly with " + syntax
+                    + ". For older sources, run vernac migrate-java-bodies --preview <source-root>.", null);
+        }
+    }
+}
+
 applicationDefinition
     : 'application' name=qualifiedName '{' applicationEntry* '}' EOF
     ;
@@ -142,19 +157,26 @@ javaImports
 
 behaviorMethod
     : (visibility=('public' | 'private') | effect=('read' | 'modify')) returnType=type name=methodName '(' parameterList? ')'
-      ( '{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody )
+      ( javaLanguage='java' javaOpen='{' rawJavaBlock '}'
+      | 'implemented' 'by' implementation=qualifiedName ';'
+      | nativeBehaviorBody
+      | javaOpen='{' rawJavaBlock '}'
+        {requireJavaMarker(null, $javaOpen, "java { ... }");} )
     ;
 
-nativeBehaviorBody : 'vernac' '{' nativeBehaviorStatement+ '}' ;
+nativeBehaviorBody
+    : 'vernac'?
+      '{' nativeBehaviorStatement+ '}'
+    ;
 
 nativeStatementBlock : '{' nativeBehaviorStatement* '}' ;
 
 nativeBehaviorStatement
     : 'let' local=variableName '=' initializer=keywordExpression '.'
     | 'require' predicate=keywordExpression 'else' rejection=typeName '.'
-    | 'return' result=keywordExpression '.'
+    | 'return' (absentResult='absent' | result=keywordExpression) '.'
     | 'if' condition=keywordExpression onTrue=nativeStatementBlock ('else' onFalse=nativeStatementBlock)?
-    | receiver=variableName target=variableName '=' assigned=keywordExpression '.'
+    | receiver=variableName target=variableName '=' (cleared='absent' | assigned=keywordExpression) '.'
     | send=keywordExpression '.'
     ;
 
@@ -163,7 +185,8 @@ validationBlock
     ;
 
 validationStatement
-    : 'require' '(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
+    : 'require' javaLanguage='java'? javaOpen='(' condition=expression (',' message=STRING_LITERAL)? ')' ';'
+      {requireJavaMarker($javaLanguage, $javaOpen, "require java (...)");}
     | 'require' predicate=keywordExpression 'else' rejection=typeName ('.' | ';')
     ;
 
@@ -275,7 +298,7 @@ inboundEndpoint
       ('execute' dependency=variableName '{' executeArguments+=mappingAssignment* '}')?
       ('respond' status=INT_LITERAL (responseType=type 'using' responseMapping=methodName)? ';'
        | 'export' (attachment=STRING_LITERAL | attachmentName=variableName) 'from' contentField=variableName (binary='binary')? ';'
-       | 'render' (view=STRING_LITERAL | generatedView=typeName) ('model' modelName=variableName ('as' viewModelType=type 'using' viewModelMapping=methodName)?)? ('status' renderStatus=INT_LITERAL)? ';'
+       | 'render' (fragmentMarker='fragment'? (view=STRING_LITERAL | generatedView=typeName)) ('model' modelName=variableName ('as' viewModelType=type 'using' viewModelMapping=methodName)?)? ('status' renderStatus=INT_LITERAL)? ';'
        | 'redirect' (redirect=STRING_LITERAL
            | ('when' redirectCondition=qualifiedName 'equals' redirectValue=STRING_LITERAL 'then')?
              redirectEndpoint=qualifiedName ('{' redirectArguments+=mappingAssignment+ '}')?
@@ -293,12 +316,13 @@ inboundErrorPolicy
     ;
 inboundErrorRule
     : 'when' inboundErrorSelector 'then'
-      ('respond' status=INT_LITERAL | 'render' (view=STRING_LITERAL | generatedView=typeName) 'status' status=INT_LITERAL
+      ('respond' status=INT_LITERAL | 'render' (fragmentMarker='fragment'? (view=STRING_LITERAL | generatedView=typeName)) 'status' status=INT_LITERAL
        | 'redisplay' reload=methodName 'status' status=INT_LITERAL)
-      (code=STRING_LITERAL message=STRING_LITERAL)? ('field' errorFields+=variableName)* ';'
+      (code=STRING_LITERAL message=STRING_LITERAL ('message' 'key' messageKey=STRING_LITERAL)?)? ('field' errorFields+=variableName)* ';'
     ;
 inboundErrorSelector
     : 'rejection' rejectionCode=qualifiedName
+    | 'is' 'error' exactCode=STRING_LITERAL
     | 'integration' responsibility=('local' | 'remote' | 'unknown') category=variableName
     | 'invalid' ('request' | 'cursor')
     | 'validation'
@@ -355,7 +379,7 @@ restBinding
 
 mappingDefinition
     : 'mapping' name=methodName ':' targetType=pageType '<-' sourceType=pageType
-      ('{' (mappingAssignment* | javaImports? 'java' '{' rawJavaBlock '}') '}'
+      ('{' (mappingAssignment* | 'return' computed=keywordExpression '.' | javaImports? 'java' '{' rawJavaBlock '}') '}'
        | 'implemented' 'by' implementation=qualifiedName ';')
     ;
 mappingAssignment
@@ -433,7 +457,11 @@ usecaseDefinition
       'behavior' '{' javaImports? usecaseBehaviorMember* '}' ';'?
     ;
 usecaseBehaviorMember
-    : 'execute' ('{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';' | nativeBehaviorBody)
+    : 'execute' (javaLanguage='java' javaOpen='{' rawJavaBlock '}'
+      | 'implemented' 'by' implementation=qualifiedName ';'
+      | nativeBehaviorBody
+      | javaOpen='{' rawJavaBlock '}'
+        {requireJavaMarker(null, $javaOpen, "java { ... }");})
     | behaviorMethod
     ;
 
@@ -449,7 +477,11 @@ domainServiceDefinition
 serviceMethod
     : visibility=('public' | 'private') returnType=type name=methodName '(' parameterList? ')'
       ('validates' validationBlock)?
-      ('{' rawJavaBlock '}' | 'implemented' 'by' implementation=qualifiedName ';')
+      (javaLanguage='java' javaOpen='{' rawJavaBlock '}'
+      | nativeBehaviorBody
+      | javaOpen='{' rawJavaBlock '}'
+        {requireJavaMarker(null, $javaOpen, "java { ... }");}
+      | 'implemented' 'by' implementation=qualifiedName ';')
     ;
 
 // ==========================================
@@ -493,7 +525,7 @@ qualifiedNameSegment
     : uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
-    | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
+    | 'access' | 'mvc' | 'render' | 'fragment' | 'key' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
     | 'term' | 'description' | 'example' | 'note' | 'application' | 'activate' | 'bind' | 'to' | 'module' | 'export' | 'rejection' | 'integration' | 'invalid' | 'request' | 'validation' | 'found' | 'optimistic' | 'conflict' | 'domain' | 'counted' | 'cursor' | 'offset' | 'counting' | 'inbound' | 'http' | 'respond' | 'when' | 'then' | 'otherwise' | 'default' | 'reject' | 'fail' | 'local' | 'remote' | 'unknown' | 'status' | 'client' | 'base' | 'body' | 'response' | 'errors' | 'path' | 'query' | 'header'
     | IDENTIFIER
     | BOOLEAN_LITERAL
@@ -590,12 +622,16 @@ keywordSum : keywordProduct (('+' | '-') keywordProduct)* ;
 keywordProduct : keywordPrefix (('*' | '/' | '%') keywordPrefix)* ;
 keywordPrefix : ('!' | '-') keywordPrefix | unaryMessage ;
 unaryMessage : keywordPrimary keywordSelectorPart* ;
-keywordSelectorPart : methodName | 'emit' | 'from' | 'by' ;
+keywordSelectorPart : methodName | 'emit' | 'from' | 'by' | 'set' ;
 keywordPrimary
     : 'match' subject=keywordExpression '{'
-      'present' binding=variableName '=>' onPresent=keywordExpression ','?
-      'absent' '=>' onAbsent=keywordExpression '}'
+      ('present' binding=variableName '=>' onPresent=keywordExpression ','?
+       'absent' '=>' onAbsent=keywordExpression
+       | 'set' binding=variableName '=>' onPresent=keywordExpression ','?
+         clearArm=IDENTIFIER {$clearArm.text.equals("clear")}? '=>' onClear=keywordExpression ','?
+         unchangedArm=IDENTIFIER {$unchangedArm.text.equals("unchanged")}? '=>' onAbsent=keywordExpression) '}'
     | '[' blockBinding=variableName '|' blockBody=keywordExpression ']'
+    | listenerInput='event'
     | variableName
     | STRING_LITERAL
     | INT_LITERAL
@@ -638,7 +674,7 @@ methodName
     : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
-    | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
+    | 'access' | 'mvc' | 'render' | 'fragment' | 'key' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
     | 'term' | 'description' | 'example' | 'note' | 'application' | 'activate' | 'bind' | 'to' | 'module' | 'export' | 'rejection' | 'integration' | 'invalid' | 'request' | 'validation' | 'found' | 'optimistic' | 'conflict' | 'domain' | 'counted' | 'cursor' | 'offset' | 'counting' | 'inbound' | 'http' | 'respond' | 'find' | 'when' | 'then' | 'otherwise' | 'default' | 'reject' | 'fail' | 'local' | 'remote' | 'unknown' | 'status' | 'client' | 'base' | 'body' | 'response' | 'errors' | 'path' | 'query' | 'header'
     | 'configuration' | 'using' | 'naming' | 'named' | 'patch' | uiName
     | 'read' | 'modify' | 'load' | 'save'
@@ -652,7 +688,7 @@ variableName
     : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
-    | 'access' | 'mvc' | 'render' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant' | 'read' | 'modify'
+    | 'access' | 'mvc' | 'render' | 'fragment' | 'key' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant' | 'read' | 'modify'
     | 'term' | 'description' | 'example' | 'note' | 'application' | 'activate' | 'bind' | 'to' | 'module' | 'export' | 'rejection' | 'integration' | 'invalid' | 'request' | 'validation' | 'found' | 'optimistic' | 'conflict' | 'domain' | 'counted' | 'cursor' | 'offset' | 'counting' | 'inbound' | 'http' | 'respond' | 'find' | 'when' | 'then' | 'otherwise' | 'default' | 'reject' | 'fail' | 'local' | 'remote' | 'unknown' | 'status' | 'client' | 'base' | 'body' | 'response' | 'errors' | 'path' | 'query' | 'header'
     | 'configuration' | 'using' | 'naming' | 'named' | 'patch' | uiName
     | 'where' | 'and' | 'order' | 'asc' | 'desc' | 'is' | 'absent' | 'present' | 'like' | 'contains' | 'starts' | 'ends' | 'with'

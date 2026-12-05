@@ -24,11 +24,11 @@ public class BehaviorContractTest {
         var output = compile("""
                 value PersonName(String) behavior {
                     java imports { java.util.Locale; }
-                    public String upper() { return self.string().toUpperCase(Locale.ROOT) + suffix(2); }
-                    private String suffix(int count) { return "!".repeat(count); }
-                    public String? alternative() { return Optional.empty(); }
+                    public String upper() java { return self.string().toUpperCase(Locale.ROOT) + suffix(2); }
+                    private String suffix(int count) java { return "!".repeat(count); }
+                    public String? alternative() java { return Optional.empty(); }
                 } list Names behavior {
-                    public int total() { return self.size(); }
+                    public int total() java { return self.size(); }
                 };
                 """);
         var name = output.loadClass("behavior.tests.domain.PersonName");
@@ -42,10 +42,28 @@ public class BehaviorContractTest {
         assertFalse(java.lang.reflect.Modifier.isPublic(helper.getModifiers()));
     }
 
+    @Test void explicitJavaBodiesUseTheExistingExecutionPaths() throws Exception {
+        var output = compile("""
+                value Name(String) behavior {
+                    public String textValue() java { return self.string(); }
+                };
+                service Names behavior {
+                    public String textValue(Name name) java { return name.textValue(); }
+                };
+                usecase ReadName(Name) returns Name behavior {
+                    execute java { return identity(name); }
+                    private Name identity(Name name) java { return name; }
+                };
+                """);
+        var name = output.loadClass("behavior.tests.domain.Name");
+        var instance = name.getMethod("of", String.class).invoke(null, "Ada");
+        assertEquals("Ada", name.getMethod("textValue").invoke(instance));
+    }
+
     @Test void inlineCodeCannotReadPrivateStateOrBypassTheConstructor() {
         for (String expression : new String[]{"self.string", "new PersonName(\"Hans\").string()"}) {
             var output = InMemoryJavaCompiler.compile(generate(
-                    "value PersonName(String) behavior { public String bad() { return " + expression + "; } };"));
+                    "value PersonName(String) behavior { public String bad() java { return " + expression + "; } };"));
             assertFalse(output.success());
             assertTrue(output.diagnostics().stream().anyMatch(d -> d.getMessage(java.util.Locale.ROOT).contains("private")));
         }
@@ -54,8 +72,8 @@ public class BehaviorContractTest {
     @Test void badNonNullAndOptionalResultsFailAtTheBehaviorBoundary() throws Exception {
         var output = compile("""
                 value Name(String) behavior {
-                    public String bad() { return null; }
-                    public String? missing() { return null; }
+                    public String bad() java { return null; }
+                    public String? missing() java { return null; }
                 };
                 """);
         var name = output.loadClass("behavior.tests.domain.Name");
@@ -75,7 +93,7 @@ public class BehaviorContractTest {
                     require self start intValue <= self finish intValue else InvertedDates.
                     require self start intValue == 0 || 12 / self start intValue >= 1 else OutsideWindow.
                 } behavior {
-                    modify void move(Day start, Day finish) { self.start(start); self.finish(finish); }
+                    modify void move(Day start, Day finish) java { self.start(start); self.finish(finish); }
                 };
                 """);
         var day = output.loadClass("behavior.tests.domain.Day");
@@ -90,6 +108,58 @@ public class BehaviorContractTest {
         var rejection = assertInstanceOf(org.vernac.runtime.NativeValidation.Rejection.class, failure.getCause());
         assertEquals("InvertedDates", rejection.code());
         assertSame(five, booking.getMethod("finish").invoke(instance));
+    }
+
+    @Test void nativeCommandsWriteCopyAndClearOptionalFieldsThroughInvariantStaging() throws Exception {
+        var output = compile("""
+                id BookingId;
+                value Day(int);
+                aggregate Booking[BookingId](mut Day? finish, Day? suggested) validates {
+                    require (match (self finish) { present day => day intValue >= 0, absent => true })
+                        else InvalidFinish.
+                } behavior {
+                    modify void finishOn(Day day) vernac { self finish = day. }
+                    modify void copyFinish(Day? day) vernac { self finish = day. }
+                    modify void useSuggested() vernac { self finish = self suggested. }
+                    modify void clearFinish() vernac { self finish = absent. }
+                    modify void forwardFinish(Day? day) vernac { self copyFinish: day. }
+                };
+                """);
+        var day = output.loadClass("behavior.tests.domain.Day");
+        var booking = output.loadClass("behavior.tests.domain.Booking");
+        var good = day.getMethod("of", int.class).invoke(null, 2);
+        var bad = day.getMethod("of", int.class).invoke(null, -1);
+        var instance = booking.getMethod("create", day, day).invoke(null, null, good);
+        var finish = booking.getMethod("finish");
+        var copy = booking.getMethod("copyFinish", day);
+
+        assertEquals(Optional.empty(), finish.invoke(instance));
+        booking.getMethod("finishOn", day).invoke(instance, good);
+        assertEquals(Optional.of(good), finish.invoke(instance));
+        var rejected = assertThrows(InvocationTargetException.class, () -> copy.invoke(instance, bad));
+        assertEquals("InvalidFinish",
+                assertInstanceOf(org.vernac.runtime.NativeValidation.Rejection.class, rejected.getCause()).code());
+        assertEquals(Optional.of(good), finish.invoke(instance));
+        booking.getMethod("forwardFinish", day).invoke(instance, new Object[]{null});
+        assertEquals(Optional.empty(), finish.invoke(instance));
+        booking.getMethod("useSuggested").invoke(instance);
+        assertEquals(Optional.of(good), finish.invoke(instance));
+        booking.getMethod("clearFinish").invoke(instance);
+        assertEquals(Optional.empty(), finish.invoke(instance));
+    }
+
+    @Test void nativeCommandsRejectClearingOrCopyingAbsenceIntoRequiredFields() {
+        for (String assigned : java.util.List.of("absent", "day")) {
+            var failure = assertThrows(SemanticValidationException.class, () -> generate("""
+                    id BookingId;
+                    value Day(int);
+                    aggregate Booking[BookingId](mut Day finish) behavior {
+                        modify void change(Day? day) vernac { self finish = %s. }
+                    };
+                    """.formatted(assigned)));
+            assertTrue(failure.getMessage().contains(assigned.equals("absent")
+                    ? "Only optional fields can be cleared" : "Expression does not match the declared field type"));
+        }
     }
 
     @Test void nativeValidationRejectsUnknownFieldsAndNonBooleanPredicates() {
@@ -336,7 +406,7 @@ public class BehaviorContractTest {
     @Test void rejectsInvalidBehaviorDeclarationsBeforeJavac() {
         for (String model : new String[]{
                 "value Name(String) behavior { protected String bad() { return self.string(); } };",
-                "value Name(String) behavior { public String bad(String self) { return self; } };",
+                "value Name(String) behavior { public String bad(String self) java { return self; } };",
                 "value Name(String) behavior { public @Nullable String bad() { return null; } };",
                 "value Name(String) behavior { java imports { java.util.*; } };",
                 "value Name(String) behavior { private String bad() implemented by x.Impl; };",
@@ -352,8 +422,8 @@ public class BehaviorContractTest {
                 namespace view;
                 import model.Name;
                 value Text(String) behavior {
-                    public String echo() { return Name.of(self.string()).string(); }
-                    public String choose(String? alternative) {
+                    public String echo() java { return Name.of(self.string()).string(); }
+                    public String choose(String? alternative) java {
                         return alternative == null ? self.string() : alternative;
                     }
                 };
@@ -375,8 +445,8 @@ public class BehaviorContractTest {
     @Test void rejectsLoweredHelperCollisionAndKnownRepositoryImport() {
         var lowered = assertThrows(SemanticValidationException.class, () -> generate("""
                 value Name(String) behavior {
-                    public String label(String suffix) { return suffix; }
-                    private String label(Name receiver, String suffix) { return suffix; }
+                    public String label(String suffix) java { return suffix; }
+                    private String label(Name receiver, String suffix) java { return suffix; }
                 };
                 """));
         assertTrue(lowered.getMessage().contains("after adding the self receiver"));
@@ -424,8 +494,8 @@ public class BehaviorContractTest {
             java.nio.file.Files.writeString(source, """
                     namespace behavior.tests;
                     value Name(String) behavior {
-                        public String label() { return self.string(); }
-                        private String suffix() { return "!"; }
+                        public String label() java { return self.string(); }
+                        private String suffix() java { return "!"; }
                     };
                     """);
             var files = new VernacCompiler().compileProject(root).generatedFiles();
@@ -441,7 +511,7 @@ public class BehaviorContractTest {
     }
 
     @Test void inMemoryBehaviorPreservesItsSyntheticSourceName() {
-        String generated = generate("value Name(String) behavior { public String label() { return self.string(); } };")
+        String generated = generate("value Name(String) behavior { public String label() java { return self.string(); } };")
                 .generatedFiles().stream().map(Object::toString)
                 .collect(java.util.stream.Collectors.joining("\n"));
         assertTrue(generated.contains("<memory>:"));

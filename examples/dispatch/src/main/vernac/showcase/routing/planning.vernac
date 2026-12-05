@@ -4,8 +4,8 @@ service TourPlanning behavior {
     java imports { org.vernac.runtime.DomainValidationException; }
     public void moveStop(Tour source, Tour target, StopId)
     validates {
-        require(!self.source().id().equals(self.target().id()), "Choose a different target tour");
-    } {
+        require java (!self.source().id().equals(self.target().id()), "Choose a different target tour");
+    } java {
         if (source.tourState() != TourState.PLANNED || target.tourState() != TourState.PLANNED)
             throw new DomainValidationException("Both tours must be planned");
         var stop = source.stops().by(stopId).orElseThrow(() ->
@@ -17,14 +17,14 @@ service TourPlanning behavior {
 }
 
 usecase CreateTour(Title, Capacity) returns TourId uses TourRepository behavior {
-    execute {
+    execute java {
         var tour = Tour.create(title, capacity, Stops.empty(), TourState.PLANNED);
         self.tourRepository().save(tour);
         return tour.id();
     }
 }
 usecase AddStop(TourId, Customer, Address, Units) uses TourRepository behavior {
-    execute {
+    execute java {
         var tour = self.tourRepository().byId(tourId);
         tour.add(Stop.create(customer, address, units));
         self.tourRepository().save(tour);
@@ -32,7 +32,7 @@ usecase AddStop(TourId, Customer, Address, Units) uses TourRepository behavior {
 }
 usecase MoveStop(TourId sourceId, TourId targetId, StopId)
     uses TourRepository, TourPlanning behavior {
-    execute {
+    execute java {
         var source = self.tourRepository().byId(sourceId);
         var target = self.tourRepository().byId(targetId);
         self.tourPlanning().moveStop(source, target, stopId);
@@ -41,7 +41,7 @@ usecase MoveStop(TourId sourceId, TourId targetId, StopId)
     }
 }
 usecase ReleaseTour(TourId) uses TourRepository behavior {
-    execute {
+    execute java {
         var tour = self.tourRepository().byId(tourId);
         tour.ready();
         self.tourRepository().save(tour);

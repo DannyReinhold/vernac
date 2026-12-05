@@ -373,6 +373,53 @@ public final class QueryProbe {
         });
     }
 
+    public static void bookingReportEndpoints(DataSource data) throws Exception {
+        var jdbc = new NamedParameterJdbcTemplate(data);
+        var tours = new JdbcTourRepository(jdbc);
+        var bookings = new JdbcBookingRepository(jdbc);
+        var transaction = new TransactionTemplate(new DataSourceTransactionManager(data));
+        var events = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var useCase = new querydemo.usecase.DatabaseBookingReport(events, bookings);
+        var web = new querydemo.adapter.inbound.http.BookingReportWeb(useCase);
+        var api = new querydemo.adapter.inbound.http.BookingReportApi(useCase);
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(web, api)
+                .setMessageConverters(new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter(json))
+                .build();
+        String label = "Endpoint report " + java.util.UUID.randomUUID();
+        transaction.executeWithoutResult(status -> {
+            for (String title : java.util.List.of("Coast", "Alps", "Forest")) {
+                var tour = tours.save(Tour.create(Title.of(title), null, Price.of(BigDecimal.ONE), Status.ACTIVE, Stops.of()));
+                bookings.save(Booking.create(tour.id(), Title.of(label), null));
+            }
+        });
+        transaction.executeWithoutResult(status -> {
+            try {
+                var html = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/booking-report").param("label", label)).andReturn();
+                var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/booking-report").param("label", label)).andReturn().getResponse();
+                assertEquals(200, html.getResponse().getStatus());
+                assertEquals(200, response.getStatus(), response.getContentAsString());
+                var model = assertInstanceOf(org.vernac.runtime.pagination.CountedOffsetPage.class,
+                        html.getModelAndView().getModel().get("cards"));
+                var cards = assertInstanceOf(BookingCards.class, model.items());
+                assertEquals(java.util.List.of("Alps", "Coast"),
+                        cards.asList().stream().map(card -> card.tourTitle().string()).toList());
+                var page = json.readTree(response.getContentAsString()).get("page");
+                assertEquals(model.totalElements(), page.get("totalElements").asLong());
+                assertEquals(3L, model.totalElements());
+                assertEquals(cards.size(), page.get("items").size());
+                for (int i = 0; i < cards.size(); i++) {
+                    assertEquals(cards.get(i).tourTitle().string(), page.get("items").get(i).get("tourTitle").asString());
+                }
+            } catch (Exception failure) {
+                throw new AssertionError("Could not request the booking report", failure);
+            }
+        });
+    }
+
     public static void bookingReport(DataSource data) {
         var jdbc = new NamedParameterJdbcTemplate(data);
         var tours = new JdbcTourRepository(jdbc);

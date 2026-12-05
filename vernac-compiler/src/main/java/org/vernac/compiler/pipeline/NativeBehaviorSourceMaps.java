@@ -5,6 +5,11 @@ package org.vernac.compiler.pipeline;
 import com.palantir.javapoet.ClassName;
 import org.vernac.compiler.ast.AggregateNode;
 import org.vernac.compiler.ast.EntityNode;
+import org.vernac.compiler.ast.ServiceMethodNode;
+import org.vernac.compiler.ast.OutboundAdapterNode;
+import org.vernac.compiler.ast.DomainServiceNode;
+import org.vernac.compiler.ast.CollectionDeclaration;
+import org.vernac.compiler.ast.ValueObjectNode;
 import org.vernac.compiler.ast.FieldNode;
 import org.vernac.compiler.ast.KeywordExpression;
 import org.vernac.compiler.ast.ListenerNode;
@@ -59,6 +64,16 @@ public final class NativeBehaviorSourceMaps {
         });
     }
 
+    static void writePrograms(Map<ProgramKey, Program> programs, Path output) throws IOException {
+        for (var entry : programs.entrySet()) {
+            var key = entry.getKey();
+            var source = output.resolve(key.sourceResource());
+            Files.createDirectories(source.getParent());
+            Files.write(source, entry.getValue().sourceMap());
+            Files.write(output.resolve(key.layoutResource()), entry.getValue().layout());
+        }
+    }
+
     static Map<ProgramKey, Program> collect(ResolvedProject project, Consumer<KeywordExpression.Literal> literals)
             throws IOException {
         var programs = new HashMap<ProgramKey, Program>();
@@ -79,21 +94,28 @@ public final class NativeBehaviorSourceMaps {
             String relative = project.project().sourceRoot().relativize(source.path()).toString().replace('\\', '/');
             String namespace = source.unit().namespace();
             for (var definition : source.unit().definitions()) {
+                var domain = namespace + ".domain";
                 switch (definition) {
-                    case EntityNode entity -> writeMethods(output, literals, namespace, entity.name(), relative, entity.methods());
-                    case AggregateNode aggregate -> writeMethods(output, literals, namespace, aggregate.name(), relative, aggregate.methods());
-                    case UseCaseNode useCase -> writeOperation(output, literals, namespace, ".usecase", relative, useCase);
-                    case ListenerNode listener -> writeOperation(output, literals, namespace, ".adapter.inbound.event", relative, listener.operation());
+                    case ValueObjectNode value -> writeMethods(output, literals, namespace, domain, value.name(), relative, value.methods(), 0);
+                    case EntityNode entity -> writeMethods(output, literals, namespace, domain, entity.name(), relative, entity.methods(), 0);
+                    case AggregateNode aggregate -> writeMethods(output, literals, namespace, domain, aggregate.name(), relative, aggregate.methods(), 0);
+                    case DomainServiceNode service -> writeMethods(output, literals, namespace, domain, service.name(), relative,
+                            service.methods().stream().map(ServiceMethodNode::method).toList(), 0);
+                    case OutboundAdapterNode adapter -> writeMethods(output, literals, namespace, namespace + ".adapter.outbound", adapter.name(), relative,
+                            adapter.methods().stream().map(ServiceMethodNode::method).toList(), 0);
+                    case UseCaseNode useCase -> writeOperation(output, literals, namespace, namespace + ".usecase", relative, useCase);
+                    case ListenerNode listener -> writeOperation(output, literals, namespace, namespace + ".adapter.inbound.event", relative, listener.operation());
                     default -> { }
                 }
+                for (var collection : CollectionDeclaration.of(definition))
+                    writeMethods(output, literals, namespace, domain, collection.name(), relative, collection.definition().customMethods(), 0);
             }
         }
     }
 
-    private static void writeMethods(Output output, Consumer<KeywordExpression.Literal> literals, String namespace,
-                                     String owner, String source, List<MethodNode> methods) throws IOException {
-        var companion = BehaviorGenerator.companion(ClassName.get(namespace + ".domain", owner));
-        int program = 0;
+    private static void writeMethods(Output output, Consumer<KeywordExpression.Literal> literals, String namespace, String pkg,
+                                     String owner, String source, List<MethodNode> methods, int program) throws IOException {
+        var companion = BehaviorGenerator.companion(ClassName.get(pkg, owner));
         for (var method : methods) {
             if (method.nativeBody().isEmpty()) continue;
             writeProgram(output, literals, companion, program++, namespace + "." + owner + "." + method.name(),
@@ -101,12 +123,14 @@ public final class NativeBehaviorSourceMaps {
         }
     }
 
-    private static void writeOperation(Output output, Consumer<KeywordExpression.Literal> literals, String namespace,
-                                       String subpackage, String source, UseCaseNode operation) throws IOException {
-        if (operation.nativeBody().isEmpty()) return;
-        var companion = BehaviorGenerator.companion(ClassName.get(namespace + subpackage, operation.name()));
-        writeProgram(output, literals, companion, 0, namespace + "." + operation.name() + ".execute",
-                source, operation.parameters(), operation.nativeBody());
+    private static void writeOperation(Output output, Consumer<KeywordExpression.Literal> literals, String namespace, String pkg,
+                                       String source, UseCaseNode operation) throws IOException {
+        if (!operation.nativeBody().isEmpty()) {
+            var companion = BehaviorGenerator.companion(ClassName.get(pkg, operation.name()));
+            writeProgram(output, literals, companion, 0, namespace + "." + operation.name() + ".execute",
+                    source, operation.parameters(), operation.nativeBody());
+        }
+        writeMethods(output, literals, namespace, pkg, operation.name(), source, operation.methods(), 1);
     }
 
     private static void writeProgram(Output output, Consumer<KeywordExpression.Literal> literals, ClassName companion,
@@ -134,9 +158,10 @@ public final class NativeBehaviorSourceMaps {
                     bindings.put(let.name().name(), new NativeBehaviorExpression.Local(nextLocal++));
                 }
                 case NativeStatement.Require require -> steps.add(new Instruction(Kind.REQUIRE, operand(require.predicate(), bindings, literals)));
-                case NativeStatement.Assign assign -> steps.add(new Instruction(Kind.ASSIGN, operand(assign.value(), bindings, literals)));
+                case NativeStatement.Assign assign -> steps.add(new Instruction(Kind.ASSIGN,
+                        assign.value().map(value -> operand(value, bindings, literals)).orElse(null)));
                 case NativeStatement.Send ignored -> steps.add(new Instruction(Kind.SEND));
-                case NativeStatement.Return result -> steps.add(new Instruction(Kind.RETURN, operand(result.value(), bindings, literals)));
+                case NativeStatement.Return result -> steps.add(new Instruction(Kind.RETURN, result.value().map(value -> operand(value, bindings, literals)).orElse(null)));
                 case NativeStatement.Branch branch -> steps.add(new Instruction(Kind.BRANCH,
                         operand(branch.condition(), bindings, literals), instructions(branch.onTrue(), bindings, nextLocal, literals),
                         instructions(branch.onFalse(), bindings, nextLocal, literals)));

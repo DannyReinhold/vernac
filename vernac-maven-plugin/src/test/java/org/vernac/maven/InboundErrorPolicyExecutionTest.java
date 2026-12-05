@@ -31,7 +31,7 @@ class InboundErrorPolicyExecutionTest {
                 org.vernac.runtime.ports.IntegrationCategory;
                 org.vernac.runtime.DomainValidationException;
             }
-            execute {
+            execute java {
                 switch(mode.string()) {
                     case "reject" -> throw new PortRejectedException(AdapterInvocation.create("Port","Adapter","run"), Reason.CLOSED,"secret rejection");
                     case "timeout" -> throw new RemoteIntegrationException(AdapterInvocation.create("Port","Adapter","run"),IntegrationCategory.TIMEOUT,"secret upstream");
@@ -60,7 +60,7 @@ class InboundErrorPolicyExecutionTest {
         Path source=root.resolve("source/policy/model.vernac");Files.createDirectories(source.getParent());Files.writeString(source,MODEL);
         Path java=root.resolve("java"),classes=Files.createDirectories(root.resolve("classes"));
         new VernacCompiler().compileProject(root.resolve("source")).writeTo(java);
-        var args=new ArrayList<>(List.of("--release","21","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
+        var args=new ArrayList<>(List.of("--release","25","-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString()));
         try(var files=Files.walk(java)) {files.filter(f->f.toString().endsWith(".java")).map(Path::toString).forEach(args::add);}
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,args.toArray(String[]::new)));
         try(var code=new URLClassLoader(new URL[]{classes.toUri().toURL()},getClass().getClassLoader())) {

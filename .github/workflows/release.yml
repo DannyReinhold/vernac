@@ -1,10 +1,10 @@
 name: Vernac Release
 
-run-name: Vernac ${{ inputs.version || '0.8.0' }} ${{ github.event_name == 'push' && 'release candidate' || 'release workflow' }}
+run-name: Vernac ${{ inputs.version || '0.9.0' }} ${{ github.event_name == 'push' && 'release candidate' || 'release workflow' }}
 
 on:
   push:
-    branches: ['feature/0.8.0', 'recovery/0.8.0-saas']
+    branches: ['feature/0.9.0']
   workflow_dispatch:
     inputs:
       version:
@@ -46,7 +46,7 @@ jobs:
           --health-cmd "pg_isready -U vernac -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      RELEASE_VERSION: ${{ inputs.version || '0.8.0' }}
+      RELEASE_VERSION: ${{ inputs.version || '0.9.0' }}
       DRY_RUN: ${{ github.event_name == 'push' || inputs.dry_run }}
       VERNAC_PG_TEST_URL: jdbc:postgresql://localhost:5432/postgres
       VERNAC_PG_TEST_USER: vernac
@@ -98,15 +98,29 @@ jobs:
           base="https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${version}"
           mkdir -p "$RUNNER_TEMP/vernac-maven"
           cd "$RUNNER_TEMP/vernac-maven"
-          curl --fail --silent --show-error --location "$base/$archive" -o "$archive"
-          curl --fail --silent --show-error --location "$base/$archive.sha512" -o "$archive.sha512"
+          curl --fail --silent --show-error --location --retry 4 --retry-max-time 90 --max-time 30 \
+            "$base/$archive" -o "$archive"
+          curl --fail --silent --show-error --location --retry 4 --retry-max-time 90 --max-time 30 \
+            "$base/$archive.sha512" -o "$archive.sha512"
           printf '%s  %s\n' "$(cat "$archive.sha512")" "$archive" | sha512sum --check -
           tar -xzf "$archive"
           echo "$PWD/apache-maven-${version}/bin" >> "$GITHUB_PATH"
           "$PWD/apache-maven-${version}/bin/mvn" --version
 
+      - name: Set up Chromium and htmx for the MVC browser test
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright==1.62.0
+          python3 -m playwright install --with-deps chromium
+          browser_test="$RUNNER_TEMP/vernac-browser-test"
+          mkdir -p "$browser_test"
+          archive=$(npm pack htmx.org@2.0.8 --pack-destination "$browser_test" --silent)
+          tar -xzf "$browser_test/$archive" -C "$browser_test" package/dist/htmx.min.js
+          echo "VERNAC_HTMX_SCRIPT=$browser_test/package/dist/htmx.min.js" >> "$GITHUB_ENV"
+
       - name: Verify complete project
-        run: mvn -B -ntp -Drevision="$RELEASE_VERSION" clean verify
+        run: mvn -B -ntp -Drevision="$RELEASE_VERSION" "-Dvernac.htmx.script=$VERNAC_HTMX_SCRIPT" -Dvernac.browser.test=true clean verify
 
       - name: Require release test execution
         run: python3 tools/release.py tests
@@ -143,6 +157,10 @@ jobs:
           unzip -q "cli-release-candidate/vernac-$RELEASE_VERSION-cli.zip" -d "$install"
           python3 tools/verify-standalone-build.py "$install/vernac-$RELEASE_VERSION/bin/vernac"
           python3 tools/verify-model-inspection.py "$install/vernac-$RELEASE_VERSION/bin/vernac"
+          if [[ "$RELEASE_VERSION" == 0.9.0 ]]; then
+            python3 tools/verify-freeze-contracts.py "$install/vernac-$RELEASE_VERSION/bin/vernac"
+            diff -r --exclude=index.md docs/contracts/0.9.0 "$install/vernac-$RELEASE_VERSION/contracts/0.9.0"
+          fi
 
       - name: Archive CLI candidate
         uses: actions/upload-artifact@v4
@@ -227,7 +245,7 @@ jobs:
           goal=verify
           if [[ "$DRY_RUN" == "false" ]]; then goal=deploy; fi
           modules=$(python3 tools/release.py modules)
-          mvn -B -ntp -Prelease -Drevision="$RELEASE_VERSION" \
+          mvn -B -ntp -Prelease -Drevision="$RELEASE_VERSION" "-Dvernac.htmx.script=$VERNAC_HTMX_SCRIPT" \
             -Dgpg.signer=bc -pl "$modules" -am clean "$goal"
 
       - name: Record Central result
@@ -247,12 +265,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     env:
-      RELEASE_VERSION: ${{ inputs.version || '0.8.0' }}
+      RELEASE_VERSION: ${{ inputs.version || '0.9.0' }}
     steps:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - uses: actions/download-artifact@v4
         with:
           name: vernac-cli-${{ env.RELEASE_VERSION }}-${{ github.run_attempt }}

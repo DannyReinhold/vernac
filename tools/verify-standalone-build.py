@@ -33,6 +33,7 @@ def verify(launcher):
         published = Path(build(launcher, producer)["artifact"])
         with ZipFile(published) as archive:
             assert "META-INF/vernac/module.json" in archive.namelist()
+            assert int.from_bytes(archive.read("shared/domain/Title.class")[6:8], "big") == 69
         dependency = consumer / "local deps/library.jar"
         dependency.parent.mkdir(parents=True)
         shutil.copyfile(published, dependency)
@@ -58,6 +59,9 @@ public class Main {
 """)
         write(consumer, "src/main/resources/db/migration/V1__demo.sql", "-- reviewed example\n")
         artifact = Path(build(launcher, consumer)["artifact"])
+        with ZipFile(artifact) as archive:
+            for name in ("app/Main.class", "app/domain/Summary.class"):
+                assert int.from_bytes(archive.read(name)[6:8], "big") == 69, name
         published_bytes = artifact.read_bytes()
         completed = subprocess.run(["java", "-jar", artifact], capture_output=True, text=True, timeout=30)
         assert completed.returncode == 0 and completed.stdout.strip() == "portable", completed.stderr

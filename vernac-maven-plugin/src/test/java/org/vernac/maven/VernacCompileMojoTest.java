@@ -34,7 +34,7 @@ class VernacCompileMojoTest {
 
     @Test void auditOnlyCompositionPublishesAndRemovesItsSpringImports(@TempDir Path temporary) throws Exception {
         Path source=temporary.resolve("src/main/vernac/example/model.vernac");Files.createDirectories(source.getParent());
-        Files.writeString(source,"namespace example; usecase Work() requires public behavior {execute {}}");
+        Files.writeString(source,"namespace example; usecase Work() requires public behavior {execute java {}}");
         Path application=temporary.resolve("vernac-application.vapplication");
         Files.writeString(application,"application example.app {authorization explicit;}");
         var project=new MavenProject();project.setFile(temporary.resolve("pom.xml").toFile());
@@ -71,7 +71,7 @@ class VernacCompileMojoTest {
     @Test
     void applicationCompositionPreservesUsableBehaviorDebugMappings(@TempDir Path temporary) throws Exception {
         Path source=temporary.resolve("src/main/vernac/example/demo/model.vernac");Files.createDirectories(source.getParent());
-        Files.writeString(source,"namespace example.demo; value Name(String) behavior {public String display(){return self.string();}};");
+        Files.writeString(source,"namespace example.demo; value Name(String) behavior {public String display() java {return self.string();}};");
         var mojo=new VernacCompileMojo();mojo.setSourceDirectory(temporary.resolve("src/main/vernac").toFile());
         Path output=temporary.resolve("target/generated-sources/vernac");mojo.setOutputDirectory(output.toFile());mojo.setProject(new MavenProject());mojo.execute();
         var map=org.vernac.compiler.debug.BehaviorSourceMap.read(output);assertThat(map.entries()).isNotEmpty();

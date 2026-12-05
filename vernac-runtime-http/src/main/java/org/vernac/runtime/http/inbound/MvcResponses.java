@@ -29,6 +29,13 @@ import java.util.logging.*;
 public final class MvcResponses {
     private MvcResponses() {}
 
+    public static String publicMessage(HttpServletRequest request, String key, String fallback) {
+        var context = RequestContextUtils.findWebApplicationContext(request);
+        if (context == null) return fallback;
+        var message = context.getMessage(key, null, fallback, RequestContextUtils.getLocale(request));
+        return message == null || message.isBlank() ? fallback : message;
+    }
+
     public static ModelAndView view(
             String template,
             int status,
@@ -102,6 +109,11 @@ public final class MvcResponses {
         UUID tenant = TenantContext.requireTenant().value();
         return authorize.get().map(approved -> binaryAttachment(
                 approved.filename(), () -> storage.openApproved(tenant, approved.version())));
+    }
+
+    public static ModelAndView unsupportedMediaType() {
+        return new ModelAndView((org.springframework.web.servlet.View) (model, request, response) ->
+                response.sendError(415));
     }
 
     public static ModelAndView absent(String template, int status, MvcInputs inputs) {

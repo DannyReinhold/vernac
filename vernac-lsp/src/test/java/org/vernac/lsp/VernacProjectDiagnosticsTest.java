@@ -111,6 +111,7 @@ class VernacProjectDiagnosticsTest {
         assertFalse(mcp.get("isError").asBoolean());
         assertEquals(check, mcp.get("structuredContent"));
 
+        assertEquals("model", check.get("phase").asText());
         JsonNode problems = check.get("diagnostics");
         assertEquals(editor.size(), problems.size());
         for (JsonNode problem : problems) {
@@ -119,6 +120,7 @@ class VernacProjectDiagnosticsTest {
             assertEquals("ERROR", problem.get("severity").asText());
             assertTrue(editor.stream().anyMatch(diagnostic ->
                     diagnostic.getMessage().equals(problem.get("message").asText())
+                            && diagnostic.getCode().getLeft().equals(problem.get("code").asText())
                             && diagnostic.getSeverity() == DiagnosticSeverity.Error
                             && diagnostic.getRange().getStart().equals(new Position(
                                     location.get("line").asInt() - 1, location.get("column").asInt() - 1))),
@@ -150,6 +152,27 @@ class VernacProjectDiagnosticsTest {
         } finally {
             if (process.isAlive()) process.destroyForcibly();
         }
+    }
+
+    @Test
+    void customMavenRootsUseUnsavedSourcesAndPublishUtf16DiagnosticRanges() throws Exception {
+        Path module = Files.createDirectories(directory.resolve("submodule"));
+        Files.writeString(module.resolve("pom.xml"), "<project/>");
+        Path custom = Files.createDirectories(module.resolve("dsl/model"));
+        Path tests = Files.createDirectories(module.resolve("dsl/checks"));
+        new org.vernac.compiler.pipeline.MavenScenarioClasspath(List.of(), List.of(),
+                "dsl/model", "dsl/checks").write(module);
+        Path model = Files.createDirectories(custom.resolve("sample")).resolve("model.vernac");
+        Files.writeString(model, "namespace sample; value Label(String);");
+        Path test = tests.resolve("checks.vernac");
+        open(test, "namespace sample; suite Checks { scenario example { given label = Label(\"ok\"); expect (label string == \"ok\"); } }");
+        assertTrue(diagnostics(test).isEmpty(), diagnostics(test).toString());
+        String invalid = "namespace sample;\r\n/* 🚀 */ value Label(String from);";
+        open(model, invalid);
+        var diagnostic = diagnostics(model).stream().filter(issue -> issue.getCode() != null
+                && "vernac.name.reserved".equals(issue.getCode().getLeft())).findFirst().orElseThrow();
+        int column = invalid.split("\n")[1].indexOf("from");
+        assertEquals(new Range(new Position(1, column), new Position(1, column + 4)), diagnostic.getRange());
     }
 
     @Test
@@ -192,14 +215,14 @@ class VernacProjectDiagnosticsTest {
     }
 
     @Test void valueStringRepresentationDiagnosticsFollowUnsavedEdits() throws Exception {
-        Path model = file("representation", "secret", "value Secret(String encoded) behavior {public String toString(){return \"Secret[REDACTED]\";}};");
+        Path model = file("representation", "secret", "value Secret(String encoded) behavior {public String toString() java {return \"Secret[REDACTED]\";}};");
         open(model);
         assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
-        change(model, "namespace representation; value Secret(String encoded) behavior {private String toString(){return \"x\";}};", 2);
+        change(model, "namespace representation; value Secret(String encoded) behavior {private String toString() java {return \"x\";}};", 2);
         assertTrue(diagnostics(model).stream().anyMatch(d -> d.getMessage().contains("public String toString()")));
-        change(model, "namespace representation; value Secret(String encoded) behavior {public String? toString(){return Optional.empty();}};", 3);
+        change(model, "namespace representation; value Secret(String encoded) behavior {public String? toString() java {return Optional.empty();}};", 3);
         assertTrue(diagnostics(model).stream().anyMatch(d -> d.getMessage().contains("non-null result")));
-        change(model, "namespace representation; value Secret(String encoded) behavior {public String toString(){return \"Secret[REDACTED]\";}};", 4);
+        change(model, "namespace representation; value Secret(String encoded) behavior {public String toString() java {return \"Secret[REDACTED]\";}};", 4);
         assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
     }
 
@@ -208,7 +231,7 @@ class VernacProjectDiagnosticsTest {
         open(model);
         assertTrue(diagnostics(model).stream().anyMatch(d -> d.getMessage().contains("conflicts with")));
         change(model, "namespace names; value Name(String) behavior { java imports { java.util.Locale; } "
-                + "public String upper() { return self.string().toUpperCase(Locale.ROOT); } };", 2);
+                + "public String upper() java { return self.string().toUpperCase(Locale.ROOT); } };", 2);
         assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
     }
 
@@ -230,10 +253,10 @@ class VernacProjectDiagnosticsTest {
                 constants.add(lines[line].substring(column, column + tokens.get(i + 2)));
         }
         assertEquals(List.of("MeinTyp", "String", "name", "values", "toString", "custom", "Größe"), constants);
-        change(model, "namespace enums; value Status = name behavior { public String name() { return \"x\"; } };", 2);
+        change(model, "namespace enums; value Status = name behavior { public String name() java { return \"x\"; } };", 2);
         assertTrue(diagnostics(model).stream().anyMatch(d -> d.getMessage().contains("name()")
                 && d.getMessage().contains("conflicts with")));
-        change(model, "namespace enums; value Status = name behavior { public String toString() { return name(); } };", 3);
+        change(model, "namespace enums; value Status = name behavior { public String toString() java { return name(); } };", 3);
         assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
     }
 

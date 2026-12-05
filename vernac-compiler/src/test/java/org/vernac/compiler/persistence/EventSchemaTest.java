@@ -32,8 +32,8 @@ class EventSchemaTest {
         Files.writeString(other.resolve("listeners.vernac"),"""
             namespace consumer;
             import demo.Changed;
-            deferred listener First on Changed behavior { execute {} }
-            deferred listener Second on Changed behavior { execute {} }
+            deferred listener First on Changed behavior { execute java {} }
+            deferred listener Second on Changed behavior { execute java {} }
             """);
         var model=schema("id ItemId; value Tag(String) list Tags; event Changed(ItemId id, Tags);");
         assertThat(model.tables()).extracting(SchemaModel.Table::name)

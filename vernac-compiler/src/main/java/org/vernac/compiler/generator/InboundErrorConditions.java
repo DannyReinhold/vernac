@@ -12,6 +12,13 @@ import org.vernac.compiler.symbols.ResolvedType;
 final class InboundErrorConditions {
     private InboundErrorConditions() {}
 
+    static java.util.List<InboundHttpAdapterNode.ErrorRule> ordered(
+            java.util.List<InboundHttpAdapterNode.ErrorRule> rules) {
+        return rules.stream()
+                .sorted(java.util.Comparator.comparing(rule -> !rule.selector().equals("errorcode")))
+                .toList();
+    }
+
     static CodeBlock condition(InboundHttpAdapterNode.ErrorRule rule, ResolvedProject project) {
         var errors = ClassName.get("org.vernac.runtime.http.inbound", "InboundHttpErrors");
         if (rule.selector().equals("rejection")) {
@@ -23,6 +30,8 @@ final class InboundErrorConditions {
                     ClassName.get(id.namespace() + ".domain", id.name()),
                     rule.constant());
         }
+        if (rule.selector().equals("errorcode"))
+            return CodeBlock.of("$T.errorCode(error, $S)", errors, rule.constant());
         if (rule.selector().equals("integration"))
             return CodeBlock.of(
                     "$T.integration(error, $S, $T.$L)",

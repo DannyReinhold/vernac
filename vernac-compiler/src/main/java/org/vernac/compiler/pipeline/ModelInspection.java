@@ -805,6 +805,7 @@ final class ModelInspection {
             case PortNode ignored -> "port";
             case InboundHttpAdapterNode ignored -> "inbound_adapter";
             case OutboundAdapterNode ignored -> "outbound_adapter";
+            case CollectionDeclaration ignored -> "collection";
             case WebViewNode view -> view.component() ? "component" : "view";
         };
     }
@@ -825,6 +826,7 @@ final class ModelInspection {
             case PortNode value -> value.name();
             case InboundHttpAdapterNode value -> value.name();
             case OutboundAdapterNode value -> value.name();
+            case CollectionDeclaration value -> value.name();
             case WebViewNode value -> value.name();
         };
     }

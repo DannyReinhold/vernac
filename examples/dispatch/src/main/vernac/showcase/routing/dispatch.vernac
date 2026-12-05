@@ -5,7 +5,7 @@ recorded event TourDispatched(TourId, Title, Shipment);
 
 usecase DispatchTour(TourId) uses TourRepository behavior {
     java imports { java.math.BigDecimal; }
-    execute {
+    execute java {
         var tour = self.tourRepository().byId(tourId);
         tour.dispatch();
         self.tourRepository().save(tour);
@@ -26,7 +26,7 @@ adapter JdbcDispatchJournal implements DispatchJournal {
 }
 
 deferred listener NotifyCarrier on TourDispatched uses ShippingCarrier carrier, DispatchJournal journal behavior {
-    execute {
+    execute java {
         var quote = self.carrier().quote(event.shipment());
         self.journal().record(event.tourId(), event.title(), quote);
     }

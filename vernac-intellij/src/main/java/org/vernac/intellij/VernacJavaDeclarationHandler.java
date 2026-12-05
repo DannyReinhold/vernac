@@ -17,6 +17,7 @@ import com.intellij.psi.util.PsiModificationTracker;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.idea.maven.project.MavenProjectsManager;
 import org.vernac.compiler.pipeline.GeneratedSourceOwnership;
+import org.vernac.compiler.pipeline.MavenScenarioClasspath;
 import org.vernac.compiler.pipeline.VernacProjectLoader;
 import org.vernac.compiler.tooling.VernacTypeNavigation;
 
@@ -84,7 +85,8 @@ public final class VernacJavaDeclarationHandler implements GotoDeclarationHandle
             if (module == null) return Optional.empty();
             var maven = MavenProjectsManager.getInstance(type.getProject()).findProject(module);
             if (maven == null) return Optional.empty();
-            Path root = maven.getDirectoryPath().resolve("src/main/vernac").toAbsolutePath().normalize();
+            Path moduleRoot = maven.getDirectoryPath().toAbsolutePath().normalize();
+            Path root = MavenScenarioClasspath.read(moduleRoot).sourceRoots(moduleRoot).main();
             Map<Path, String> texts = new HashMap<>();
             var documents = FileDocumentManager.getInstance();
             for (var document : documents.getUnsavedDocuments()) {

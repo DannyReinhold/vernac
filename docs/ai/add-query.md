@@ -27,7 +27,7 @@ repository TaskRepository for Task {
 }
 
 usecase FirstTaskPage() returns counted offset Tasks uses TaskRepository behavior {
-    execute vernac {
+    execute {
         return taskRepository latestPage: 1 size: 12.
     }
 }

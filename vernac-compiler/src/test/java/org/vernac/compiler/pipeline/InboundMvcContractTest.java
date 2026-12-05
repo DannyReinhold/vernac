@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.vernac.compiler.analyzer.SemanticValidationException;
 import org.vernac.compiler.modules.*;
 
+import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
@@ -19,9 +20,9 @@ class InboundMvcContractTest {
             """
             namespace example;
             id ItemId; value Text(String); value Reason = ALREADY_DONE;
-            usecase Read() returns Text behavior { execute { return Text.of("page"); } }
-            usecase Write(Text) returns ItemId behavior { execute { return ItemId.create(); } }
-            usecase Nothing() behavior { execute {} }
+            usecase Read() returns Text behavior { execute java { return Text.of("page"); } }
+            usecase Write(Text) returns ItemId behavior { execute java { return ItemId.create(); } }
+            usecase Nothing() behavior { execute java {} }
             """;
 
     private String adapter(String endpoints) {
@@ -43,6 +44,7 @@ class InboundMvcContractTest {
                 """;
         var generated = compiler.compileSource(source).generatedFiles().toString();
         assertTrue(generated.contains("HttpMethod.GET"));
+        assertTrue(generated.contains("MvcResponses.view(\"home\", 200, null, null, MvcInputs.empty())"));
         assertTrue(generated.contains("permitAll()"));
         var protectedPage = compiler.compileSource(source.replace("access public", "access authenticated"))
                 .generatedFiles().toString();
@@ -69,7 +71,7 @@ class InboundMvcContractTest {
                 value Download(UUID version);
                 value Lookup(UUID uuid);
                 usecase Read(Lookup lookup) returns Download behavior {
-                    execute { return Download.of(lookup.uuid()); }
+                    execute java { return Download.of(lookup.uuid()); }
                 }
                 adapter Web inbound mvc uses Read read {
                     base "/";
@@ -112,9 +114,9 @@ class InboundMvcContractTest {
                 value Reservation(UUID version);
                 value Lookup(UUID uuid);
                 usecase Reserve(Lookup lookup) returns Reservation behavior {
-                    execute { return Reservation.of(lookup.uuid()); }
+                    execute java { return Reservation.of(lookup.uuid()); }
                 }
-                usecase Register(Lookup lookup) behavior { execute {} }
+                usecase Register(Lookup lookup) behavior { execute java {} }
                 adapter Web inbound mvc uses Reserve allocate, Register register {
                     base "/";
                     access authenticated;
@@ -144,6 +146,32 @@ class InboundMvcContractTest {
 
     private static final String BOARD =
             "board {GET \"/\";execute read {} render \"board\" model page;}";
+
+    @Test
+    void reportsDeterministicLiteralAndVariableOverlapWithoutRejectingTheProject() throws IOException {
+        var source = temporary.resolve("example/model.vernac");
+        Files.createDirectories(source.getParent());
+        Files.writeString(source, adapter("""
+                fresh { GET "/tickets/new"; render "new"; }
+                ticket { GET "/tickets/{id}"; path String id; execute read {} render "ticket" model page; }
+                """));
+        var result = compiler.compileProject(temporary);
+        assertTrue(result.diagnostics().stream().anyMatch(diagnostic ->
+                diagnostic.message().contains("more specific path wins: GET /tickets/new")));
+    }
+
+    @Test
+    void rejectsFragmentSelectorsThatAreNotLiteralNames() {
+        for (String selector : List.of("board", "../board :: panel", "board :: panel(value=1)")) {
+            for (String endpoint : List.of(
+                    "board { GET \"/\"; render fragment \"%s\"; }".formatted(selector),
+                    "board { GET \"/\"; render \"board\"; errors { when validation then render fragment \"%s\" status 422; } }".formatted(selector))) {
+                var failure = assertThrows(SemanticValidationException.class,
+                        () -> compiler.compileSource(adapter(endpoint)));
+                assertTrue(failure.getMessage().contains("literal template path and fragment name"));
+            }
+        }
+    }
 
     @Test
     void generatesViewsFormsRedirectsAndTypedSharedErrorSelectors() {
@@ -207,7 +235,7 @@ class InboundMvcContractTest {
         String source = """
                 namespace example;
                 value Line(String title, int quantity) list Lines;
-                usecase Write(Lines lines) behavior { execute {} }
+                usecase Write(Lines lines) behavior { execute java {} }
                 adapter Page inbound mvc uses Write write {
                     error view "problem";
                     save { POST "/"; form rows 5 Line lines;
@@ -244,6 +272,33 @@ class InboundMvcContractTest {
                 endpoints.replace("path UUID id;", "path UUID id; query int page;"))) {
             assertThrows(SemanticValidationException.class, () -> compiler.compileSource(adapter(altered)), altered);
         }
+    }
+
+    @Test
+    void explainsHowToBindAFormValueObject() {
+        var failure = assertThrows(SemanticValidationException.class, () -> compiler.compileSource(
+                adapter("""
+                        save { POST "/"; form Text title;
+                            execute write { text <- form.title; } redirect "/";
+                        }
+                        """)));
+        assertTrue(failure.getMessage().contains("Form binding 'title' has unsupported wire type 'Text'"));
+        assertTrue(failure.getMessage().contains("form String title"));
+        assertTrue(failure.getMessage().contains("value object's factory"));
+    }
+
+    @Test
+    void identifiesTheSourceAndBranchOfAnInvalidRedirectArgument() {
+        var failure = assertThrows(SemanticValidationException.class, () -> compiler.compileSource(
+                adapter("""
+                        item { GET "/items/{id}"; path UUID id; execute read {} render "item" model page; }
+                        save { POST "/items"; form String title; execute write { text <- form.title; }
+                            redirect when form.title equals "new" then item { id <- result; }
+                                otherwise item { id <- form.title; };
+                        }
+                        """)));
+        assertTrue(failure.getMessage().contains(
+                "Invalid source 'form.title' for parameter 'id' in otherwise branch of redirect to item"));
     }
 
     @Test
@@ -329,7 +384,7 @@ class InboundMvcContractTest {
     void optionalResultsRequireExplicitAbsentViewsAndRoutesCollideWithJson() {
         String optional =
                 MODEL
-                        + "usecase Maybe() returns Text? behavior {execute {return"
+                        + "usecase Maybe() returns Text? behavior {execute java {return"
                         + " java.util.Optional.empty();}}";
         String endpoint =
                 "adapter Web inbound mvc uses Maybe maybe {base \"/\";error view \"problem\"; x"

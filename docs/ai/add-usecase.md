@@ -2,7 +2,7 @@
 
 The aggregate already owns the completion rule. The new use case
 loads the task through the declared repository, calls the aggregate and saves it. The repository
-alias `tasks` gives the behavior its `self.tasks()` accessor.
+alias `tasks` is the receiver of the `byId:` and `save:` messages.
 
 `src/main/vernac/guide/commands/tasks.vernac`
 
@@ -11,11 +11,11 @@ alias `tasks` gives the behavior its `self.tasks()` accessor.
  id TaskId;
  value TaskState = OPEN | DONE;
  aggregate Task[TaskId](mut TaskState) behavior {
-     modify void complete() { self.taskState(TaskState.DONE); }
+     modify void complete() { self taskState = TaskState DONE. }
  }
  repository TaskRepository for Task {}
 +usecase CompleteTask(TaskId) uses TaskRepository tasks behavior {
-+    execute vernac {
++    execute {
 +        let task = tasks byId: taskId.
 +        task complete.
 +        tasks save: task.

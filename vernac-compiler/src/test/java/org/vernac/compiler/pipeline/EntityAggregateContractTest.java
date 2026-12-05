@@ -28,15 +28,15 @@ class EntityAggregateContractTest {
             entity Draft[StopId](Label? note);
             aggregate EmptyTour[TourId]();
             entity Stop[StopId](Label, mut Units, Label? note)
-            validates { require(self.units().intValue() >= 0, "negative"); }
-            behavior { modify void change(Units units) { self.units(units); } } list Stops;
+            validates { require java (self.units().intValue() >= 0, "negative"); }
+            behavior { modify void change(Units units) java { self.units(units); } } list Stops;
             aggregate Tour[TourId](Label, mut Stops, Label? note)
-            validates { require(self.total() <= 100, "capacity"); }
+            validates { require java (self.total() <= 100, "capacity"); }
             behavior {
-                read int total() { return self.stops().stream().mapToInt(s -> s.units().intValue()).sum(); }
-                modify void change(StopId id, Units units) { self.stops().by(id).orElseThrow().change(units); }
-                modify void replace(Stops stops) { self.stops(stops); }
-                modify void fail(StopId id) { self.change(id, Units.of(99)); throw new IllegalStateException("body"); }
+                read int total() java { return self.stops().stream().mapToInt(s -> s.units().intValue()).sum(); }
+                modify void change(StopId id, Units units) java { self.stops().by(id).orElseThrow().change(units); }
+                modify void replace(Stops stops) java { self.stops(stops); }
+                modify void fail(StopId id) java { self.change(id, Units.of(99)); throw new IllegalStateException("body"); }
             };
             """, """
             package test;

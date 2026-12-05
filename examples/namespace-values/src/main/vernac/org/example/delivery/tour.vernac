@@ -9,11 +9,11 @@ value TourName(String);
 
 entity Stop[StopId](Address, mut Units)
 validates {
-    require(self.units().intValue() >= 0,
+    require java (self.units().intValue() >= 0,
             "Units must not be negative");
 }
 behavior {
-    modify void changeUnits(Units units) vernac {
+    modify void changeUnits(Units units) {
         self units = units.
     }
 } list Stops;
@@ -23,7 +23,7 @@ validates {
     require (self stops sumBy: [stop | stop units intValue]) <= 100 else TourCapacityExceeded.
 }
 behavior {
-    modify void changeDelivery(StopId id, Units units) vernac {
+    modify void changeDelivery(StopId id, Units units) {
         let selected = self stops by: id.
         let stop = selected orReject: StopNotOnTour.
         stop changeUnits: units.

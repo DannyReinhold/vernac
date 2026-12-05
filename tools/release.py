@@ -107,6 +107,9 @@ def plugin_jar(path, release):
         root = ET.fromstring(archive.read("META-INF/plugin.xml"))
         require(root.findtext("id") == PLUGIN_ID, "Unexpected Marketplace plugin ID.")
         require(root.findtext("version") == release, "Plugin version differs from release version.")
+        notes = root.findtext("change-notes", "").lstrip()
+        require(notes.startswith(f"<h3>Vernac {release}</h3>"),
+                "Plugin change notes must begin with the current release.")
         require(archive.read("vernac-version.txt").decode().strip() == release,
                 "New-project dependency version differs from release version.")
     return jar

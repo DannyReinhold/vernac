@@ -13,8 +13,8 @@ implementation and collection behavior. Run:
 mvn -pl examples/namespace-values -am clean verify
 ```
 
-The Maven build needs a full JDK 21.0.8 or newer; a current JDK 25 is suitable.
-The compiler still targets Java 21. Error Prone and NullAway are configured in
+The Maven build needs a full JDK 25.
+Error Prone and NullAway are configured in
 the example POM and the new-project template POM.
 
 ## 1. Read the contract in Vernac

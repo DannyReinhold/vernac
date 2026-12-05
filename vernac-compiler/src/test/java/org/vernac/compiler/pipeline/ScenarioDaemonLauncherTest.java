@@ -26,7 +26,7 @@ class ScenarioDaemonLauncherTest {
         Files.writeString(model, """
                 namespace app;
                 value Counter(int) behavior {
-                    public int echo() { System.out.println("scenario fixture output"); return self.intValue(); }
+                    public int echo() java { System.out.println("scenario fixture output"); return self.intValue(); }
                 };
                 """);
         var cases = Files.createDirectories(root.resolve("src/test/vernac/app")).resolve("checks.vernac");
@@ -163,9 +163,13 @@ class ScenarioDaemonLauncherTest {
     @Test
     void cliAndMcpRunSavedScenariosInTheSameWarmWorkspace() throws Exception {
         Path workspace = root.resolve("workspace");
-        Path model = Files.createDirectories(workspace.resolve("src/main/vernac/app")).resolve("model.vernac");
+        Path customClasses = Files.createDirectories(workspace.resolve("custom-build/main"));
+        Path customTests = Files.createDirectories(workspace.resolve("custom-build/tests"));
+        new MavenScenarioClasspath(List.of(), List.of(customTests.toString(), customClasses.toString()),
+                "models/main", "models/tests").write(workspace);
+        Path model = Files.createDirectories(workspace.resolve("models/main/app")).resolve("model.vernac");
         Files.writeString(model, "namespace app; value Counter(int);");
-        Path tests = Files.createDirectories(workspace.resolve("src/test/vernac/app")).resolve("checks.vernac");
+        Path tests = Files.createDirectories(workspace.resolve("models/tests/app")).resolve("checks.vernac");
         String source = """
                 namespace app;
                 suite Checks {
@@ -197,6 +201,12 @@ class ScenarioDaemonLauncherTest {
                     .replace(",\"arguments\":{\"scenario\":\"app.Checks.chosen\"}", "");
             var unchanged = runCliOutput(mcp, 0, requestAffected).lines().map(json::readTree).toList().getLast();
             assertTrue(unchanged.at("/result/structuredContent/outcomes").isEmpty());
+
+            Files.writeString(customTests.resolve("fixture.properties"), "changed=true");
+            var revalidated = runCliOutput(mcp, 0, requestAffected).lines().map(json::readTree).toList().getLast();
+            assertEquals(2, revalidated.at("/result/structuredContent/outcomes").size());
+            assertEquals(initialPid, warmProcessId());
+            assertTrue(runCli(affected, 0).path("outcomes").isEmpty());
 
             Files.writeString(tests, source.replace("equals 1", "equals 9"));
             var failed = runCliOutput(mcp, 0, request).lines().map(json::readTree).toList().getLast().get("result");

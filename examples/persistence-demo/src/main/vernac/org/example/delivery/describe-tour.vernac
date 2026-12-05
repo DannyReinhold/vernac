@@ -3,18 +3,18 @@ namespace org.example.delivery;
 usecase DescribeTour(TourId, Title? title)
     returns (TourId, Title? title)
 validates {
-    require(
+    require java (
         self.title().isEmpty()
             || !self.title().orElseThrow().string().isBlank(),
         "A supplied title must not be blank"
     );
 }
 behavior {
-    execute {
+    execute java {
         return describe(tourId, title);
     }
 
-    private Result describe(TourId id, Title? title) {
+    private Result describe(TourId id, Title? title) java {
         return Result.of(id, title);
     }
 }

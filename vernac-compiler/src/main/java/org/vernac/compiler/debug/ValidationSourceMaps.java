@@ -65,6 +65,9 @@ final class ValidationSourceMaps {
                         original);
             else if (definition instanceof DomainServiceNode s)
                 addService(output, generated.get(domain + s.name()), s.methods(), source, original);
+            else if (definition instanceof OutboundAdapterNode a)
+                addService(output, generated.get(unit.namespace() + ".adapter.outbound.__VernacValidation_" + a.name()),
+                        a.methods(), source, original);
         }
     }
 
@@ -100,9 +103,9 @@ final class ValidationSourceMaps {
         if (!quoted.matches("\"[0-9a-f]{64}\"")) return;
         String java = file.toString(), identity = file.packageName() + "." + file.typeSpec().name();
         StringBuilder expected = new StringBuilder("class Expected {");
+        int nativeIndex = 0;
         for (var method : methods) {
             expected.append("void ").append(method.name()).append("() {");
-            int nativeIndex = 0;
             for (var rule : method.rules()) {
                 String condition = rule.nativeRule().isPresent()
                         ? "!(boolean) nativeRule" + nativeIndex++ + ".evaluate(self)"

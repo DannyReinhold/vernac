@@ -25,6 +25,17 @@ and the evidence required at release. [0.6.0 views and tests](release-0.6.0.md) 
 Choose the next implementation slice after examining current code and defining its
 contract. These are workstreams, not three simultaneous rewrites.
 
+## Inline Kotlin candidate for 0.9.5 or 1.0.0
+
+Vernac remains the default implementation language. Evaluate explicit
+`kotlin { ... }` bodies as a follow-up to 0.9.0. First verify a Kotlin/JVM
+static implementation through the existing `implemented by` contract.
+For inline support, prove generated Kotlin, Java/Kotlin compilation order,
+incremental invalidation and source-mapped diagnostics across Maven, CLI
+and daemon. Confirm IDE behavior and define the Java ABI and nullability
+rules before committing to a release. Kotlin dependencies are scoped to
+projects that opt in.
+
 ## Complex microservices and event-driven replication
 
 Vernac should support independently deployed services with clear bounded-context
@@ -55,6 +66,11 @@ not only show a successful publish/consume exchange.
 
 ## Compose a UI across bounded contexts
 
+The first supported slice ships according to the
+[0.9.0 read-model and interactive MVC plan](release-0.9.0-read-models-and-ui.md).
+The plan uses an explicit same-origin gateway for independently deployed
+fragments. Broader composition patterns remain roadmap topics.
+
 Investigate server-rendered HTML fragment composition for a unified user experience
 across independently owned contexts. This composes views; it does not merge domain
 models or erase context boundaries.
@@ -71,6 +87,8 @@ boundary between a command and an asynchronously updated read model. Keep the in
 Kafka example independently usable; do not require UI composition to learn messaging.
 
 ## Separate SaaS extension project
+
+Quibrix Next integration targets Vernac 1.0 through a separately versioned SDK.
 
 Identity/user management, subscriptions, Mollie/Stripe payments, Brevo mail and local
 simulation adapters belong in a separately versioned and released extension project.

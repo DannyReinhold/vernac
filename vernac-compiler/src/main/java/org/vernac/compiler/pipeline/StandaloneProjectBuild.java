@@ -264,7 +264,7 @@ final class StandaloneProjectBuild {
         if (sources.isEmpty()) throw new IOException("No Java sources to compile");
         var compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) throw new IOException("Standalone builds require a JDK");
-        var arguments = new ArrayList<>(List.of("--release", "21", "-encoding", "UTF-8", "-parameters", "-proc:none",
+        var arguments = new ArrayList<>(List.of("--release", "25", "-encoding", "UTF-8", "-parameters", "-proc:none",
                 "-d", output.toString(), "-classpath",
                 String.join(java.io.File.pathSeparator, classpath.stream().map(Path::toString).toList())));
         sources.forEach(source -> arguments.add(source.toString()));

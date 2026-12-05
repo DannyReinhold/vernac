@@ -12,6 +12,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
 
@@ -43,6 +44,25 @@ public final class ScenarioCli {
                     System.err.println("Vernac editor bridge: " + failure.getMessage());
                     return 2;
                 }
+            }
+            if (args[0].equals("migrate-java-bodies")) {
+                var migration = new JavaBodyMigration();
+                if (args.length >= 3 && Set.of("--preview", "--apply", "--check").contains(args[1])) {
+                    var roots = Arrays.stream(args, 2, args.length).map(Path::of).toList();
+                    var preview = migration.preview(roots);
+                    if (args[1].equals("--check")) {
+                        var changedFiles = preview.changes().stream().map(JavaBodyMigration.Change::path).toList();
+                        write(output, Map.of("filesScanned", preview.filesScanned(), "changedFiles", changedFiles));
+                        return changedFiles.isEmpty() ? 0 : 1;
+                    }
+                    write(output, args[1].equals("--apply") ? migration.apply(preview) : preview);
+                    return 0;
+                }
+                if (args.length != 2 || args[1].startsWith("--")) return usage(output);
+                var file = Path.of(args[1]);
+                output.print(migration.rewrite(file.toString(), Files.readString(file)));
+                output.flush();
+                return 0;
             }
             if (args[0].equals("model")) return model(args, output);
             if (args[0].equals("build")) return build(args, output);
@@ -115,12 +135,18 @@ public final class ScenarioCli {
             long revision = workspace.revision();
             if (!test) {
                 var check = workspace.check(revision);
-                write(output, Map.of("revision", revision, "valid", check.valid(), "diagnostics", check.diagnostics()));
+                write(output, Map.of("revision", revision, "valid", check.valid(), "phase", "model", "diagnostics", check.diagnostics()));
                 return check.valid() ? 0 : 1;
             }
-            var run = scenario == null ? workspace.run(revision, false) : workspace.runScenario(revision, scenario);
-            write(output, run);
-            return run.outcomes().values().stream().allMatch(value -> value == ScenarioRunSession.Outcome.PASSED) ? 0 : 1;
+            try {
+                var run = scenario == null ? workspace.run(revision, false) : workspace.runScenario(revision, scenario);
+                write(output, run);
+                return run.outcomes().values().stream().allMatch(value -> value == ScenarioRunSession.Outcome.PASSED) ? 0 : 1;
+            } catch (InProcessScenarioExecutor.CompilationFailure failure) {
+                write(output, Map.of("error", "scenario_compilation_failed", "phase", failure.phase(), "message", failure.explanation(profile),
+                        "diagnostics", failure.diagnostics()));
+                return 2;
+            }
         } catch (SemanticValidationException failure) {
             write(output, Map.of("error", "diagnostics", "diagnostics", failure.diagnostics()));
             return 1;
@@ -215,7 +241,8 @@ public final class ScenarioCli {
         write(output, Map.of("error", "usage", "message",
                 "Usage: vernac <check [--warm]|test [--warm]|daemon|mcp> [workspace [domain|mvc|postgres]]"
                         + " [--scenario <id> | --opaque-change (warm affected tests only) | --agent-role <name> [--agent-policy <file>] (MCP only)] or vernac build [--dev] [workspace]"
-                        + " or vernac model <list|describe|relationships> [--workspace <path>] [--profile <profile>] [--symbol <id>] [filters]"));
+                        + " or vernac model <list|describe|relationships> [--workspace <path>] [--profile <profile>] [--symbol <id>] [filters]"
+                        + " or vernac migrate-java-bodies <source.vernac> | [--preview|--apply|--check] <source-root> [source-root...]"));
         return 2;
     }
 
