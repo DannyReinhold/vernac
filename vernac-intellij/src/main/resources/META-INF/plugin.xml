@@ -109,6 +109,14 @@
 </ul>
 <p><a href="https://vernac.org/maintainers/releases/0.9.0.html">Release notes</a> ·
 <a href="https://vernac.org/maintainers/upgrading-0.8-to-0.9.html">Upgrade guide</a></p>
+<h3>Vernac 0.8.0</h3>
+<ul>
+  <li>Aggregate commands validate the root and its contained entities before publishing changes. A rejected command leaves the previous state intact.</li>
+  <li>Create a Spring Boot project with the Small wins task board, including views, form bindings, use cases, and scenarios written in Vernac.</li>
+  <li>Build typed MVC forms with filters, conditional redirects, and field-level feedback when redisplaying invalid submissions.</li>
+  <li>Configure MCP roles to control which tools agents see and which declarations they can edit.</li>
+</ul>
+<p><a href="https://vernac.org/maintainers/releases/0.8.0.html">Release notes</a></p>
 <h3>Vernac 0.7.0</h3>
 <ul>
   <li>Write native behavior and validation with typed keyword messages. Complete fields and selectors, navigate to definitions and local bindings, and format native bodies in the editor.</li>
