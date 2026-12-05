@@ -197,7 +197,9 @@ value Count(int) behavior {
 };
 ```
 
-Java-backed value, enum and collection behavior uses explicit blocks:
+Values, enums and explicit collections accept native bodies. For native
+private helpers, send a message to `helper` with the declared arguments.
+Java implementations use explicit blocks:
 
 ```text
 behavior {
@@ -376,8 +378,8 @@ External execute signature: static Return execute(NameAccess self, inputs...).
 Java application calls: `bean.execute(...)`. Do not construct Spring dependencies
 inside the Java body; rely on declared injection.
 
-Services: `service Name [uses ...] behavior { public T method(params)
-[validates {...}] java { Java statements } }`. Public named operations, private helpers, no execute
+Services use `service Name [uses ...] behavior { public T method(params)
+[validates {...}] { Vernac statements } }`. Public named operations, private helpers, no execute
 special case and no read/modify modifiers. A Java service body receives dependencies, operations and emit through `self`.
 Native operation preconditions can read inputs by name or through `self`, for
 example `validates { require !(title string isBlank) else BlankTitle. }`.
@@ -398,7 +400,8 @@ transaction/context cannot emit successfully just because its Access has emit.
 ```text
 (synchronous | deferred) listener Name on EventType [uses ...] behavior {
     [java imports {...}]
-    execute java { Java using event and self }
+    execute { Vernac using event and declared dependencies }
+    // OR execute java { Java using event and self }
     [private helpers]
 }
 ```
@@ -422,7 +425,8 @@ adapter AdapterName implements PortName [uses ...] {
     behavior {
         [java imports {...}]
         [java uses { fully.qualified.JavaType dependency; ... }]
-        public ReturnType operation(params) java { Java using self }
+        public ReturnType operation(params) { Vernac statements }
+        // OR public ReturnType operation(params) java { Java using self }
         // OR public ReturnType operation(params) implemented by example.JavaClass;
         [private helpers]
     }

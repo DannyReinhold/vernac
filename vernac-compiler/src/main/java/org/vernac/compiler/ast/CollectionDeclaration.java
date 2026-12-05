@@ -6,7 +6,8 @@ import java.util.Optional;
 
 /** Uniform views of all explicitly requested collections on a domain declaration. */
 public record CollectionDeclaration(String elementName, CollectionDefinitionNode definition,
-                                    Optional<TypeNode> idType, boolean valueElements) {
+                                    Optional<TypeNode> idType, boolean valueElements) implements TopLevelDefinition {
+    @Override public SourceLocation location() { return definition.location(); }
     public String name() { return definition.nameFor(elementName); }
     public static List<CollectionDeclaration> of(TopLevelDefinition node) {
         return switch (node) {

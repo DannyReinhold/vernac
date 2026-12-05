@@ -97,3 +97,38 @@ A command can modify only entity types that occur in its aggregate's containment
 graph. The runtime checks that the actual instance belongs to the active command.
 Use the tour scenario in `examples/namespace-values` to exercise a missing stop, an
 exceeded capacity and a retry on the same objects.
+
+
+## Send messages from services and listeners
+
+Send a keyword message to a dependency by its declared alias. The first
+keyword is the method name and subsequent keywords are parameter names in
+declaration order. Private helpers use the local receiver `helper`; pass
+every input explicitly.
+
+```vernac
+value Title(String);
+event Renamed(Title);
+port TitleIndex { void store(Title title); }
+
+synchronous listener UpdateIndex on Renamed uses TitleIndex index behavior {
+    execute { index store: (helper checked: event title). }
+    private Title checked(Title title) {
+        require !(title string isBlank) else BlankTitle.
+        return title.
+    }
+}
+```
+
+A deferred listener uses the same body syntax under `deferred listener`.
+It runs through the delivery worker with the recorded event and its tenant
+context. Listener bodies can read the typed `event` parameter and call
+their declared services, ports and repositories.
+
+## Query a collection in its own behavior
+
+```vernac
+value Count(int) list Counts behavior {
+    public int total() { return self sumBy: [item | item intValue]. }
+};
+```

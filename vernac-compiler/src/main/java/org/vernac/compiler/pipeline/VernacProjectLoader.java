@@ -237,6 +237,7 @@ public final class VernacProjectLoader {
 
     private Declaration describe(TopLevelDefinition definition) {
         return switch (definition) {
+            case CollectionDeclaration node -> throw new IllegalArgumentException("Collections are registered through their element declaration");
             case IdDeclarationNode node -> new Declaration(node.name(), TypeSymbol.Kind.ID);
             case ValueObjectNode node -> new Declaration(node.name(), node.isEnum()
                     ? TypeSymbol.Kind.ENUM : TypeSymbol.Kind.VALUE_OBJECT);

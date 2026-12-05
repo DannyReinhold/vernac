@@ -183,17 +183,58 @@ class LanguageDefaultPrototypeTest {
         }
     }
     @Test
-    void privateNativeValueBehaviorReportsItsDeclaration() {
+    void nativePrivateHelpersHaveNoImplicitReceiver() {
         var failure = assertThrows(SemanticValidationException.class, () -> new VernacCompiler().compileSource("""
                 namespace example;
                 value Counter(int) behavior {
-                    private int echo() { return 1. }
+                    private int echo() { return self intValue. }
                 };
                 """));
         var diagnostic = failure.diagnostics().getFirst();
-        assertTrue(diagnostic.message().contains("Native value behavior requires a public method"), diagnostic.message());
+        assertTrue(diagnostic.message().contains("no implicit self"), diagnostic.message());
         assertEquals(3, diagnostic.location().line());
-        assertEquals(5, diagnostic.location().column());
+    }
+
+    @Test
+    void collectionEnumAndPrivateBodiesUseTheGeneratedCompanions() throws Exception {
+        var generated = new VernacCompiler().compileSource("""
+                namespace values;
+                value Count(int) list Counts behavior {
+                    public int total() { return self sumBy: [item | item intValue]. }
+                };
+                value Mode = OPEN | CLOSED behavior {
+                    public int offset(int base) {
+                        if (self == Mode OPEN) { return helper increase: base. }
+                        return base.
+                    }
+                    private int increase(int base) { return base + 1. }
+                };
+                usecase Lookup(Count count) returns (Count count) behavior {
+                    execute {
+                        helper verify.
+                        return helper wrap: count.
+                    }
+                    private void verify() { require true else Unreachable. }
+                    private Result wrap(Count input) { return Result count: input. }
+                };
+                """);
+        var output = InMemoryJavaCompiler.compile(generated);
+        assertTrue(output.success(), output.diagnostics().toString());
+        var count = output.loadClass("values.domain.Count");
+        var counts = output.loadClass("values.domain.Counts");
+        var four = count.getMethod("of", int.class).invoke(null, 4);
+        var seven = count.getMethod("of", int.class).invoke(null, 7);
+        var group = counts.getMethod("of", Iterable.class).invoke(null, java.util.List.of(four, seven));
+        assertEquals(11, counts.getMethod("total").invoke(group));
+        var mode = output.loadClass("values.domain.Mode");
+        assertEquals(5, mode.getMethod("offset", int.class).invoke(mode.getField("OPEN").get(null), 4));
+        assertEquals(4, mode.getMethod("offset", int.class).invoke(mode.getField("CLOSED").get(null), 4));
+        var lookup = output.loadClass("values.usecase.Lookup");
+        var handlers = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var bean = lookup.getConstructor(org.springframework.beans.factory.ObjectProvider.class).newInstance(handlers);
+        var result = lookup.getMethod("execute", count).invoke(bean, four);
+        assertEquals(four, result.getClass().getMethod("count").invoke(result));
     }
 
     @Test
