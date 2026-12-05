@@ -13,6 +13,16 @@ CREATE TABLE "example.documents.catalog"."@event:CatalogDocumentChanged" (
     CONSTRAINT "@pk:@event:CatalogDocumentChanged" PRIMARY KEY ("@eventId")
 );
 
+CREATE TABLE "example.documents.catalog"."@event:CatalogRefreshRequested" (
+    "@eventId" UUID NOT NULL,
+    "@nanoRemainder:@occurredAt" SMALLINT NOT NULL,
+    "@occurredAt" TIMESTAMPTZ(6) NOT NULL,
+    "@scopeKey" TEXT NOT NULL,
+    "@tenantId" UUID,
+    "catalogRefreshId" UUID NOT NULL,
+    CONSTRAINT "@pk:@event:CatalogRefreshRequested" PRIMARY KEY ("@eventId")
+);
+
 CREATE TABLE "example.documents.catalog"."CatalogDocument" (
     "@createdAt" TIMESTAMPTZ(6) NOT NULL,
     "@nanoRemainder:@createdAt" SMALLINT NOT NULL,
@@ -49,6 +59,12 @@ ALTER TABLE "example.documents.catalog"."@event:CatalogDocumentChanged" ADD CONS
 
 ALTER TABLE "example.documents.catalog"."@event:CatalogDocumentChanged" ADD CONSTRAINT "@unique:event-origin:@event:CatalogDocumentChanged" UNIQUE ("@scopeKey", "@eventId");
 
+ALTER TABLE "example.documents.catalog"."@event:CatalogRefreshRequested" ADD CONSTRAINT "@check:event-origin" CHECK ("@scopeKey" = CASE WHEN "@tenantId" IS NULL THEN 'GLOBAL' ELSE 'TENANT:' || "@tenantId"::text END);
+
+ALTER TABLE "example.documents.catalog"."@event:CatalogRefreshRequested" ADD CONSTRAINT "@check:range:@nanoRemainder:@occurredAt" CHECK ("@nanoRemainder:@occurredAt" BETWEEN 0 AND 999);
+
+ALTER TABLE "example.documents.catalog"."@event:CatalogRefreshRequested" ADD CONSTRAINT "@unique:event-origin:@event:CatalogRefreshRequested" UNIQUE ("@scopeKey", "@eventId");
+
 ALTER TABLE "example.documents.catalog"."CatalogDocument" ADD CONSTRAINT "@check:range:@nanoRemainder:@createdAt" CHECK ("@nanoRemainder:@createdAt" BETWEEN 0 AND 999);
 
 ALTER TABLE "example.documents.catalog"."CatalogDocument" ADD CONSTRAINT "@check:range:@nanoRemainder:@updatedAt" CHECK ("@nanoRemainder:@updatedAt" BETWEEN 0 AND 999);
@@ -68,6 +84,12 @@ ALTER TABLE "example.documents.catalog"."@event:CatalogDocumentChanged" ENABLE R
 ALTER TABLE "example.documents.catalog"."@event:CatalogDocumentChanged" FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY "@event-origin" ON "example.documents.catalog"."@event:CatalogDocumentChanged" USING ("@tenantId" IS NULL OR "@tenantId" = NULLIF(current_setting('vernac.tenant_id', true), '')::uuid) WITH CHECK ("@tenantId" IS NOT DISTINCT FROM NULLIF(current_setting('vernac.tenant_id', true), '')::uuid);
+
+ALTER TABLE "example.documents.catalog"."@event:CatalogRefreshRequested" ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE "example.documents.catalog"."@event:CatalogRefreshRequested" FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY "@event-origin" ON "example.documents.catalog"."@event:CatalogRefreshRequested" USING ("@tenantId" IS NULL OR "@tenantId" = NULLIF(current_setting('vernac.tenant_id', true), '')::uuid) WITH CHECK ("@tenantId" IS NOT DISTINCT FROM NULLIF(current_setting('vernac.tenant_id', true), '')::uuid);
 
 ALTER TABLE "example.documents.catalog"."CatalogDocument" ENABLE ROW LEVEL SECURITY;
 

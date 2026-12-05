@@ -164,3 +164,26 @@ source changes committed after that snapshot.
 `CatalogProjectionTest` uses PostgreSQL with a restricted runtime role.
 It exercises worker rollback, retry with a new worker, duplicate delivery,
 tenant-isolated rebuild and delayed delivery after deletion.
+
+### Follow an asynchronous refresh
+
+`GET /catalog/refresh` prepares an operation key. Submitting the form
+reserves that key for the authenticated actor and selected tenant and queues a
+deferred catalog rebuild in the same transaction. Repeating the POST with
+the same tenant and key keeps the existing operation. Access to the status
+requires the rebuild permission and the original actor's verified identity.
+
+The status adapter reads the durable worker lifecycle for that operation.
+It projects queued, running, completed, failed and blocked states without
+exposing internal failure details. The full page links to a manual refresh.
+htmx polls the fragment while work is queued or running, with a three-second
+request timeout and a two-minute polling budget. An inaccessible or failed
+status request shows a message distinct from a failed rebuild.
+
+Install [the request-table DDL](src/main/resources/catalog/refresh-requests.sql)
+after the generated event schema, and register `JdbcCatalogRefreshRequests`
+alongside the existing catalog projection and event-worker components. Serve
+the included htmx WebJar and the local status script using the application's
+static resource handling. The browser acceptance covers repeated start,
+actor and tenant isolation, permission revocation, actual worker execution,
+failure and polling termination.
