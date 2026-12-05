@@ -308,6 +308,11 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
                 message += " Check the project dependencies and compiled outputs. "
                         + "Supply the Maven test classpath via VERNAC_PROJECT_CLASSPATH if needed.";
             }
+            if (diagnostics.stream().anyMatch(problem -> problem.code().equals("compiler.err.doesnt.exist")
+                    && problem.message().contains("package org.springframework.jdbc"))) {
+                message += " Generated JDBC adapters need spring-jdbc and vernac-runtime-jdbc. "
+                        + "Run Maven test-compile with the project's profile to refresh the scenario classpath.";
+            }
             return message;
         }
     }

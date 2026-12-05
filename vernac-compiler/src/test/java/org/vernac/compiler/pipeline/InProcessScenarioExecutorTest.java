@@ -60,6 +60,28 @@ class InProcessScenarioExecutorTest {
     }
 
     @Test
+    void explainsMissingJdbcDependencies() throws Exception {
+        var model = Files.createDirectories(root.resolve("example")).resolve("tasks.vernac");
+        Files.writeString(model, """
+                namespace example;
+                id TaskId;
+                aggregate Task[TaskId](String title);
+                repository Tasks for Task {}
+                """);
+        var project = new VernacCompiler().analyzeProject(root);
+        var bridge = JavaFile.builder("proof", TypeSpec.classBuilder("ScenarioBridge").build()).build();
+        var execution = new ScenarioRunSession.Execution(0, project, bridge, List.of(),
+                org.junit.platform.engine.CancellationToken.create());
+        var executor = new InProcessScenarioExecutor(List.of());
+
+        var failure = assertThrows(InProcessScenarioExecutor.CompilationFailure.class,
+                () -> executor.execute(execution));
+        assertEquals("java_compile", failure.phase());
+        assertTrue(failure.explanation("domain").contains("spring-jdbc and vernac-runtime-jdbc"));
+        assertTrue(failure.explanation("domain").contains("Maven test-compile"));
+    }
+
+    @Test
     void reportsMissingMavenClasspathAsABuildInputFailure() throws Exception {
         var model = Files.createDirectories(root.resolve("example")).resolve("values.vernac");
         Files.writeString(model, "namespace example; value Counter(int);");

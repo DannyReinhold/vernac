@@ -64,6 +64,13 @@ class AiReferenceExamplesTest {
         compile(temporary, List.of(model), List.of(), "```vernac-test\n" + scenario + "```\n");
     }
 
+    @Test void syntaxQuickReferenceCompilesBothDialectsAndRunsItsScenario() throws Exception {
+        String page = Files.readString(DOCS.resolve("ai/syntax-quick-reference.md"));
+        var model = blocks(page, "vernac");
+        assertEquals(1, model.size());
+        compile(temporary, model, List.of(), page);
+    }
+
     @Test void standaloneStarterRunsItsDomainScenario() throws Exception {
         String page = Files.readString(DOCS.resolve("ai/start-model.md"));
         var model = blocks(page, "vernac");

@@ -57,6 +57,21 @@ class VernacSourceParserTest {
     }
 
     @Test
+    void explainsPositionalConstructionInNativeBodies() {
+        var failure = assertThrows(SemanticValidationException.class,
+                () -> parser.parse("task.vernac", """
+                        namespace example;
+                        usecase AddTask() behavior {
+                            execute vernac { let task = Task(title, status). }
+                        }
+                        """));
+        var diagnostic = failure.diagnostics().getFirst();
+        assertEquals("vernac.syntax", diagnostic.code());
+        assertEquals(3, diagnostic.location().line());
+        assertTrue(diagnostic.message().contains("construct with keyword messages"), diagnostic.message());
+    }
+
+    @Test
     void handlesKeywordSegmentsInImportsAndQualifiedTypeReferences() {
         var unit = parser.parse("model.vernac", """
                 namespace org.example;

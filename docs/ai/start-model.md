@@ -73,8 +73,8 @@ Run `mvn test` (or `./mvnw test` with the project's wrapper). Maven compiles the
 `target/generated-sources/vernac/`. To verify persistence, apply the reviewed migration to a
 disposable PostgreSQL database and run the application's integration test. For an
 isolated warm CLI example, see [the native document scenario](native-behavior.md).
-To run this repository-backed model with the CLI, supply its Maven dependency
-classpath in `VERNAC_PROJECT_CLASSPATH`.
+For CLI execution, first run `mvn test-compile` to prepare Maven’s scenario
+classpath snapshot.
 [Build and migration commands](../ai-tools-reference.md)
 
 ## Minimal POM for the model and test
