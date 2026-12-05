@@ -1,0 +1,31 @@
+namespace example.documents.catalog;
+
+adapter CatalogCardWeb inbound mvc uses ReadCatalogCard {
+    base "/catalog/cards";
+    access authenticated;
+    error view "catalog/refresh-missing";
+    show {
+        GET "/{id}";
+        path UUID id;
+        execute readCatalogCard { catalogDocumentId <- path.id; }
+        render CatalogCardPage model card;
+        on absent render "catalog/refresh-missing" status 404;
+    }
+    panel {
+        GET "/{id}/panel";
+        path UUID id;
+        execute readCatalogCard { catalogDocumentId <- path.id; }
+        render fragment CatalogCardPage model card;
+        on absent render "catalog/refresh-missing" status 404;
+    }
+}
+
+view CatalogCardPage(CatalogCard card) {
+    page "Catalog card" {
+        heading "Catalog card";
+        text card.catalogTitle;
+        text "Last indexed revision";
+        text "Catalog data may lag behind the source.";
+        text card.catalogRevision;
+    }
+}

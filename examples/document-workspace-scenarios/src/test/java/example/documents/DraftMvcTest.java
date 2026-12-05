@@ -219,7 +219,7 @@ class DraftMvcTest {
                 }).build();
     }
 
-    private static final class DraftMemory implements DraftRepository {
+    static final class DraftMemory implements DraftRepository {
         private final Map<DraftId, DocumentDraft> drafts = new HashMap<>();
 
         @Override public DocumentDraft byId(DraftId id) {

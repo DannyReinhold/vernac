@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"allowScriptTags":false,"allowEval":false}'>
+  <title>Document workspace</title>
+  <script defer th:src="@{/webjars/htmx.org/2.0.8/dist/htmx.min.js}"></script>
+  <script defer th:src="@{/workspace-fragments.js}"></script>
+</head>
+<body>
+  <main>
+    <h1>Document workspace</h1>
+    <section data-workspace-slot aria-labelledby="workspace-draft">
+      <h2 id="workspace-draft">Draft</h2>
+      <a th:href="@{/drafts/{id}(id=${selection.draftId().value()})}">Open draft page</a>
+      <button type="button" hidden data-workspace-load
+              th:attr="hx-get=@{/drafts/{id}/panel(id=${selection.draftId().value()})}"
+              hx-trigger="load, click" hx-select="main > *" hx-target="#workspace-draft-content"
+              hx-request='{"timeout":2500}' hx-sync="this:drop">Reload draft</button>
+      <p role="status" hidden></p>
+      <div id="workspace-draft-content"></div>
+    </section>
+    <section data-workspace-slot aria-labelledby="workspace-catalog">
+      <h2 id="workspace-catalog">Catalog</h2>
+      <a th:href="@{/catalog/cards/{id}(id=${selection.catalogDocumentId().value()})}">Open catalog page</a>
+      <button type="button" hidden data-workspace-load
+              th:attr="hx-get=@{/catalog/cards/{id}/panel(id=${selection.catalogDocumentId().value()})}"
+              hx-trigger="load, click" hx-select="main > *" hx-target="#workspace-catalog-content"
+              hx-request='{"timeout":2500}' hx-sync="this:drop">Reload catalog</button>
+      <p role="status" hidden></p>
+      <div id="workspace-catalog-content"></div>
+    </section>
+  </main>
+</body>
+</html>
