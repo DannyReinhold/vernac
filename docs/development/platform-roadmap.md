@@ -66,6 +66,11 @@ not only show a successful publish/consume exchange.
 
 ## Compose a UI across bounded contexts
 
+The first supported slice ships according to the
+[0.9.0 read-model and interactive MVC plan](release-0.9.0-read-models-and-ui.md).
+The plan uses an explicit same-origin gateway for independently deployed
+fragments. Broader composition patterns remain roadmap topics.
+
 Investigate server-rendered HTML fragment composition for a unified user experience
 across independently owned contexts. This composes views; it does not merge domain
 models or erase context boundaries.
@@ -82,6 +87,8 @@ boundary between a command and an asynchronously updated read model. Keep the in
 Kafka example independently usable; do not require UI composition to learn messaging.
 
 ## Separate SaaS extension project
+
+Quibrix Next integration targets Vernac 1.0 through a separately versioned SDK.
 
 Identity/user management, subscriptions, Mollie/Stripe payments, Brevo mail and local
 simulation adapters belong in a separately versioned and released extension project.
