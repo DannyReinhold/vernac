@@ -7,7 +7,7 @@ Java is explicit, and scenarios have their own grammar.
 | --- | --- | --- |
 | Execute a use case | `execute { ... }` | `execute java { ... }` |
 | Construct a task | `Task title: title status: (Status PENDING)` | `Task.create(title, Status.PENDING)` |
-| Save it | `tasks save: task.` | `tasks.save(task);` |
+| Save it | `tasks save: task.` | `self.tasks().save(task);` |
 | Return its ID | `return task id.` | `return task.id();` |
 | Declare a value rule inside `validates { ... }` | `require !(self string isBlank) else BlankTitle.` | `require java (!self.string().isBlank(), "Blank title");` |
 
@@ -50,7 +50,7 @@ usecase CreateTask(Title) returns TaskId uses TaskRepository tasks behavior {
 usecase CreateTaskFromJava(Title) returns TaskId uses TaskRepository tasks behavior {
     execute java {
         var task = Task.create(title, Status.PENDING);
-        tasks.save(task);
+        self.tasks().save(task);
         return task.id();
     }
 }
