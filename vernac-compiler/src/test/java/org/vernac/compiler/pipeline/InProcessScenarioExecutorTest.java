@@ -65,7 +65,8 @@ class InProcessScenarioExecutorTest {
         Files.writeString(model, """
                 namespace example;
                 id TaskId;
-                aggregate Task[TaskId](String title);
+                value Title(String);
+                aggregate Task[TaskId](Title);
                 repository Tasks for Task {}
                 """);
         var project = new VernacCompiler().analyzeProject(root);
