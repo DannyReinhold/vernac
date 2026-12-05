@@ -15,6 +15,17 @@ class JavaBodyMigrationTest {
     private final JavaBodyMigration migration = new JavaBodyMigration();
 
     @Test
+    void upgradeGuideShowsStrictAndIdempotentJavaQualification() throws Exception {
+        String guide = Files.readString(Path.of("../docs/maintainers/upgrading-0.8-to-0.9.md"));
+        String before = guide.split("```vernac-before\n", 2)[1].split("```", 2)[0];
+        String after = guide.split("```vernac\n", 2)[1].split("```", 2)[0];
+        assertThrows(SemanticValidationException.class, () -> new VernacCompiler().compileSource(before));
+        assertEquals(after, migration.rewrite("guide.vernac", before));
+        assertEquals(after, migration.rewrite("guide.vernac", after));
+        assertFalse(new VernacCompiler().compileSource(after).generatedFiles().isEmpty());
+    }
+
+    @Test
     void qualifiesOnlyLegacyJavaAndPreservesSourceAndLineEndings() {
         String source = """
                 namespace example;
