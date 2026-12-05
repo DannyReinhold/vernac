@@ -118,7 +118,7 @@ jobs:
           echo "VERNAC_HTMX_SCRIPT=$browser_test/package/dist/htmx.min.js" >> "$GITHUB_ENV"
 
       - name: Verify complete project
-        run: mvn -B -ntp -Drevision="$RELEASE_VERSION" "-Dvernac.htmx.script=$VERNAC_HTMX_SCRIPT" clean verify
+        run: mvn -B -ntp -Drevision="$RELEASE_VERSION" "-Dvernac.htmx.script=$VERNAC_HTMX_SCRIPT" -Dvernac.browser.test=true clean verify
 
       - name: Require release test execution
         run: python3 tools/release.py tests
