@@ -1,0 +1,44 @@
+namespace example.documents.drafts;
+import example.documents.DocumentId;
+
+suite DraftTransitions {
+    scenario draftMayBeIncompleteUntilAdvancing {
+        given document = DocumentId();
+        given title = DraftTitle("");
+        given notes = DraftNotes("");
+        given stage = DraftStage.TITLE;
+        given draft = DocumentDraft(document, title, notes, stage);
+        given validTitle = DraftTitle("Minutes");
+        given spaces = DraftTitle(" ");
+        when (draft saveTitle: spaces);
+        when (draft advance: spaces) rejects DraftTitleRequired;
+        expect (draft draftStage == DraftStage TITLE);
+        expect (draft draftTitle string == " ");
+        when (draft advance: validTitle);
+        expect (draft draftStage == DraftStage DETAILS);
+        expect (draft draftTitle string == "Minutes");
+    }
+
+    scenario onlyTheActiveStepCanChangeTheDraft {
+        given document = DocumentId();
+        given title = DraftTitle("");
+        given notes = DraftNotes("");
+        given stage = DraftStage.TITLE;
+        given draft = DocumentDraft(document, title, notes, stage);
+        given duplicate = DraftNotes("Duplicate");
+        given submitted = DraftNotes("Final notes");
+        given working = DraftNotes("Working notes");
+        given stale = DraftTitle("Stale edit");
+        given early = DraftNotes("Too early");
+        given validTitle = DraftTitle("Minutes");
+        when (draft saveNotes: early) rejects DraftDetailsUnavailable;
+        when (draft advance: validTitle);
+        when (draft saveTitle: stale) rejects DraftTitleStepClosed;
+        when (draft saveNotes: working);
+        expect (draft draftNotes string == "Working notes");
+        when (draft submit: submitted);
+        expect (draft draftStage == DraftStage SUBMITTED);
+        when (draft submit: duplicate) rejects DraftCannotSubmit;
+        expect (draft draftNotes string == "Final notes");
+    }
+}

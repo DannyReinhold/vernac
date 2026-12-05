@@ -110,3 +110,19 @@ The abandonment event drives retryable cleanup of the exact version.
 Successfully registered versions are excluded. Abandoned uploads require a
 new submission. A multi-host deployment needs a coordination strategy that
 can fence stale writers across hosts.
+
+## Document drafts
+
+The [draft model](src/main/vernac/example/documents/drafts/drafts.vernac)
+adds a title step, a notes step and a terminal submitted state. Bind the
+application's verified tenant and authorization providers and provision the
+draft table with a reviewed Vernac migration before exposing the adapter.
+A POST to `/drafts/documents/{id}` starts a draft and redirects to its resume
+URL. The resume page offers ordinary form actions for saving, advancing
+and submitting. Each mutation carries the revision shown on the page. A
+conflict displays a link to the current draft so a repeat edit uses a fresh
+revision. Submission completes the example draft workflow.
+
+The native scenarios cover the transitions and rejected operations.
+`DraftMvcTest` verifies the generated routes, stale-token handling and
+permission denial with an in-memory repository fixture.
