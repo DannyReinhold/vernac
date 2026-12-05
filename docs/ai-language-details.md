@@ -1675,6 +1675,13 @@ are compiler errors. Repeated scalar values are invalid requests. Use
 `sensitive form String? password;` to exclude a value from view input preservation.
 Headers are always excluded, and undeclared request fields are never copied.
 
+For a partial response, use `render fragment DocumentPage model document;` for a typed
+Vernac view or `render fragment "documents/edit :: panel" model document status 200;`
+for an external Thymeleaf fragment. A fragment endpoint has its own route and the
+same authorization and model checks as a full page. Use a separate named route
+for full-page navigation. See the [MVC contract](contracts/inbound-mvc.md).
+
+
 Error selectors/types/precedence match the JSON adapter. Add
 `then render "problem" status 409 "CODE" "Public message";`, or an endpoint-local
 `then redisplay home status 422 ...;`. A redisplay target must be a GET endpoint with

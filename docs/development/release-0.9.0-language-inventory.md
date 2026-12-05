@@ -4,8 +4,10 @@ title: Vernac 0.9.0 language coverage inventory
 
 # 0.9.0 language coverage inventory
 
-This is the initial source audit on v0.8.0. The M0 exit still requires
-the Axiomant migration baseline. Prototype evidence is recorded below.
+The [supported syntax matrix](#supported-syntax-in-090) specifies the frozen
+0.9.0 surfaces. The initial v0.8.0 audit and baseline evidence are
+retained here for release comparison.
+See the [versioned tool and diagnostic contract](../contracts/0.9.0/index.md).
 
 | Surface | 0.8.0 entry point | 0.9.0 migration and acceptance |
 | --- | --- | --- |
@@ -40,7 +42,7 @@ constructed `ModelAndView` directly, leaving out `inputs`. The initial MVC
 change routes those handlers through the shared view builder with empty inputs.
 Handwritten controllers still own their model contract.
 
-## M0 evaluator contracts and acceptance owners
+## Supported syntax in 0.9.0
 
 Ordinary compiler entry points use Vernac for unmarked bodies. Embedded
 Java requires an explicit marker, such as `java { ... }` for a method body
@@ -48,7 +50,7 @@ or `require java (...)` for a Java validation. The migration command reads
 legacy unmarked Java and recognizes native bodies in the same source file.
 It leaves both marked and unmarked native bodies intact.
 
-| Surface | Bindings, result, effects and backend | Target spelling and acceptance owner |
+| Surface | Bindings, result, effects and backend | Supported form and verification |
 | --- | --- | --- |
 | Value and collection methods | Receiver and typed arguments, declared result, reads or permitted collection operations. Generated companion. | Public value methods support bare native bodies and typed keyword sends to value receivers. Explicit Java and external implementations remain available. Native methods support optional results. Enums and explicit collections support native methods and private inline helpers. |
 | Entity and aggregate methods | Receiver and arguments, declared result. Reads and staged modifications are distinct; a command shares its aggregate change context. Generated companion and native program. | Bare native statements or `java { ... }`. Compiler behavior fixture plus runtime rollback/event suite. |
@@ -61,6 +63,15 @@ It leaves both marked and unmarked native bodies intact.
 | Views and forms | Model or scoped component/list item, typed paths, no mutations. Generated HTML/Thymeleaf expressions render the resolved model. | Keep existing typed paths and conditions. Compiler view tests and Spring render tests own the expressions; handwritten templates own their separate language. |
 | Scenario actions and assertions | Fixtures and previous results, declared action types, Boolean predicates or expected outcomes. Effectful calls are restricted to action steps. Generated scenario runner. | Keep native keyword expressions and existing declarative steps. Scenario compiler and execution fixtures own the assertions. |
 | Editor and migration | Parse the original and target grammar with source offsets; preserve Java projections only where the language permits them. | LSP/IntelliJ and formatter tests own parity. Migration fixtures own source preservation and compatibility with generated output. |
+
+### Canonical examples
+
+- [Native methods, optional assignment and invariants](../ai/native-behavior.md)
+- [Repository predicates and counted results](../ai/add-query.md)
+- [Native application entry points](../ai/add-usecase.md) and [fixture-backed scenarios](../ai/test-usecase-fixtures.md)
+- [Assignments, computed mappings and Java opt-in](../ai-language-details.md)
+- [Typed MVC render, forms, redirects and fragments](../contracts/inbound-mvc.md)
+- [Deferred listener behavior and delivery boundaries](../contracts/events.md)
 
 ### Language and migration evidence
 

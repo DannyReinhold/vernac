@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
+import org.vernac.compiler.format.VernacFormatter;
 import org.vernac.compiler.persistence.SchemaModel;
 import org.vernac.compiler.pipeline.ResolvedProject;
 import org.vernac.compiler.pipeline.VernacCompiler;
@@ -52,6 +53,15 @@ class AiReferenceExamplesTest {
     @MethodSource("workedExamples")
     void workedExampleCompilesIndependently(String heading, String section) throws Exception {
         compile(temporary, blocks(section, "vernac"), blocks(section, "java"), null);
+    }
+
+    @Test void frozenBehaviorExampleFormatsIdempotentlyAndStillExecutes() throws Exception {
+        var example = blocks(Files.readString(DOCS.resolve("ai/native-behavior.md")), "vernac");
+        var model = VernacFormatter.format(example.get(0));
+        var scenario = VernacFormatter.format(example.get(1), VernacFormatter.Kind.TEST);
+        assertEquals(model, VernacFormatter.format(model));
+        assertEquals(scenario, VernacFormatter.format(scenario, VernacFormatter.Kind.TEST));
+        compile(temporary, List.of(model), List.of(), "```vernac-test\n" + scenario + "```\n");
     }
 
     @Test void standaloneStarterRunsItsDomainScenario() throws Exception {
