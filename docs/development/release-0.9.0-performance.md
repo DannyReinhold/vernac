@@ -73,3 +73,6 @@ python3 tools/benchmark-saved-scenarios.py --transport daemon \
 Record behavior, view diagnostics and delivery invariant results against
 the candidate. Performance changes are a separate decision from the
 syntax and contract freeze.
+
+See the [incremental build plan](release-0.9.0-incremental-build.md) for the
+proposed implementation sequence and verification gates.
