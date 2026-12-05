@@ -158,3 +158,45 @@ usecase CursorBookingReport(PageToken? after, Title label) returns cursor Bookin
         return bookingRepository projectedCursorAfter: after size: 1 label: label.
     }
 }
+
+adapter BookingReportWeb inbound mvc uses DatabaseBookingReport {
+    base "/booking-report";
+    error view BookingReportProblem;
+    index {
+        GET "/";
+        query String label;
+        execute databaseBookingReport { label <- query.label; }
+        render BookingReportPage model cards;
+    }
+}
+
+view BookingReportPage(counted offset BookingCards cards) {
+    page "Booking report" {
+        heading "Booking report";
+        list cards as card {
+            text card.tourTitle;
+        } empty {
+            text "No bookings.";
+        }
+    }
+}
+
+adapter BookingReportApi inbound http uses DatabaseBookingReport {
+    base "/api/booking-report";
+    schema BookingRow(String tourTitle);
+    schema BookingReportResponse(counted offset list<BookingRow> page);
+    index {
+        GET "/";
+        query String label;
+        execute databaseBookingReport { label <- query.label; }
+        respond 200 BookingReportResponse using report;
+    }
+    mapping row: BookingRow <- BookingCard { tourTitle <- source.tourTitle; }
+    mapping report: BookingReportResponse <- counted offset BookingCards { page <- source using row; }
+}
+
+view BookingReportProblem() {
+    page "Booking report unavailable" {
+        heading "Booking report unavailable";
+    }
+}
