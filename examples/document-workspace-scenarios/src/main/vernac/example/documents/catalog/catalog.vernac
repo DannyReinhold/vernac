@@ -1,0 +1,72 @@
+namespace example.documents.catalog;
+
+id CatalogDocumentId;
+value CatalogTitle(String) validates {
+    require !(self string isBlank) else EmptyCatalogTitle.
+};
+value CatalogRevision(long);
+value CatalogCard(CatalogDocumentId, CatalogTitle, CatalogRevision);
+
+permission CatalogPermissions { PUBLISH; EDIT; VIEW; REBUILD; }
+tenant aggregate CatalogDocument[CatalogDocumentId](mut CatalogTitle) behavior {
+    modify void rename(CatalogTitle title) {
+        self catalogTitle = title.
+    }
+};
+repository CatalogDocuments for CatalogDocument {}
+
+event CatalogDocumentChanged(CatalogDocumentId);
+
+port CatalogProjection {
+    void refresh(CatalogDocumentId);
+    void rebuild();
+    CatalogCard? findCard(CatalogDocumentId);
+}
+
+usecase PublishCatalogDocument(CatalogTitle) returns CatalogDocumentId
+    requires permission CatalogPermissions.PUBLISH uses CatalogDocuments behavior {
+    execute {
+        let document = CatalogDocument catalogTitle: catalogTitle.
+        catalogDocuments save: document.
+        events emit: (CatalogDocumentChanged catalogDocumentId: (document id)).
+        return document id.
+    }
+}
+
+usecase RenameCatalogDocument(CatalogDocumentId, CatalogTitle)
+    requires permission CatalogPermissions.EDIT on catalogDocumentId uses CatalogDocuments behavior {
+    execute {
+        let document = catalogDocuments byId: catalogDocumentId.
+        document rename: catalogTitle.
+        catalogDocuments save: document.
+        events emit: (CatalogDocumentChanged catalogDocumentId: catalogDocumentId).
+    }
+}
+
+usecase RemoveCatalogDocument(CatalogDocumentId)
+    requires permission CatalogPermissions.EDIT on catalogDocumentId uses CatalogDocuments behavior {
+    execute {
+        let document = catalogDocuments byId: catalogDocumentId.
+        catalogDocuments delete: document.
+        events emit: (CatalogDocumentChanged catalogDocumentId: catalogDocumentId).
+    }
+}
+
+usecase ReadCatalogCard(CatalogDocumentId) returns CatalogCard?
+    requires permission CatalogPermissions.VIEW on catalogDocumentId uses CatalogProjection behavior {
+    execute {
+        return catalogProjection findCard: catalogDocumentId.
+    }
+}
+
+usecase RebuildCatalogProjection() requires permission CatalogPermissions.REBUILD uses CatalogProjection behavior {
+    execute {
+        catalogProjection rebuild.
+    }
+}
+
+deferred listener RefreshCatalogProjection on CatalogDocumentChanged uses CatalogProjection behavior {
+    execute {
+        catalogProjection refresh: (event catalogDocumentId).
+    }
+}
