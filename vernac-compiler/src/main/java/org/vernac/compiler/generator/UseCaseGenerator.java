@@ -160,10 +160,13 @@ public final class UseCaseGenerator {
             bridge.addStatement(returns.equals(TypeName.VOID)?"$L.execute($L)":"return $L.execute($L)",target,String.join(", ",names));
         } else bridge.addCode("$L\n",u.bodyCode());
         implementation.addMethod(bridge.build());
+        int nativeProgram = 1;
         for(var m:u.methods()) {
             var helper=MethodSpec.methodBuilder(m.name()).addModifiers(Modifier.PRIVATE,Modifier.STATIC).returns(view(m.returnType(),project,owner));
             for(var f:m.parameters()) helper.addParameter(parameter(f.type(),project,owner),f.name());
-            helper.addCode("$L\n",m.bodyCode());implementation.addMethod(helper.build());
+            if (m.nativeBody().isEmpty()) helper.addCode("$L\n", m.bodyCode());
+            else NativeValidationCompiler.emitBody(helper, implementation, owner, u, m, nativeProgram++, project);
+            implementation.addMethod(helper.build());
         }
         files.add(file(owner.packageName(),bean));
         var companionFile=JavaFile.builder(owner.packageName(),implementation.build()).indent("    ").skipJavaLangImports(true);

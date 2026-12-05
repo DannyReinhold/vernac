@@ -62,14 +62,19 @@ public final class BehaviorGenerator {
             else implementation.addParameter(receiver(owner, method), "self");
             addParameters(implementation, method, project);
             if (!method.nativeBody().isEmpty()) {
-                var declaration = unit.definitions().stream().filter(node -> switch (node) {
-                    case ValueObjectNode value -> value.methods().contains(method);
-                    case AggregateNode aggregate -> aggregate.methods().contains(method);
-                    case EntityNode entity -> entity.methods().contains(method);
-                    default -> false;
-                }).findFirst().orElseThrow(() -> new org.vernac.compiler.analyzer.SemanticValidationException(List.of(
-                        org.vernac.compiler.analyzer.CompilerDiagnostic.error(method.location(),
-                                "Native behavior requires a supported domain receiver"))));
+                var declaration = unit.definitions().stream()
+                        .flatMap(node -> java.util.stream.Stream.concat(java.util.stream.Stream.of(node),
+                                CollectionDeclaration.of(node).stream()))
+                        .filter(node -> switch (node) {
+                            case ValueObjectNode value -> value.name().equals(owner.simpleName()) && value.methods().contains(method);
+                            case AggregateNode aggregate -> aggregate.name().equals(owner.simpleName()) && aggregate.methods().contains(method);
+                            case EntityNode entity -> entity.name().equals(owner.simpleName()) && entity.methods().contains(method);
+                            case CollectionDeclaration collection -> collection.name().equals(owner.simpleName())
+                                    && collection.definition().customMethods().contains(method);
+                            default -> false;
+                        }).findFirst().orElseThrow(() -> new org.vernac.compiler.analyzer.SemanticValidationException(List.of(
+                                org.vernac.compiler.analyzer.CompilerDiagnostic.error(method.location(),
+                                        "Native behavior requires a supported domain receiver"))));
                 NativeValidationCompiler.emitBody(implementation, type, owner, declaration, method, nativeIndex++, project);
             } else if (method.implementation().isPresent()) {
                 // Use a literal qualified target to keep Java imports out of delegation resolution.

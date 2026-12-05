@@ -86,6 +86,7 @@ final class BeanBehaviorGenerator {
         new BehaviorGenerator().addBodyImports(impl, owner, service.javaImports(), unit, project, bodies);
         List<JavaFile> files = new ArrayList<>();
         int index = 0;
+        int nativeProgram = 0;
         for (var operation : service.methods()) {
             var method = operation.method();
             boolean exposed = method.accessModifier().equals("public");
@@ -94,7 +95,10 @@ final class BeanBehaviorGenerator {
             if (exposed) implementation.addParameter(access, "self");
             else implementation.addModifiers(Modifier.PRIVATE);
             for (var parameter : method.parameters()) implementation.addParameter(parameter(parameter.type(), project), parameter.name());
-            if (method.implementation().isPresent()) {
+            if (!method.nativeBody().isEmpty()) {
+                NativeValidationCompiler.emitBody(implementation, impl, owner, adapter == null ? service : adapter,
+                        method, nativeProgram++, project);
+            } else if (method.implementation().isPresent()) {
                 String arguments = "self" + (method.parameters().isEmpty() ? "" : ", " + names(method));
                 implementation.addStatement((result.equals(TypeName.VOID) ? "" : "return ") + "$L.$N($L)",
                         org.vernac.compiler.util.JavaImplementations.resolve(method.implementation().get(), service.javaImports(), owner.packageName()), method.name(), arguments);

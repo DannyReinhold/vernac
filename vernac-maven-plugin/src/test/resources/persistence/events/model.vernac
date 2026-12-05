@@ -10,3 +10,12 @@ recorded event Archived();
 event Transient();
 deferred listener First on Changed behavior { execute java { throw new AssertionError("Must not run on emit"); } }
 deferred listener Second on Changed behavior { execute java { throw new AssertionError("Must not run on emit"); } }
+
+port DeliveryEffect { void record(TaskId id); }
+synchronous listener SyncNative on Changed uses DeliveryEffect effect behavior {
+    execute { effect record: (event id). }
+}
+deferred listener DeferredNative on Changed uses DeliveryEffect effect behavior {
+    execute { effect record: (helper taskId: event id). }
+    private TaskId taskId(TaskId id) { return id. }
+}

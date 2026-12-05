@@ -38,6 +38,13 @@ public final class NativeValidationCompiler {
     private final boolean invocation;
     private final Editor editor;
     private final ResolvedMapping computedMapping;
+    private boolean hasSelf = true;
+
+    private NativeValidationCompiler nested(List<Binding> bindings, List<LocalSlot> locals) {
+        var compiler = new NativeValidationCompiler(owner, project, parameters, bindings, locals, invocation, editor, computedMapping);
+        compiler.hasSelf = hasSelf;
+        return compiler;
+    }
 
     public record Reference(SourceLocation source, int width, SourceLocation declaration) { }
 
@@ -122,32 +129,19 @@ public final class NativeValidationCompiler {
                     case UseCaseNode useCase -> useCase.validations();
                     default -> List.<ValidationRuleNode>of();
                 };
-                var methods = methods(definition);
-                for (var method : methods) {
-                    if (method.nativeBody().isEmpty()) continue;
-                    try {
-                        checkNativeMethod(definition, method);
-                        String name = switch (definition) {
-                            case ValueObjectNode value -> value.name();
-                            case EntityNode entity -> entity.name();
-                            case AggregateNode aggregate -> aggregate.name();
-                            default -> throw new IllegalStateException("Unsupported native behavior owner");
-                        };
-                        var owner = ClassName.get(source.unit().namespace() + ".domain", name);
-                        emitBody(MethodSpec.methodBuilder(method.name()), TypeSpec.classBuilder("Check"),
-                                owner, definition, method, 0, project, editor);
-                    } catch (SemanticValidationException failure) {
-                        diagnostics.addAll(failure.diagnostics());
-                    }
+                var namespace = source.unit().namespace();
+                switch (definition) {
+                    case ValueObjectNode value -> checkMethods(value, namespace + ".domain", value.name(), project, editor, diagnostics);
+                    case EntityNode entity -> checkMethods(entity, namespace + ".domain", entity.name(), project, editor, diagnostics);
+                    case AggregateNode aggregate -> checkMethods(aggregate, namespace + ".domain", aggregate.name(), project, editor, diagnostics);
+                    case DomainServiceNode service -> checkMethods(service, namespace + ".domain", service.name(), project, editor, diagnostics);
+                    case OutboundAdapterNode adapter -> checkMethods(adapter, namespace + ".adapter.outbound", adapter.name(), project, editor, diagnostics);
+                    case UseCaseNode useCase -> checkOperation(useCase, namespace + ".usecase", project, editor, diagnostics);
+                    case ListenerNode listener -> checkOperation(listener.operation(), namespace + ".adapter.inbound.event", project, editor, diagnostics);
+                    default -> { }
                 }
-                if (definition instanceof UseCaseNode useCase && !useCase.nativeBody().isEmpty()) {
-                    try {
-                        var access = ClassName.get(source.unit().namespace() + ".usecase.access", useCase.name() + "Access");
-                        emitUseCase(MethodSpec.methodBuilder("execute"), TypeSpec.classBuilder("Check"), access, useCase, project, editor);
-                    } catch (SemanticValidationException failure) {
-                        diagnostics.addAll(failure.diagnostics());
-                    }
-                }
+                for (var collection : CollectionDeclaration.of(definition))
+                    checkMethods(collection, namespace + ".domain", collection.name(), project, editor, diagnostics);
                 var operationOwner = switch (definition) {
                     case DomainServiceNode service -> service;
                     case OutboundAdapterNode adapter -> adapter.behavior();
@@ -181,6 +175,32 @@ public final class NativeValidationCompiler {
         return diagnostics;
     }
 
+    private static void checkMethods(TopLevelDefinition owner, String pkg, String name, ResolvedProject project,
+                                     Editor editor, List<CompilerDiagnostic> diagnostics) {
+        var ownerType = ClassName.get(pkg, name);
+        for (var method : methods(owner)) {
+            if (method.nativeBody().isEmpty()) continue;
+            try {
+                emitBody(MethodSpec.methodBuilder(method.name()), TypeSpec.classBuilder("Check"),
+                        ownerType, owner, method, 0, project, editor);
+            } catch (SemanticValidationException failure) {
+                diagnostics.addAll(failure.diagnostics());
+            }
+        }
+    }
+
+    private static void checkOperation(UseCaseNode operation, String pkg, ResolvedProject project,
+                                       Editor editor, List<CompilerDiagnostic> diagnostics) {
+        checkMethods(operation, pkg, operation.name(), project, editor, diagnostics);
+        if (operation.nativeBody().isEmpty()) return;
+        try {
+            var access = ClassName.get(pkg + ".access", operation.name() + "Access");
+            emitUseCase(MethodSpec.methodBuilder("execute"), TypeSpec.classBuilder("Check"), access, operation, project, editor);
+        } catch (SemanticValidationException failure) {
+            diagnostics.addAll(failure.diagnostics());
+        }
+    }
+
     static void emitBody(MethodSpec.Builder implementation, TypeSpec.Builder companion, ClassName ownerType,
                          TopLevelDefinition owner, MethodNode method, int index, ResolvedProject project) {
         emitBody(implementation, companion, ownerType, owner, method, index, project, null);
@@ -189,11 +209,34 @@ public final class NativeValidationCompiler {
     private static void emitBody(MethodSpec.Builder implementation, TypeSpec.Builder companion, ClassName ownerType,
                                  TopLevelDefinition owner, MethodNode method, int index, ResolvedProject project,
                                  Editor editor) {
-        checkNativeMethod(owner, method);
-        emit(implementation, companion, BehaviorGenerator.receiver(ownerType, method), owner,
-                method.parameters(), method.nativeBody(), method.mode() == MethodNode.Mode.MODIFY,
-                project.typeOf(method.returnType()), method.returnType().isOptional(), null, method.location(), index, project,
+        boolean hasSelf = !method.accessModifier().equals("private");
+        boolean bean = owner instanceof DomainServiceNode || owner instanceof OutboundAdapterNode;
+        var receiver = !hasSelf ? ClassName.get(Object.class) : bean
+                ? ClassName.get(ownerType.packageName() + ".access", ownerType.simpleName() + "Access")
+                : BehaviorGenerator.receiver(ownerType, method);
+        var result = behaviorResult(owner, method, project);
+        var compound = result instanceof ResolvedType.CompositeResult ? ownerType.nestedClass("Result") : null;
+        emit(implementation, companion, receiver, owner,
+                method.parameters(), method.nativeBody(), hasSelf, hasSelf && (bean || method.mode() == MethodNode.Mode.MODIFY),
+                result, method.returnType().isOptional(), compound, method.location(), index, project,
                 BehaviorGenerator.companion(ownerType), editor);
+    }
+
+    private static ResolvedType behaviorResult(TopLevelDefinition owner, MethodNode method, ResolvedProject project) {
+        if (owner instanceof UseCaseNode operation) {
+            if (method.returnType().name().equals("void")) return new ResolvedType.VoidReturn();
+            if (method.returnType().name().equals("Result")) {
+                return compositeResult(operation, project);
+            }
+        }
+        return project.typeOf(method.returnType());
+    }
+
+    private static ResolvedType.CompositeResult compositeResult(UseCaseNode operation, ResolvedProject project) {
+        var namespace = project.project().sources().stream()
+                .filter(source -> source.unit().definitions().contains(operation))
+                .map(source -> source.unit().namespace()).findFirst().orElseThrow();
+        return new ResolvedType.CompositeResult(namespace, operation.name());
     }
 
     static void emitUseCase(MethodSpec.Builder implementation, TypeSpec.Builder companion, ClassName receiver,
@@ -207,18 +250,20 @@ public final class NativeValidationCompiler {
         var owner = ClassName.get(receiver.packageName().substring(0, receiver.packageName().lastIndexOf('.')), useCase.name());
         var compoundResult = useCase.resultFields().isEmpty() ? null : owner.nestedClass("Result");
         emit(implementation, companion, receiver, useCase, useCase.parameters(), useCase.nativeBody(),
-                true, result, useCase.resultType().map(TypeNode::isOptional).orElse(false),
+                true, true, result, useCase.resultType().map(TypeNode::isOptional).orElse(false),
                 compoundResult, useCase.location(), 0, project, BehaviorGenerator.companion(owner), editor);
     }
 
     private static void emit(MethodSpec.Builder implementation, TypeSpec.Builder companion, ClassName receiver,
                              TopLevelDefinition owner, List<FieldNode> parameters, List<NativeStatement> body,
-                             boolean canModify, ResolvedType returns, boolean optionalResult, ClassName compoundResult, SourceLocation location, int index,
+                             boolean hasSelf, boolean canModify, ResolvedType returns, boolean optionalResult,
+                             ClassName compoundResult, SourceLocation location, int index,
                              ResolvedProject project, ClassName implementationClass, Editor editor) {
         if (parameters.stream().anyMatch(p -> p.name().equals("__vernacInvocation")))
             throw error(location, "Reserved native parameter '__vernacInvocation'");
         var locals = new java.util.ArrayList<LocalSlot>();
         var compiler = new NativeValidationCompiler(owner, project, parameters, List.of(), locals, true, editor);
+        compiler.hasSelf = hasSelf;
         var bodyProgram = compiler.compileBlock(body, canModify, returns, optionalResult, compoundResult);
         boolean returnsValue = compoundResult != null || !(returns instanceof ResolvedType.VoidReturn);
         if (!bodyProgram.returns() && returnsValue) throw error(location, "Native behavior must return a value");
@@ -233,7 +278,8 @@ public final class NativeValidationCompiler {
         var arguments = parameters.stream().map(parameter -> parameter.type().isOptional()
                 ? CodeBlock.of("$T.ofNullable($N)", java.util.Optional.class, parameter.name())
                 : CodeBlock.of("$N", parameter.name())).toList();
-        var execute = CodeBlock.of("$N.execute(self, $T.of($L), $T.class, $L)", name, List.class, CodeBlock.join(arguments, ", "),
+        var execute = CodeBlock.of("$N.execute($L, $T.of($L), $T.class, $L)", name,
+                hasSelf ? "self" : "Boolean.FALSE", List.class, CodeBlock.join(arguments, ", "),
                 implementationClass, index);
         if (returnsValue) {
             TypeName resultType = compoundResult != null ? compoundResult : ResolvedJavaTypes.javaType(returns);
@@ -258,7 +304,7 @@ public final class NativeValidationCompiler {
 
     private CompiledBlock compileBranch(List<NativeStatement> steps, boolean canModify, ResolvedType returns, boolean optionalResult,
                                         ClassName compoundResult) {
-        return new NativeValidationCompiler(owner, project, parameters, bindings, new java.util.ArrayList<>(locals), invocation, editor)
+        return nested(bindings, new java.util.ArrayList<>(locals))
                 .compileBlock(steps, canModify, returns, optionalResult, compoundResult);
     }
 
@@ -283,7 +329,7 @@ public final class NativeValidationCompiler {
                 case NativeStatement.Require rule -> CodeBlock.of("new $T<>($L, $S)", NativeBehavior.Require.class,
                         compile(rule.predicate()), rule.rejection());
                 case NativeStatement.Assign assignment -> {
-                    if (!canModify || owner instanceof UseCaseNode)
+                    if (!canModify || !(owner instanceof EntityNode || owner instanceof AggregateNode))
                         throw error(at, "Only modify behaviors may assign state");
                     var field = fields(owner).stream().filter(f -> f.name().equals(assignment.field()) && f.isMutable())
                             .findFirst().orElseThrow(() -> error(at, "Unknown mutable field '" + assignment.field() + "'"));
@@ -335,7 +381,7 @@ public final class NativeValidationCompiler {
                     } else {
                         var expression = result.value().orElseThrow();
                         if (compoundResult != null) {
-                            value = compileResult(expression, (UseCaseNode) owner, compoundResult);
+                            value = compileResult(expression, (UseCaseNode) owner, compoundResult, optionalResult);
                         } else {
                             if (returns instanceof ResolvedType.VoidReturn)
                                 throw error(at, "Void native behavior cannot return a value");
@@ -349,19 +395,12 @@ public final class NativeValidationCompiler {
         return new CompiledBlock(instructions, returned, Math.max(localCount, locals.size()));
     }
 
-    private static void checkNativeMethod(TopLevelDefinition owner, MethodNode method) {
-        if (owner instanceof ValueObjectNode) {
-            if (!method.accessModifier().equals("public") || method.mode() != MethodNode.Mode.DEFAULT)
-                throw error(method.location(), "Native value behavior requires a public method");
-        } else if (!(owner instanceof EntityNode || owner instanceof AggregateNode) || method.mode() == MethodNode.Mode.DEFAULT) {
-            throw error(method.location(), "Native behavior requires an entity or aggregate read or modify method, or a public value method");
-        }
-    }
-
-    private CodeBlock compileResult(KeywordExpression result, UseCaseNode useCase, ClassName resultType) {
+    private CodeBlock compileResult(KeywordExpression result, UseCaseNode useCase, ClassName resultType, boolean optional) {
         if (!(result instanceof KeywordExpression.Message message)
-                || !(message.receiver() instanceof KeywordExpression.Name name) || !name.name().equals("Result"))
-            throw error(result, "A compound result must be returned using a Result keyword constructor");
+                || !(message.receiver() instanceof KeywordExpression.Name name) || !name.name().equals("Result")) {
+            var type = compositeResult(useCase, project);
+            return compileValue(result, type, optional);
+        }
         if (!useCase.resultFields().stream().map(FieldNode::name).toList()
                 .equals(message.parts().stream().map(KeywordExpression.KeywordPart::name).toList()))
             throw error(result, "Result selector must name each declared field in order");
@@ -436,6 +475,18 @@ public final class NativeValidationCompiler {
         return switch (expression) {
             case KeywordExpression.Literal literal -> literal(literal);
             case KeywordExpression.Name name -> {
+                if (invocation && name.name().equals("self") && !hasBinding("self")) {
+                    var receiverName = switch (owner) {
+                        case ValueObjectNode value -> value.name();
+                        case CollectionDeclaration collection -> collection.name();
+                        default -> null;
+                    };
+                    if (receiverName != null) {
+                        requireSelf(name);
+                        var type = scopeFor(owner).resolve(receiverName, name.location()).type().orElseThrow();
+                        yield new Typed(CodeBlock.of("$T.access(context -> $L)", NativeValidation.class, self()), type, false);
+                    }
+                }
                 var binding = binding(name);
                 yield new Typed(CodeBlock.of("$T.access(context -> $L)", NativeValidation.class, binding.code()),
                         binding.type(), binding.optional());
@@ -467,6 +518,10 @@ public final class NativeValidationCompiler {
                 }
                 if (computedMapping != null)
                     throw error(message, "Unsupported scalar operation in computed mapping: " + message.selector());
+                if (invocation) {
+                    var call = unaryOperation(message, MethodNode.Mode.READ);
+                    if (call != null) yield call;
+                }
                 if (owner instanceof UseCaseNode && computedReceiver(message.receiver()))
                     yield computedField(message);
                 if (owner instanceof UseCaseNode && message.selector().equals("persistedVersion")) {
@@ -507,7 +562,9 @@ public final class NativeValidationCompiler {
     }
 
     private Typed scalarReceiver(KeywordExpression receiver) {
-        if (receiver instanceof KeywordExpression.Name name && !hasBinding(name.name())) return null;
+        if (receiver instanceof KeywordExpression.Name name && !hasBinding(name.name())
+                && !(invocation && name.name().equals("self")
+                && (owner instanceof CollectionDeclaration || owner instanceof ValueObjectNode))) return null;
         return resolve(receiver);
     }
 
@@ -516,7 +573,7 @@ public final class NativeValidationCompiler {
         if (message.receiver() instanceof KeywordExpression.Name name && !hasBinding(name.name())) {
             var factory = NativeKeywordMessages.temporalFactory(name.name(), selector);
             if (factory != null) return temporalMessage(message, factory, null);
-            if (owner instanceof UseCaseNode || invocation && owner instanceof ValueObjectNode) {
+            if (invocation) {
                 var constructor = constructor(name, message);
                 if (constructor != null) return constructor;
             }
@@ -602,7 +659,7 @@ public final class NativeValidationCompiler {
         var candidate = scopeFor(owner).resolve(name.name(), name.location()).type().orElse(null);
         if (!(candidate instanceof ResolvedType.Declared type)) return null;
         var declaration = switch (type.symbol().kind()) {
-            case AGGREGATE -> owner instanceof UseCaseNode ? definition(type) : null;
+            case AGGREGATE -> owner instanceof UseCaseNode && hasSelf ? definition(type) : null;
             case VALUE_OBJECT -> readValueType(name, type);
             default -> null;
         };
@@ -623,7 +680,7 @@ public final class NativeValidationCompiler {
         checkBindingName(block.binding());
         var nested = new java.util.ArrayList<>(bindings);
         nested.add(new Binding(block.binding().name(), page.element()));
-        var projected = new NativeValidationCompiler(owner, project, parameters, nested, locals, invocation, editor)
+        var projected = nested(nested, locals)
                 .resolve(block.body());
         var output = NativeKeywordMessages.collectionTarget(message.parts().getLast().argument(), scopeFor(owner));
         var element = NativeKeywordMessages.collectionElement(project, output);
@@ -641,6 +698,8 @@ public final class NativeValidationCompiler {
     }
 
     private Typed unaryCommand(KeywordExpression.UnaryMessage message) {
+        var call = unaryOperation(message, MethodNode.Mode.MODIFY);
+        if (call != null) return call;
         if (!(owner instanceof UseCaseNode) || !(message.receiver() instanceof KeywordExpression.Name name)
                 || !hasBinding(name.name()))
             throw error(message, "A zero-argument command requires an aggregate in a usecase");
@@ -665,7 +724,7 @@ public final class NativeValidationCompiler {
         checkBindingName(block.binding());
         var nested = new java.util.ArrayList<>(bindings);
         nested.add(new Binding(block.binding().name(), element));
-        var projection = new NativeValidationCompiler(owner, project, parameters, nested, locals, invocation, editor).resolve(block.body());
+        var projection = nested(nested, locals).resolve(block.body());
         if (message.selector().equals(NativeKeywordMessages.COLLECT)) {
             var output = NativeKeywordMessages.collectionTarget(message.parts().getLast().argument(), scopeFor(owner));
             var outputElement = NativeKeywordMessages.collectionElement(project, output);
@@ -764,8 +823,7 @@ public final class NativeValidationCompiler {
         checkBindingName(expression.binding());
         var nested = new java.util.ArrayList<>(bindings);
         nested.add(new Binding(expression.binding().name(), optional.type()));
-        var present = new NativeValidationCompiler(owner, project, parameters, nested, locals, invocation, editor,
-                computedMapping).resolve(expression.onPresent());
+        var present = nested(nested, locals).resolve(expression.onPresent());
         var absent = resolve(expression.onAbsent());
         if (!present.type().equals(absent.type()) || present.optional() != absent.optional())
             throw error(expression.onAbsent(), "Match alternatives must have the same type and optionality");
@@ -791,7 +849,7 @@ public final class NativeValidationCompiler {
         checkBindingName(block.binding());
         var nested = new java.util.ArrayList<>(bindings);
         nested.add(new Binding(block.binding().name(), element));
-        var predicate = new NativeValidationCompiler(owner, project, parameters, nested, locals, invocation, editor)
+        var predicate = nested(nested, locals)
                 .resolve(block.body());
         require(block.body(), predicate, BOOL);
         return new Typed(CodeBlock.of("new $T<>($S, $L, $L)", NativeValidation.RejectRows.class,
@@ -799,8 +857,10 @@ public final class NativeValidationCompiler {
     }
 
     private Typed call(KeywordExpression.Message message, MethodNode.Mode effect) {
-        if (owner instanceof DomainServiceNode && !invocation)
+        if (!invocation && (owner instanceof DomainServiceNode || owner instanceof UseCaseNode))
             throw error(message, "A native precondition cannot call an application dependency or behavior");
+        if (message.receiver() instanceof KeywordExpression.Name name && helperReceiver(name))
+            return helperCall(message, effect);
         if (effect == MethodNode.Mode.MODIFY) {
             var rows = rowListParameter(message.receiver());
             if (rows != null && atCursor(message.parts().getFirst().location()))
@@ -810,9 +870,12 @@ public final class NativeValidationCompiler {
                 return rejectRows(message, rows);
             }
         }
-        if (owner instanceof UseCaseNode useCase) return applicationCall(useCase, message, effect);
-        if (message.receiver() instanceof KeywordExpression.Name name && name.name().equals("self"))
+        if (message.receiver() instanceof KeywordExpression.Name name && name.name().equals("self")) {
+            requireSelf(name);
             return domainCall(owner, self(), message, effect);
+        }
+        var dependencies = applicationDependencies();
+        if (dependencies != null) return applicationCall(dependencies, message, effect);
         if (effect == MethodNode.Mode.READ || owner instanceof AggregateNode) {
             var receiver = entityReceiver(message.receiver());
             if (receiver != null) {
@@ -858,16 +921,87 @@ public final class NativeValidationCompiler {
 
     private Typed valueMessage(KeywordExpression.Message message) {
         if (message.receiver() instanceof KeywordExpression.Name name && name.name().equals("self")) {
-            return owner instanceof ValueObjectNode
-                    ? domainCall(owner, self(), message, MethodNode.Mode.READ) : null;
+            return null;
         }
         var receiver = scalarReceiver(message.receiver());
         if (receiver == null || !(receiver.type() instanceof ResolvedType.Declared type)
-                || !Set.of(TypeSymbol.Kind.VALUE_OBJECT, TypeSymbol.Kind.ENUM).contains(type.symbol().kind()))
+                || !Set.of(TypeSymbol.Kind.VALUE_OBJECT, TypeSymbol.Kind.ENUM, TypeSymbol.Kind.COLLECTION).contains(type.symbol().kind()))
             return null;
         if (receiver.optional()) throw error(message.receiver(), "Match an optional value before sending a message");
         return domainCall(readValueType(message, type), CodeBlock.of("(($T) values.get(0))",
                 ResolvedJavaTypes.javaType(type)), message, MethodNode.Mode.READ, List.of(receiver.program()));
+    }
+
+    private List<FieldNode> applicationDependencies() {
+        return switch (owner) {
+            case UseCaseNode operation -> operation.injections();
+            case DomainServiceNode service -> service.injections();
+            case OutboundAdapterNode adapter -> adapter.dependencies();
+            default -> null;
+        };
+    }
+
+    private boolean helperReceiver(KeywordExpression.Name name) {
+        if (!name.name().equals("helper") || hasBinding(name.name())) return false;
+        var dependencies = applicationDependencies();
+        return dependencies == null || dependencies.stream().noneMatch(field -> field.name().equals(name.name()));
+    }
+
+    private Typed unaryOperation(KeywordExpression.UnaryMessage message, MethodNode.Mode effect) {
+        if (!(message.receiver() instanceof KeywordExpression.Name name)) return null;
+        List<MethodNode> available;
+        CodeBlock target;
+        if (helperReceiver(name)) {
+            available = methods(owner).stream().filter(method -> method.accessModifier().equals("private")).toList();
+            target = CodeBlock.of("");
+        } else if (name.name().equals("self") && effect == MethodNode.Mode.MODIFY) {
+            requireSelf(name);
+            available = domainMethods(owner, effect);
+            target = CodeBlock.of("$L.", self());
+        } else {
+            var dependencies = applicationDependencies();
+            if (dependencies == null || hasBinding(name.name())) return null;
+            var input = dependencies.stream().filter(field -> field.name().equals(name.name())).findFirst().orElse(null);
+            if (input == null || !(project.typeOf(input.type()) instanceof ResolvedType.Declared type)) return null;
+            requireSelf(name);
+            available = switch (definition(type)) {
+                case PortNode port -> port.methods().stream().map(PortMethodNode::method).toList();
+                case DomainServiceNode service -> domainMethods(service, effect);
+                case null, default -> List.of();
+            };
+            target = CodeBlock.of("$L.$N().", self(), name.name());
+            reference(name.location(), name.name(), input.location());
+        }
+        var method = available.stream().filter(candidate -> candidate.name().equals(message.selector())
+                && candidate.parameters().isEmpty()).findFirst().orElse(null);
+        if (method == null) return null;
+        var result = behaviorResult(owner, method, project);
+        boolean nothing = result instanceof ResolvedType.VoidReturn;
+        if (nothing && effect == MethodNode.Mode.READ) throw error(message, "Void operations must be statements");
+        reference(message.location(), message.selector(), method.location());
+        var call = CodeBlock.of("$L$N()", target, method.name());
+        if (nothing) call = CodeBlock.of("{ $L; return true; }", call);
+        return callProgram(List.of(), call, result, method.returnType().isOptional());
+    }
+
+    private void requireSelf(KeywordExpression receiver) {
+        if (!hasSelf) throw error(receiver, "A private helper has no implicit self or dependencies; pass arguments explicitly");
+    }
+
+    private Typed helperCall(KeywordExpression.Message message, MethodNode.Mode effect) {
+        if (!invocation) throw error(message, "A validation cannot call a private helper");
+        var candidates = methods(owner).stream().filter(method -> method.accessModifier().equals("private"))
+                .filter(method -> selectorMatches(method.name(), method.parameters(), message)).toList();
+        if (candidates.size() != 1) throw error(message, "Unknown or ambiguous private helper selector '" + message.selector() + "'");
+        var method = candidates.getFirst();
+        var result = behaviorResult(owner, method, project);
+        boolean nothing = result instanceof ResolvedType.VoidReturn;
+        if (nothing && effect == MethodNode.Mode.READ) throw error(message, "Void helper calls must be statements");
+        referenceSelector(message, method.location(), method.parameters());
+        var args = arguments(message, method.parameters());
+        var call = CodeBlock.of("$N($L)", method.name(), args.values());
+        if (nothing) call = CodeBlock.of("{ $L; return true; }", call);
+        return callProgram(args.programs(), call, result, method.returnType().isOptional());
     }
 
     private Typed domainCall(TopLevelDefinition receiver, CodeBlock target, KeywordExpression.Message message,
@@ -901,7 +1035,7 @@ public final class NativeValidationCompiler {
         return callProgram(programs, lambdaBody, result, method.returnType().isOptional());
     }
 
-    private Typed applicationCall(UseCaseNode useCase, KeywordExpression.Message message, MethodNode.Mode effect) {
+    private Typed applicationCall(List<FieldNode> dependencies, KeywordExpression.Message message, MethodNode.Mode effect) {
         if (!invocation) throw error(message, "A native precondition cannot call an application dependency or behavior");
         if (!(message.receiver() instanceof KeywordExpression.Name name))
             throw error(message, "Native execute calls require a named port or event receiver");
@@ -914,8 +1048,9 @@ public final class NativeValidationCompiler {
             return domainCall(aggregate, CodeBlock.of("(($T) $L)", ResolvedJavaTypes.javaType(declared),
                     local.code()), message, effect);
         }
-        var injected = useCase.injections().stream().filter(field -> field.name().equals(name.name())).findFirst();
-        if (injected.isEmpty() && name.name().equals("events") && message.selector().equals("emit:")) {
+        requireSelf(name);
+        var injected = dependencies.stream().filter(field -> field.name().equals(name.name())).findFirst();
+        if (injected.isEmpty() && !(owner instanceof OutboundAdapterNode) && name.name().equals("events") && message.selector().equals("emit:")) {
             if (effect != MethodNode.Mode.MODIFY) throw error(message, "Event emission must be a statement");
             var data = resolve(message.parts().getFirst().argument());
             if (data.optional() || !(data.type() instanceof ResolvedType.Declared type)
@@ -935,11 +1070,13 @@ public final class NativeValidationCompiler {
             var dependency = definition(declared);
             if (dependency instanceof RepositoryNode repository)
                 return repositoryCall(name, message, effect, repository);
-            if (!(dependency instanceof PortNode port))
-                throw error(message, "Native execute requires a declared port or repository dependency");
-            if (editor != null && editor.cursor() != null)
-                portMethods(port, effect).forEach(method -> completeSelector(message, method.name(), method.parameters()));
-            var targets = port.methods().stream().filter(method -> selectorMatches(method.name(),
+            var available = switch (dependency) {
+                case PortNode port -> port.methods().stream().map(PortMethodNode::method).toList();
+                case DomainServiceNode service -> domainMethods(service, effect);
+                default -> throw error(message, "Expected a declared port, service or repository dependency");
+            };
+            available.forEach(method -> completeSelector(message, method.name(), method.parameters()));
+            var targets = available.stream().filter(method -> selectorMatches(method.name(),
                     method.parameters(), message)).toList();
             if (targets.size() != 1) throw error(message, "Unknown port selector '" + message.selector() + "'");
             var selected = targets.getFirst();
@@ -947,13 +1084,13 @@ public final class NativeValidationCompiler {
             boolean nothing = result instanceof ResolvedType.VoidReturn;
             if (nothing && effect == MethodNode.Mode.READ) throw error(message, "Void port calls must be statements");
             referenceSelector(message, selected.location(), selected.parameters());
-            relation("calls", port.location(), message);
+            relation("calls", dependency.location(), message);
             var args = arguments(message, selected.parameters());
             var send = CodeBlock.of("$L.$N().$N($L)", self(), name.name(), selected.name(), args.values());
             if (nothing) send = CodeBlock.of("{ $L; return true; }", send);
             return callProgram(args.programs(), send, result, selected.returnType().isOptional());
         }
-        var scope = scopeFor(useCase);
+        var scope = scopeFor(owner);
         var candidate = scope.resolve(name.name(), name.location()).type().orElse(null);
         if (candidate instanceof ResolvedType.Declared declared && declared.symbol().kind() == TypeSymbol.Kind.EVENT
                 && definition(declared) instanceof EventNode event) {
@@ -1083,7 +1220,9 @@ public final class NativeValidationCompiler {
 
     private org.vernac.compiler.symbols.FileTypeScope scopeFor(TopLevelDefinition definition) {
         return project.project().sources().stream().filter(s -> s.unit().definitions().stream().anyMatch(node -> node.equals(definition)
-                || node instanceof OutboundAdapterNode adapter && adapter.behavior().equals(definition)))
+                || node instanceof OutboundAdapterNode adapter && adapter.behavior().equals(definition)
+                || node instanceof ListenerNode listener && listener.operation().equals(definition)
+                || CollectionDeclaration.of(node).contains(definition)))
                 .findFirst().map(s -> project.scopes().get(s.path())).orElseThrow();
     }
 
@@ -1092,6 +1231,7 @@ public final class NativeValidationCompiler {
         return project.project().sources().stream().filter(s -> s.unit().namespace().equals(identity.namespace()))
                 .flatMap(s -> s.unit().definitions().stream()).filter(node -> switch (node) {
                     case PortNode port -> port.name().equals(identity.name());
+                    case DomainServiceNode service -> service.name().equals(identity.name());
                     case RepositoryNode repository -> repository.name().equals(identity.name());
                     case EventNode event -> event.name().equals(identity.name());
                     case AggregateNode aggregate -> aggregate.name().equals(identity.name());
@@ -1112,7 +1252,9 @@ public final class NativeValidationCompiler {
 
     private static List<MethodNode> domainMethods(TopLevelDefinition receiver, MethodNode.Mode effect) {
         return methods(receiver).stream()
-                .filter(method -> (method.mode() == effect || receiver instanceof ValueObjectNode && effect == MethodNode.Mode.READ)
+                .filter(method -> (method.mode() == effect || method.mode() == MethodNode.Mode.DEFAULT
+                        && (receiver instanceof DomainServiceNode || receiver instanceof OutboundAdapterNode
+                        || effect == MethodNode.Mode.READ && (receiver instanceof ValueObjectNode || receiver instanceof CollectionDeclaration)))
                         && method.accessModifier().equals("public"))
                 .toList();
     }
@@ -1317,6 +1459,10 @@ public final class NativeValidationCompiler {
     private static List<MethodNode> methods(TopLevelDefinition definition) {
         return switch (definition) {
             case ValueObjectNode value -> value.methods();
+            case CollectionDeclaration collection -> collection.definition().customMethods();
+            case DomainServiceNode service -> service.methods().stream().map(ServiceMethodNode::method).toList();
+            case OutboundAdapterNode adapter -> adapter.methods().stream().map(ServiceMethodNode::method).toList();
+            case UseCaseNode operation -> operation.methods();
             case EntityNode entity -> entity.methods();
             case AggregateNode aggregate -> aggregate.methods();
             default -> List.of();
@@ -1390,7 +1536,8 @@ public final class NativeValidationCompiler {
         }
         var readable = target.definition() == owner && owner instanceof DomainServiceNode ? parameters : fields(target.definition());
         var field = readable.stream().filter(f -> f.name().equals(expression.selector())).findFirst().orElse(null);
-        if (field == null && invocation && target.definition() instanceof ValueObjectNode value) {
+        if (field == null && invocation && !(target.definition() instanceof UseCaseNode)) {
+            var value = target.definition();
             var method = domainMethods(value, MethodNode.Mode.READ).stream()
                     .filter(candidate -> candidate.name().equals(expression.selector()) && candidate.parameters().isEmpty())
                     .filter(candidate -> !(project.typeOf(candidate.returnType()) instanceof ResolvedType.VoidReturn))
@@ -1413,6 +1560,7 @@ public final class NativeValidationCompiler {
         if (expression.receiver() instanceof KeywordExpression.Name name && name.name().equals("self")) {
             if (owner instanceof UseCaseNode && invocation)
                 throw error(expression, "Use case inputs are named directly and dependencies use keyword messages");
+            requireSelf(expression.receiver());
             target = self();
             definition = owner;
         } else if (expression.receiver() instanceof KeywordExpression.Name name) {
@@ -1439,7 +1587,10 @@ public final class NativeValidationCompiler {
 
     private TopLevelDefinition readValueType(KeywordExpression expression, ResolvedType type) {
         if (type instanceof ResolvedType.Declared declared) {
-            if (definition(declared) instanceof EntityNode entity) return entity;
+            if (declared.symbol().kind() == TypeSymbol.Kind.COLLECTION)
+                return NativeKeywordMessages.collectionDeclaration(project, declared);
+            var definition = definition(declared);
+            if (definition instanceof EntityNode || definition instanceof EventNode) return definition;
             return project.project().sources().stream()
                     .filter(source -> source.unit().namespace().equals(declared.symbol().identity().namespace()))
                     .flatMap(source -> source.unit().valueObjects().stream())
@@ -1460,6 +1611,9 @@ public final class NativeValidationCompiler {
             case AggregateNode aggregate -> aggregate.fields();
             case EventNode event -> event.fields();
             case UseCaseNode useCase -> useCase.parameters();
+            case CollectionDeclaration ignored -> List.of();
+            case DomainServiceNode ignored -> List.of();
+            case OutboundAdapterNode ignored -> List.of();
             default -> throw new IllegalArgumentException("Unsupported native validation owner " + owner);
         };
     }

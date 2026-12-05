@@ -234,13 +234,6 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 nativeBody(method.nativeBehaviorBody()))).toList();
     }
 
-    private void rejectNativeHelper(VernacParser.BehaviorMethodContext method) {
-        if (method.nativeBehaviorBody() != null)
-            throw new org.vernac.compiler.analyzer.SemanticValidationException(List.of(
-                    org.vernac.compiler.analyzer.CompilerDiagnostic.error(toLocation(method),
-                            "Native behavior currently requires an entity or aggregate")));
-    }
-
     private List<NativeStatement> nativeBody(VernacParser.NativeBehaviorBodyContext body) {
         return body == null ? List.of() : nativeStatements(body.nativeBehaviorStatement());
     }
@@ -539,7 +532,8 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 new MethodNode(toLocation(m), m.visibility.getText(), toTypeNode(m.returnType), m.name.getText(),
                     m.parameterList() == null ? List.of() : extractParameters(m.parameterList()),
                     m.rawJavaBlock() == null ? "" : extractRawSource(m.rawJavaBlock()),
-                    Optional.ofNullable(m.implementation).map(ParserRuleContext::getText)),
+                    Optional.ofNullable(m.implementation).map(ParserRuleContext::getText),
+                        MethodNode.Mode.DEFAULT, nativeBody(m.nativeBehaviorBody())),
                 m.validationBlock() == null ? List.of() : m.validationBlock().validationStatement().stream()
                     .map(this::stateValidation).toList())).toList();
         var configuration = ctx.configurationBlock() == null ? List.<AdapterConfigurationNode>of() :
@@ -790,10 +784,10 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         for(var member:ctx.usecaseBehaviorMember()) {
             if(member.behaviorMethod()!=null) {
                 var m=member.behaviorMethod();
-                rejectNativeHelper(m);
                 helpers.add(new MethodNode(toLocation(m),m.visibility==null?"public":m.visibility.getText(),toTypeNode(m.returnType),
                         m.name.getText(),m.parameterList()==null?List.of():extractParameters(m.parameterList()),
-                        m.rawJavaBlock()==null?"":extractRawSource(m.rawJavaBlock()),Optional.ofNullable(m.implementation).map(ParserRuleContext::getText)));
+                        m.rawJavaBlock()==null?"":extractRawSource(m.rawJavaBlock()),Optional.ofNullable(m.implementation).map(ParserRuleContext::getText),
+                        MethodNode.Mode.DEFAULT, nativeBody(m.nativeBehaviorBody())));
             } else { count++; body=member.rawJavaBlock()==null?"":extractRawSource(member.rawJavaBlock());
                 implementation=Optional.ofNullable(member.implementation).map(ParserRuleContext::getText);
                 nativeBody = nativeBody(member.nativeBehaviorBody());
@@ -840,7 +834,8 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 new MethodNode(toLocation(m), m.visibility.getText(), toTypeNode(m.returnType), m.name.getText(),
                         m.parameterList() == null ? List.of() : extractParameters(m.parameterList()),
                         m.rawJavaBlock() == null ? "" : extractRawSource(m.rawJavaBlock()),
-                        Optional.ofNullable(m.implementation).map(ParserRuleContext::getText)),
+                        Optional.ofNullable(m.implementation).map(ParserRuleContext::getText),
+                        MethodNode.Mode.DEFAULT, nativeBody(m.nativeBehaviorBody())),
                 m.validationBlock() == null ? List.of() : m.validationBlock().validationStatement().stream()
                         .map(this::stateValidation).toList())).toList();
         return new DomainServiceNode(toLocation(ctx), ctx.name.getText(), dependencies, imports, methods);
@@ -854,21 +849,19 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         }).toList();
         var imports = ctx.javaImports() == null ? List.<JavaImportNode>of() : ctx.javaImports().qualifiedName().stream().map(n -> new JavaImportNode(toLocation(n), n.getText())).toList();
         List<MethodNode> helpers = new ArrayList<>(); String body = ""; Optional<String> implementation = Optional.empty(); int count = 0;
+        List<NativeStatement> nativeBody = List.of();
         for (var member : ctx.usecaseBehaviorMember()) {
             if (member.behaviorMethod() != null) {
                 var m = member.behaviorMethod();
-                rejectNativeHelper(m);
                 helpers.add(new MethodNode(toLocation(m), m.visibility == null ? "public" : m.visibility.getText(), toTypeNode(m.returnType), m.name.getText(),
-                    m.parameterList() == null ? List.of() : extractParameters(m.parameterList()), m.rawJavaBlock() == null ? "" : extractRawSource(m.rawJavaBlock()), Optional.ofNullable(m.implementation).map(ParserRuleContext::getText)));
+                    m.parameterList() == null ? List.of() : extractParameters(m.parameterList()), m.rawJavaBlock() == null ? "" : extractRawSource(m.rawJavaBlock()), Optional.ofNullable(m.implementation).map(ParserRuleContext::getText),
+                        MethodNode.Mode.DEFAULT, nativeBody(m.nativeBehaviorBody())));
             } else {
-                if (member.nativeBehaviorBody() != null)
-                    throw new org.vernac.compiler.analyzer.SemanticValidationException(List.of(
-                            org.vernac.compiler.analyzer.CompilerDiagnostic.error(toLocation(member),
-                                    "Native execute currently requires a use case")));
+                nativeBody = nativeBody(member.nativeBehaviorBody());
                 count++; body = member.rawJavaBlock() == null ? "" : extractRawSource(member.rawJavaBlock()); implementation = Optional.ofNullable(member.implementation).map(ParserRuleContext::getText); }
         }
         var operation = new UseCaseNode(toLocation(ctx), ctx.name.getText(), List.of(new FieldNode(toLocation(ctx), eventType, "event")), List.of(), dependencies,
-                Optional.empty(), List.of(), imports, List.copyOf(helpers), body, implementation, count);
+                Optional.empty(), List.of(), imports, List.copyOf(helpers), body, implementation, count, Optional.empty(), nativeBody);
         return new ListenerNode(toLocation(ctx), ctx.name.getText(), ctx.deliveryMode.getText().equals("deferred"), eventType, operation);
     }
     private RepositoryMethodNode.Expression queryExpression(VernacParser.RepositoryExpressionContext ctx,

@@ -115,7 +115,7 @@ public final class KeywordExpressionParser {
                 return new Match(location(ctx.start), visit(ctx.subject), binding,
                         visit(ctx.onPresent), visit(ctx.onAbsent));
             }
-            if (ctx.variableName() != null) {
+            if (ctx.variableName() != null || ctx.listenerInput != null) {
                 return new Name(location(ctx.start), ctx.getText());
             }
             if (!ctx.keywordExpression().isEmpty()) {

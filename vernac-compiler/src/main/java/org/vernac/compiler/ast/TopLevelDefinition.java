@@ -5,6 +5,7 @@ package org.vernac.compiler.ast;
 
 public sealed interface TopLevelDefinition extends AstNode permits
         IdDeclarationNode,
+        CollectionDeclaration,
         ValueObjectNode,
         AggregateNode,
         EntityNode,

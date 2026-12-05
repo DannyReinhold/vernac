@@ -18,7 +18,8 @@ value Count(int) behavior {
 
 Inline Java uses `java { ... }`. An optional result can return `absent`, a value of the element type, or an
 already optional expression. The generated Java result is `Optional<T>`.
-Private helpers use explicit Java.
+A native private helper receives explicit parameters. Call it with a
+message such as `helper adjust: amount`.
 
 ## Scope
 

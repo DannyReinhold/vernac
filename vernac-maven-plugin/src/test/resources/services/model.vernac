@@ -17,15 +17,15 @@ service Planning uses Policy behavior {
         source.removeStop(stopId);
         target.addStop(stop);
     }
-    public Title decorate(Title title) validates { require (!(title string isBlank)) else BLANK_DECORATION. } java { return self.policy().decorate(title); }
-    public Title twice(Title title) java { return self.decorate(self.decorate(title)); }
-    public Title? optional(Title? title) validates { require (match (self title) { present supplied => !(supplied string isBlank), absent => true }) else BLANK_TITLE. } java {
-        return identity(title);
+    public Title decorate(Title title) validates { require (!(title string isBlank)) else BLANK_DECORATION. } { return policy decorate: title. }
+    public Title twice(Title title) { return self decorate: (self decorate: title). }
+    public Title? optional(Title? title) validates { require (match (self title) { present supplied => !(supplied string isBlank), absent => true }) else BLANK_TITLE. } {
+        return helper identity: title.
     }
-    private Title? identity(Title? title) java { return Optional.ofNullable(title); }
+    private Title? identity(Title? title) { return title. }
     public Title? external(Title? title) implemented by operations.ExternalImplementation;
     public Title badResult() java { return null; }
 }
 usecase Decorate(Title) returns Title uses Planning behavior {
-    execute java { return self.planning().twice(title); }
+    execute { return planning twice: title. }
 }

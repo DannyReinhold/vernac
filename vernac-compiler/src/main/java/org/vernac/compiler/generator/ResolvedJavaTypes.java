@@ -19,6 +19,7 @@ public final class ResolvedJavaTypes {
     public static TypeName javaType(ResolvedType type) {
         return switch (type) {
             case ResolvedType.Builtin builtin -> TypeName.get(builtin.javaType());
+            case ResolvedType.CompositeResult result -> ClassName.get(result.namespace() + ".usecase", result.useCase(), "Result");
             case ResolvedType.VoidReturn ignored -> TypeName.VOID;
             case ResolvedType.Page page -> com.palantir.javapoet.ParameterizedTypeName.get(
                     ClassName.get("org.vernac.runtime.pagination",page.kind().javaName()),javaType(page.element()),javaType(page.collection()));

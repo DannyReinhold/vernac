@@ -478,6 +478,7 @@ serviceMethod
     : visibility=('public' | 'private') returnType=type name=methodName '(' parameterList? ')'
       ('validates' validationBlock)?
       (javaLanguage='java' javaOpen='{' rawJavaBlock '}'
+      | nativeBehaviorBody
       | javaOpen='{' rawJavaBlock '}'
         {requireJavaMarker(null, $javaOpen, "java { ... }");}
       | 'implemented' 'by' implementation=qualifiedName ';')
@@ -627,6 +628,7 @@ keywordPrimary
       'present' binding=variableName '=>' onPresent=keywordExpression ','?
       'absent' '=>' onAbsent=keywordExpression '}'
     | '[' blockBinding=variableName '|' blockBody=keywordExpression ']'
+    | listenerInput='event'
     | variableName
     | STRING_LITERAL
     | INT_LITERAL
