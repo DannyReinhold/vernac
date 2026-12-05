@@ -174,7 +174,7 @@ nativeStatementBlock : '{' nativeBehaviorStatement* '}' ;
 nativeBehaviorStatement
     : 'let' local=variableName '=' initializer=keywordExpression '.'
     | 'require' predicate=keywordExpression 'else' rejection=typeName '.'
-    | 'return' result=keywordExpression '.'
+    | 'return' (absentResult='absent' | result=keywordExpression) '.'
     | 'if' condition=keywordExpression onTrue=nativeStatementBlock ('else' onFalse=nativeStatementBlock)?
     | receiver=variableName target=variableName '=' (cleared='absent' | assigned=keywordExpression) '.'
     | send=keywordExpression '.'

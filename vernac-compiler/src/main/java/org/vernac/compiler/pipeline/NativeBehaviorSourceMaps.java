@@ -139,7 +139,7 @@ public final class NativeBehaviorSourceMaps {
                 case NativeStatement.Assign assign -> steps.add(new Instruction(Kind.ASSIGN,
                         assign.value().map(value -> operand(value, bindings, literals)).orElse(null)));
                 case NativeStatement.Send ignored -> steps.add(new Instruction(Kind.SEND));
-                case NativeStatement.Return result -> steps.add(new Instruction(Kind.RETURN, operand(result.value(), bindings, literals)));
+                case NativeStatement.Return result -> steps.add(new Instruction(Kind.RETURN, result.value().map(value -> operand(value, bindings, literals)).orElse(null)));
                 case NativeStatement.Branch branch -> steps.add(new Instruction(Kind.BRANCH,
                         operand(branch.condition(), bindings, literals), instructions(branch.onTrue(), bindings, nextLocal, literals),
                         instructions(branch.onFalse(), bindings, nextLocal, literals)));

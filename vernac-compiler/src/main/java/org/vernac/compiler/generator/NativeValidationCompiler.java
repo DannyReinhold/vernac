@@ -192,7 +192,7 @@ public final class NativeValidationCompiler {
         checkNativeMethod(owner, method);
         emit(implementation, companion, BehaviorGenerator.receiver(ownerType, method), owner,
                 method.parameters(), method.nativeBody(), method.mode() == MethodNode.Mode.MODIFY,
-                project.typeOf(method.returnType()), null, method.location(), index, project,
+                project.typeOf(method.returnType()), method.returnType().isOptional(), null, method.location(), index, project,
                 BehaviorGenerator.companion(ownerType), editor);
     }
 
@@ -203,25 +203,23 @@ public final class NativeValidationCompiler {
 
     private static void emitUseCase(MethodSpec.Builder implementation, TypeSpec.Builder companion, ClassName receiver,
                                     UseCaseNode useCase, ResolvedProject project, Editor editor) {
-        if (useCase.resultType().map(TypeNode::isOptional).orElse(false)) {
-            throw error(useCase.location(), "Native execute currently requires a non-optional result");
-        }
         var result = useCase.resultType().map(project::typeOf).orElseGet(ResolvedType.VoidReturn::new);
         var owner = ClassName.get(receiver.packageName().substring(0, receiver.packageName().lastIndexOf('.')), useCase.name());
         var compoundResult = useCase.resultFields().isEmpty() ? null : owner.nestedClass("Result");
         emit(implementation, companion, receiver, useCase, useCase.parameters(), useCase.nativeBody(),
-                true, result, compoundResult, useCase.location(), 0, project, BehaviorGenerator.companion(owner), editor);
+                true, result, useCase.resultType().map(TypeNode::isOptional).orElse(false),
+                compoundResult, useCase.location(), 0, project, BehaviorGenerator.companion(owner), editor);
     }
 
     private static void emit(MethodSpec.Builder implementation, TypeSpec.Builder companion, ClassName receiver,
                              TopLevelDefinition owner, List<FieldNode> parameters, List<NativeStatement> body,
-                             boolean canModify, ResolvedType returns, ClassName compoundResult, SourceLocation location, int index,
+                             boolean canModify, ResolvedType returns, boolean optionalResult, ClassName compoundResult, SourceLocation location, int index,
                              ResolvedProject project, ClassName implementationClass, Editor editor) {
         if (parameters.stream().anyMatch(p -> p.name().equals("__vernacInvocation")))
             throw error(location, "Reserved native parameter '__vernacInvocation'");
         var locals = new java.util.ArrayList<LocalSlot>();
         var compiler = new NativeValidationCompiler(owner, project, parameters, List.of(), locals, true, editor);
-        var bodyProgram = compiler.compileBlock(body, canModify, returns, compoundResult);
+        var bodyProgram = compiler.compileBlock(body, canModify, returns, optionalResult, compoundResult);
         boolean returnsValue = compoundResult != null || !(returns instanceof ResolvedType.VoidReturn);
         if (!bodyProgram.returns() && returnsValue) throw error(location, "Native behavior must return a value");
 
@@ -239,7 +237,18 @@ public final class NativeValidationCompiler {
                 implementationClass, index);
         if (returnsValue) {
             TypeName resultType = compoundResult != null ? compoundResult : ResolvedJavaTypes.javaType(returns);
-            implementation.addStatement("return ($T) $L", resultType, execute);
+            if (optionalResult) {
+                var names = new NameAllocator();
+                parameters.forEach(parameter -> names.newName(parameter.name()));
+                String returned = names.newName("__vernacResult");
+                String present = names.newName("__vernacOptional");
+                // Layout operands can replace the expression at runtime. Lift at the method boundary.
+                implementation.addStatement("Object $N = $L", returned, execute);
+                implementation.addStatement("return $N instanceof $T<?> $N ? $N.map($T.class::cast) : $T.of($T.class.cast($N))",
+                        returned, Optional.class, present, present, resultType.box(), Optional.class, resultType.box(), returned);
+            } else {
+                implementation.addStatement("return ($T) $L", resultType, execute);
+            }
         } else {
             implementation.addStatement("$L", execute);
         }
@@ -247,13 +256,13 @@ public final class NativeValidationCompiler {
 
     private record CompiledBlock(List<CodeBlock> instructions, boolean returns, int localCount) { }
 
-    private CompiledBlock compileBranch(List<NativeStatement> steps, boolean canModify, ResolvedType returns,
+    private CompiledBlock compileBranch(List<NativeStatement> steps, boolean canModify, ResolvedType returns, boolean optionalResult,
                                         ClassName compoundResult) {
         return new NativeValidationCompiler(owner, project, parameters, bindings, new java.util.ArrayList<>(locals), invocation, editor)
-                .compileBlock(steps, canModify, returns, compoundResult);
+                .compileBlock(steps, canModify, returns, optionalResult, compoundResult);
     }
 
-    private CompiledBlock compileBlock(List<NativeStatement> body, boolean canModify, ResolvedType returns,
+    private CompiledBlock compileBlock(List<NativeStatement> body, boolean canModify, ResolvedType returns, boolean optionalResult,
                                        ClassName compoundResult) {
         var instructions = new java.util.ArrayList<CodeBlock>();
         boolean returned = false;
@@ -309,8 +318,8 @@ public final class NativeValidationCompiler {
                 }
                 case NativeStatement.Branch branch -> {
                     var condition = compile(branch.condition());
-                    var onTrue = compileBranch(branch.onTrue(), canModify, returns, compoundResult);
-                    var onFalse = compileBranch(branch.onFalse(), canModify, returns, compoundResult);
+                    var onTrue = compileBranch(branch.onTrue(), canModify, returns, optionalResult, compoundResult);
+                    var onFalse = compileBranch(branch.onFalse(), canModify, returns, optionalResult, compoundResult);
                     localCount = Math.max(localCount, Math.max(onTrue.localCount(), onFalse.localCount()));
                     returned = onTrue.returns() && onFalse.returns();
                     yield CodeBlock.of("new $T<>($L, $T.of($L), $T.of($L))", NativeBehavior.Branch.class, condition,
@@ -320,12 +329,18 @@ public final class NativeValidationCompiler {
                 case NativeStatement.Return result -> {
                     returned = true;
                     CodeBlock value;
-                    if (compoundResult != null) {
-                        value = compileResult(result.value(), (UseCaseNode) owner, compoundResult);
+                    if (result.value().isEmpty()) {
+                        if (!optionalResult) throw error(at, "Only an optional result can return absent");
+                        value = CodeBlock.of("$T.literal($T.empty())", NativeValidation.class, Optional.class);
                     } else {
-                        if (returns instanceof ResolvedType.VoidReturn)
-                            throw error(at, "Void native behavior cannot return a value");
-                        value = compileValue(result.value(), returns);
+                        var expression = result.value().orElseThrow();
+                        if (compoundResult != null) {
+                            value = compileResult(expression, (UseCaseNode) owner, compoundResult);
+                        } else {
+                            if (returns instanceof ResolvedType.VoidReturn)
+                                throw error(at, "Void native behavior cannot return a value");
+                            value = compileValue(expression, returns, optionalResult);
+                        }
                     }
                     yield CodeBlock.of("new $T<>($L)", NativeBehavior.Return.class, value);
                 }
@@ -341,8 +356,6 @@ public final class NativeValidationCompiler {
         } else if (!(owner instanceof EntityNode || owner instanceof AggregateNode) || method.mode() == MethodNode.Mode.DEFAULT) {
             throw error(method.location(), "Native behavior requires an entity or aggregate read or modify method, or a public value method");
         }
-        if (method.returnType().isOptional())
-            throw error(method.location(), "Native behavior currently requires a non-optional result");
     }
 
     private CodeBlock compileResult(KeywordExpression result, UseCaseNode useCase, ClassName resultType) {
@@ -360,9 +373,13 @@ public final class NativeValidationCompiler {
     }
 
     private CodeBlock compileValue(KeywordExpression value, ResolvedType expected) {
+        return compileValue(value, expected, false);
+    }
+
+    private CodeBlock compileValue(KeywordExpression value, ResolvedType expected, boolean optional) {
         var result = resolve(value);
-        if (result.optional() || !result.type().equals(expected))
-            throw error(value, "Expression does not match the declared non-optional type");
+        if (!result.type().equals(expected) || result.optional() && !optional)
+            throw error(value, "Expression does not match the declared " + (optional ? "optional" : "non-optional") + " type");
         return result.program();
     }
 

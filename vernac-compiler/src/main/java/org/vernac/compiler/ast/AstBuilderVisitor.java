@@ -254,8 +254,12 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
             } else if (statement.predicate != null) {
                 statements.add(new NativeStatement.Require(toLocation(statement), keyword(statement.predicate),
                         extractRawSource(statement.predicate), statement.rejection.getText()));
+            } else if (statement.absentResult != null) {
+                statements.add(new NativeStatement.Return(new SourceLocation(sourceName, statement.absentResult.getLine(),
+                        statement.absentResult.getCharPositionInLine() + 1), Optional.empty()));
             } else if (statement.result != null) {
-                statements.add(new NativeStatement.Return(keyword(statement.result)));
+                var value = keyword(statement.result);
+                statements.add(new NativeStatement.Return(value.location(), Optional.of(value)));
             } else if (statement.condition != null) {
                 statements.add(new NativeStatement.Branch(toLocation(statement), keyword(statement.condition),
                         nativeStatements(statement.onTrue.nativeBehaviorStatement()),

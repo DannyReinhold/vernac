@@ -39,6 +39,53 @@ class LanguageDefaultPrototypeTest {
             """;
 
     @Test
+    void nativeOptionalResultsPreserveAbsenceAndLiftPresentValues() throws Exception {
+        var generated = new VernacCompiler().compileSource("""
+                namespace values;
+                value Count(int) behavior {
+                    public Count? choose(Count next) {
+                        if (next intValue > 0) { return next. } else { return absent. }
+                    }
+                    public Count? forward(Count next) { return self choose: next. }
+                };
+                usecase PassCount(Count? count) returns Count? behavior {
+                    execute { return count. }
+                };
+                """);
+        var output = InMemoryJavaCompiler.compile(generated);
+        assertTrue(output.success(), output.diagnostics().toString());
+        var count = output.loadClass("values.domain.Count");
+        var factory = count.getMethod("of", int.class);
+        var zero = factory.invoke(null, 0);
+        var one = factory.invoke(null, 1);
+        var forward = count.getMethod("forward", count);
+        assertEquals(java.util.Optional.empty(), forward.invoke(zero, zero));
+        assertEquals(java.util.Optional.of(one), forward.invoke(zero, one));
+        var useCase = output.loadClass("values.usecase.PassCount");
+        var handlers = new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(org.vernac.runtime.events.EventHandler.class);
+        var caller = useCase.getConstructor(org.springframework.beans.factory.ObjectProvider.class)
+                .newInstance(handlers);
+        var execute = useCase.getMethod("execute", count);
+        assertEquals(java.util.Optional.empty(), execute.invoke(caller, (Object) null));
+        assertEquals(java.util.Optional.of(one), execute.invoke(caller, one));
+    }
+
+    @Test
+    void returnAbsentInRequiredMethodReportsItsToken() {
+        var failure = assertThrows(SemanticValidationException.class, () -> new VernacCompiler().compileSource("""
+                namespace values;
+                value Count(int) behavior {
+                    public Count missing() { return absent. }
+                };
+                """));
+        var diagnostic = failure.diagnostics().getFirst();
+        assertTrue(diagnostic.message().contains("Only an optional result"));
+        assertEquals(3, diagnostic.location().line());
+        assertEquals(37, diagnostic.location().column());
+    }
+
+    @Test
     void nativeValueMethodsReadFieldsAndSendKeywordMessages() throws Exception {
         var generated = new VernacCompiler().compileSource("""
                 namespace values;

@@ -359,8 +359,8 @@ behavior {
 ```
 
 One execute, no repeated signature or public modifier. Omitted returns means void;
-`returns T?` means Optional<T> at the Java boundary. Native execute supports
-non-optional single results and compound results. Construct a native compound
+`returns T?` means Optional<T> at the Java boundary. A native method or execute with an optional result can use `return absent.`,
+return a value of the element type, or return an already optional expression. Construct a native compound
 result with `Result field: value`, using each declared field in order. A Java
 body uses the generated `Result.of(...)` factory. The record's optional components are Optional<T>; of accepts nullable T and has a
 required-only overload (including of() for all-optional result tuples). Canonical
