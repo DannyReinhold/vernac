@@ -301,12 +301,30 @@ the Axiomant migration fixture where available.
   MCP, and a generated application's build and startup. Verify the IntelliJ
   plugin, example projects and release artifact smoke tests on JDK 25.
 
+## M5e · Typed read models
+
+Reuse typed report rows and declared repository references across read usecases.
+Verify query results and presentation mappings independently. Add an executable
+local persisted projection with refresh, deduplication and rebuild.
+See the [read-model and interactive MVC plan](release-0.9.0-read-models-and-ui.md)
+for scope and acceptance.
+
+## M5f · Interactive MVC
+
+Complete draft, autosave and resume flows, durable action progress, and
+fragment composition across contexts. Extend the existing Vernac forms and
+htmx fragment contracts before considering new syntax. Verify each feature
+with real browser tests, including concurrency and partial failure. The
+[detail plan](release-0.9.0-read-models-and-ui.md) defines the PR sequence.
+Quibrix Next integration through a Vernac SDK is planned for 1.0.
+
 ## M6 · Release candidate verification
 
 - M1 starts after M0. M2 and the independent parts of M5 can proceed once
   the 0.8.0 baseline is captured. M3 builds on the MVC model contract.
   M4 depends on M2 and M3. Verify the integrated Axiomant flow and the M5b storage gate before
-  candidate sign-off.
+  candidate sign-off. Complete M5e and M5f before the final freeze and include
+  their PostgreSQL and browser evidence on the candidate.
 - Run the repository build and regression suite, wizard builds, editor
   compatibility checks, example smoke tests, and published-artifact
   dependency checks. Compare cold and warm check/test results with the
