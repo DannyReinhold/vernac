@@ -34,8 +34,8 @@ mapping toWeight:
 ```
 
 Every arrow reads target on the left, source on the right. Mappings are either
-fully declarative, fully inline Java, or delegated to an external Java class.
-There is no mixed Java/declarative field body.
+declarative, computed in Vernac, explicitly marked inline Java, or delegated
+to an external implementation. A mapping body uses one form.
 
 ## Types and visibility
 
@@ -55,8 +55,7 @@ No custom Java packages are available.
 
 ## Declarative construction
 
-Declarative targets are DTO records, IDs or non-enum value objects. Scalar, enum
-and collection root results require a Java mapping. A source path starts with
+Declarative targets are DTO records, IDs or non-enum value objects. A source path starts with
 `source`, optionally followed by declared fields, such as `source.address.city`.
 The bare `source` refers to the complete input. Domain ID values use `source.value`.
 Arbitrary getters, method calls, indexing and Java expressions are not paths.
@@ -76,7 +75,7 @@ named mapping; there is no implicit object creation for a dotted target path.
 An optional source path cannot populate a required target. A path through an
 optional parent remains optional even if its final member is required. Absence
 propagates without a null dereference; an optional target factory receives null.
-Providing defaults or rejecting absence requires explicit Java code.
+Use a computed mapping to handle absence explicitly.
 
 ## Exact automatic conversions
 
@@ -131,10 +130,44 @@ value. Unchanged and clear never execute the value converter.
 A clearable source cannot populate a non-clearable PATCH target. Ordinary optional
 fields cannot implicitly become PATCH fields or vice versa. A path cannot traverse
 inside a PATCH wrapper or into a PATCH field behind an optional parent. These
-cases require a Java mapping with an explicit decision about intent.
+cases need an explicit decision about intent in a computed or Java mapping.
 
 Mapping a PATCH DTO does not modify any domain object. A usecase/domain operation
 must decide how to apply the resulting instruction.
+
+## Computed Vernac mappings
+
+A computed body is `{ return expression. }`. The expression can read its typed
+`source` and construct the declared DTO, ID or value target through its factory.
+For example, `return RowCopy text: (source row text) amount: (source row amount * 2).`
+uses the target's field names in declaration order. Required fields must be
+supplied. An omitted optional field is absent and an omitted PATCH field is
+unchanged.
+
+Use `match … { present value => …, absent => … }` before reading through an
+optional object. Return `absent` for an ordinary optional target. A computed
+mapping may declare `Target?` and expose `Optional<Target>` in its generated
+Java API. Handle that absence in calling code. Declarative `using` conversions
+and generated HTTP/REST response mappings require a mapping with a required root
+result.
+
+```vernac
+schema Update(patch String? text);
+schema Summary(patch int? length);
+mapping summarize: Summary <- Update {
+    return Summary length: (match (source text) {
+        set text => Patch set: (text length),
+        clear => Patch clear,
+        unchanged => Patch unchanged
+    }).
+}
+```
+
+A PATCH match evaluates one arm. The set arm binds the contained nonnull value.
+`Patch set: value`, `Patch clear` and `Patch unchanged` construct update intent
+for a target PATCH field. A clearable value cannot be passed directly to a
+non-clearable target. A match can decide explicitly how to handle each state.
+Ordinary optionals and PATCH values require separate kinds of match.
 
 ## Inline Java and external implementation
 
@@ -166,8 +199,8 @@ the same checked public mapping method. The mapping has no receiver or injected
 dependencies, so there is no `self`. It is a value conversion, distinct from the
 port operation's receiver and invocation context.
 
-Java is the escape hatch for explicit defaults, enum translation, normalization,
-collection-root conversion and custom PATCH intent. No MapStruct integration is
+Use explicit Java for conversions that need operations outside the Vernac
+expression language. No MapStruct integration is
 required; a Java implementation may delegate to an explicitly configured mapper.
 
 ## Errors

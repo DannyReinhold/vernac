@@ -23,7 +23,13 @@ public sealed interface KeywordExpression extends AstNode {
             implements KeywordExpression { }
 
     record Match(SourceLocation location, KeywordExpression subject, Name binding,
-                 KeywordExpression onPresent, KeywordExpression onAbsent) implements KeywordExpression { }
+                 KeywordExpression onPresent, KeywordExpression onAbsent,
+                 java.util.Optional<KeywordExpression> onClear) implements KeywordExpression {
+        public Match(SourceLocation location, KeywordExpression subject, Name binding,
+                     KeywordExpression onPresent, KeywordExpression onAbsent) {
+            this(location, subject, binding, onPresent, onAbsent, java.util.Optional.empty());
+        }
+    }
 
     record Block(SourceLocation location, Name binding, KeywordExpression body) implements KeywordExpression { }
 

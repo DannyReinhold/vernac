@@ -26,16 +26,19 @@ public final class MappingGenerator {
         List<JavaFile> files=new ArrayList<>();
         for(var mapping:mappings) {
             String label=unit.namespace()+"."+adapterName+"."+mapping.source().name();
+            TypeName resultType = mapping.source().targetType().isOptional()
+                    ? ParameterizedTypeName.get(ClassName.get(Optional.class), mapping.target().javaType().box())
+                    : mapping.target().javaType();
             var method=MethodSpec.methodBuilder(mapping.source().name()).addModifiers(Modifier.PUBLIC,Modifier.STATIC)
-                .returns(mapping.target().javaType()).addParameter(mapping.input().javaType(),"source")
+                .returns(resultType).addParameter(mapping.input().javaType(),"source")
                 .addStatement("$T.requireNonNull(source, $S)",Objects.class,"Mapping source must not be null");
             if (mapping.source().computed().isPresent()) {
                 var expression = NativeValidationCompiler.compileMapping(adapter, project, mapping);
                 var expressionType = ParameterizedTypeName.get(
-                        ClassName.get(org.vernac.runtime.NativeValidation.Expression.class), mapping.input().javaType());
+                        ClassName.get(org.vernac.runtime.NativeValidation.Expression.class), mapping.input().javaType().box());
                 method.addStatement("$T computed = $L", expressionType, expression);
                 method.addStatement("return $T.result($S, $S, () -> ($T) computed.evaluate(source))",
-                        CHECKS, label, "$", mapping.target().javaType().box());
+                        CHECKS, label, "$", resultType.box());
             } else if(mapping.source().javaBody().isPresent() || mapping.source().implementation().isPresent()) {
                 ClassName companion=ClassName.get(owner.packageName(),"__VernacMapping_"+adapterName+"_"+mapping.source().name());
                 var body=TypeSpec.classBuilder(companion).addModifiers(Modifier.FINAL).addAnnotation(NullMarked.class)

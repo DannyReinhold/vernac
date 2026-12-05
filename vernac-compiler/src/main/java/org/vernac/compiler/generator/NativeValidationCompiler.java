@@ -11,6 +11,7 @@ import org.vernac.compiler.pipeline.ResolvedProject;
 import org.vernac.compiler.dto.ResolvedSchema;
 import org.vernac.compiler.inbound.ResolvedInbound;
 import org.vernac.compiler.mapping.ResolvedMapping;
+import org.vernac.compiler.mapping.MappingResolver;
 import org.vernac.compiler.pipeline.NativeKeywordMessages;
 import org.vernac.compiler.symbols.ResolvedType;
 import org.vernac.compiler.symbols.TypeSymbol;
@@ -37,7 +38,9 @@ public final class NativeValidationCompiler {
     private final List<LocalSlot> locals;
     private final boolean invocation;
     private final Editor editor;
-    private final ResolvedMapping computedMapping;
+    private final ComputedMapping computedMapping;
+
+    private record ComputedMapping(ResolvedMapping mapping, MappingResolver types) { }
     private boolean hasSelf = true;
 
     private NativeValidationCompiler nested(List<Binding> bindings, List<LocalSlot> locals) {
@@ -86,7 +89,7 @@ public final class NativeValidationCompiler {
 
     private NativeValidationCompiler(TopLevelDefinition owner, ResolvedProject project,
                                      List<FieldNode> parameters, List<Binding> bindings, List<LocalSlot> locals,
-                                     boolean invocation, Editor editor, ResolvedMapping computedMapping) {
+                                     boolean invocation, Editor editor, ComputedMapping computedMapping) {
         this.computedMapping = computedMapping;
         this.owner = owner;
         this.project = project;
@@ -116,7 +119,7 @@ public final class NativeValidationCompiler {
                 for (var mapping : mappings) {
                     if (mapping.source().computed().isEmpty()) continue;
                     try {
-                        compileMapping(definition, project, mapping);
+                        compileMapping(definition, project, mapping, editor);
                     } catch (SemanticValidationException failure) {
                         diagnostics.addAll(failure.diagnostics());
                     }
@@ -432,49 +435,205 @@ public final class NativeValidationCompiler {
     private record Read(CodeBlock code, FieldNode field) { }
 
     static CodeBlock compileMapping(TopLevelDefinition owner, ResolvedProject project, ResolvedMapping mapping) {
-        var expression = mapping.source().computed().orElseThrow();
-        if (mapping.input().kind() != ResolvedMapping.Kind.DTO || mapping.target().kind() != ResolvedMapping.Kind.SCALAR)
-            throw error(expression, "Computed mapper prototype requires a DTO source and a scalar result");
+        return compileMapping(owner, project, mapping, null);
+    }
+
+    private static CodeBlock compileMapping(TopLevelDefinition owner, ResolvedProject project, ResolvedMapping mapping,
+                                            Editor editor) {
+        var source = project.project().sources().stream().filter(file -> file.unit().definitions().contains(owner))
+                .findFirst().orElseThrow();
+        String namespace = source.unit().namespace();
+        var scope = project.scopes().get(source.path());
+        var types = new MappingResolver(project.project(), project.types(), new java.util.ArrayList<>());
+        if (owner instanceof OutboundAdapterNode adapter) {
+            types.context(adapter, namespace, scope, project.schemas().get(adapter));
+        } else if (owner instanceof InboundHttpAdapterNode adapter) {
+            var inbound = project.inboundAdapters().get(adapter);
+            types.context(adapter.name(), namespace, scope, inbound.schemas(), namespace + ".adapter.inbound.http.dto");
+            if (mapping.input().kind() == ResolvedMapping.Kind.RESULT) {
+                inbound.dependencies().stream()
+                        .filter(dependency -> (dependency.symbol().identity().qualifiedName() + ".Result").equals(mapping.input().identity()))
+                        .findFirst().ifPresent(dependency -> types.register(mapping.input(),
+                                dependency.usecase().resultFields().stream().map(field -> new ResolvedMapping.Field(
+                                        field.name(), types.domain(project.typeOf(field.type()), field.location()),
+                                        field.type().isOptional(), false)).toList()));
+            }
+        }
         var compiler = new NativeValidationCompiler(owner, project, List.of(), List.of(), List.of(),
-                false, null, mapping);
-        var result = compiler.resolve(expression);
-        if (result.optional() || !ResolvedJavaTypes.javaType(result.type()).equals(mapping.target().javaType()))
-            throw error(expression, "Computed mapper expression does not match the declared target type");
-        return result.program();
+                false, editor, new ComputedMapping(mapping, types));
+        var target = new ResolvedMapping.Field("$", mapping.target(), mapping.source().targetType().isOptional(), false);
+        return compiler.mappingValue(mapping.source().computed().orElseThrow(), target).program();
+    }
+
+    private ResolvedType mappingType(ResolvedMapping.Type type) {
+        if (type.kind() == ResolvedMapping.Kind.SCALAR) {
+            String name = type.javaType().toString();
+            return new ResolvedType.Builtin(org.vernac.compiler.symbols.BuiltinTypes.find(
+                    name.substring(name.lastIndexOf('.') + 1)).orElseThrow());
+        }
+        if (type.symbol() != null) return new ResolvedType.Declared(type.symbol());
+        return new ResolvedType.MappingValue(type, false, false);
+    }
+
+    private ResolvedType mappingFieldType(ResolvedMapping.Field field) {
+        return field.patch() ? new ResolvedType.MappingValue(field.type(), true, field.optional()) : mappingType(field.type());
     }
 
     private Typed readMappingField(KeywordExpression.UnaryMessage message) {
-        if (!(message.receiver() instanceof KeywordExpression.Name name) || !name.name().equals("source"))
-            throw error(message, "Computed mapper expects a direct source field");
-        var field = computedMapping.input().schema().fields().stream()
-                .filter(candidate -> candidate.source().name().equals(message.selector()))
+        var receiver = resolve(message.receiver());
+        if (receiver.optional()) throw error(message.receiver(), "Match an optional mapper value before reading its fields");
+        if (receiver.type() instanceof ResolvedType.MappingValue value && value.patch())
+            throw error(message.receiver(), "Match a PATCH field before reading or transforming its set value");
+        var type = receiver.type() instanceof ResolvedType.MappingValue value ? value.type()
+                : computedMapping.types().domain(receiver.type(), message.location());
+        if (type == null) throw error(message, "Expected a structured mapper value");
+        var fields = computedMapping.types().fields(type);
+        var schema = type.schema();
+        if (atCursor(message.location())) fields.forEach(field -> offer(new Completion(field.name(), List.of(), false)));
+        var field = fields.stream().filter(candidate -> candidate.name().equals(message.selector()))
                 .findFirst().orElseThrow(() -> error(message, "Unknown mapper source field '" + message.selector() + "'"));
-        if (!(field.shape() instanceof ResolvedSchema.Scalar scalar)
-                || field.source().patch())
-            throw error(message, "Computed mapping requires a non-PATCH scalar source field");
-        return new Typed(CodeBlock.of("$T.access(context -> $L.$N())",
-                        NativeValidation.class, context(bindings.size()), message.selector()),
-                new ResolvedType.Builtin(scalar.javaType()), field.source().type().isOptional());
+        if (schema != null) schema.fields().stream().filter(candidate -> candidate.source().name().equals(field.name()))
+                .findFirst().ifPresent(candidate -> reference(message.location(), field.name(), candidate.source().location()));
+        return callProgram(List.of(receiver.program()), CodeBlock.of("(($T) values.get(0)).$N()", type.javaType(), field.name()),
+                mappingFieldType(field), field.optional() && !field.patch());
+    }
+
+    private Typed mappingValue(KeywordExpression expression, ResolvedMapping.Field target) {
+        var expected = mappingFieldType(target);
+        var type = target.type();
+        if (expression instanceof KeywordExpression.Match match) return mappingMatch(match, target);
+        if (expression instanceof KeywordExpression.Name name && name.name().equals("absent") && !hasBinding("absent")) {
+            if (!target.optional() || target.patch())
+                throw error(expression, "Absent requires an ordinary optional mapper target; use an explicit PATCH state for PATCH fields");
+            return new Typed(CodeBlock.of("$T.literal($T.empty())", NativeValidation.class, Optional.class), expected, true);
+        }
+        if (target.patch()) {
+            var patch = patchConstructor(expression, target);
+            if (patch != null) return patch;
+        }
+        if (!target.patch() && expression instanceof KeywordExpression.Message message
+                && message.receiver() instanceof KeywordExpression.Name name && !hasBinding(name.name())
+                && (type.kind() == ResolvedMapping.Kind.DTO || type.kind() == ResolvedMapping.Kind.DOMAIN)
+                && name.name().equals(((ClassName) type.javaType()).simpleName())) {
+            var fields = computedMapping.types().fields(type);
+            var selected = new java.util.HashMap<String, Typed>();
+            int next = 0;
+            for (var part : message.parts()) {
+                int index = 0;
+                while (index < fields.size() && !fields.get(index).name().equals(part.name())) index++;
+                if (index == fields.size())
+                    throw error(part.location(), "Unknown computed mapper target selector '" + part.name() + ":'");
+                if (index < next)
+                    throw error(part.location(), "Duplicate or out-of-order computed mapper target selector '" + part.name() + ":'");
+                for (int skipped = next; skipped < index; skipped++) {
+                    var field = fields.get(skipped);
+                    if (!field.optional() && !field.patch())
+                        throw error(part.location(), "Missing required computed mapper target field '" + field.name() + "'");
+                }
+                var field = fields.get(index);
+                if (type.schema() != null)
+                    referencePart(part, type.schema().fields().get(index).source().location());
+                selected.put(part.name(), mappingValue(part.argument(), field));
+                next = index + 1;
+            }
+            var programs = new java.util.ArrayList<CodeBlock>();
+            var arguments = new java.util.ArrayList<CodeBlock>();
+            for (var field : fields) {
+                var value = selected.get(field.name());
+                if (value == null) {
+                    if (!field.optional() && !field.patch())
+                        throw error(message, "Missing required computed mapper target field '" + field.name() + "'");
+                    arguments.add(field.patch() ? CodeBlock.of("$T.unchanged()", org.vernac.runtime.ports.PatchField.class)
+                            : CodeBlock.of("null"));
+                    continue;
+                }
+                var item = CodeBlock.of("values.get($L)", programs.size());
+                programs.add(value.program());
+                if (field.patch()) arguments.add(CodeBlock.of("($T) $L",
+                        ParameterizedTypeName.get(ClassName.get(org.vernac.runtime.ports.PatchField.class), field.type().javaType().box()), item));
+                else arguments.add(CodeBlock.of("($T) $L", field.type().javaType(),
+                        value.optional() ? unwrapOptional(item) : item));
+            }
+            var constructed = callProgram(programs, CodeBlock.of("$T.of($L)", type.javaType(), CodeBlock.join(arguments, ", ")),
+                    expected, false);
+            return liftMapping(constructed, target);
+        }
+        var value = resolve(expression);
+        if (target.patch() && value.type() instanceof ResolvedType.MappingValue patch && patch.patch()
+                && patch.type().identity().equals(type.identity()) && (!patch.clearable() || target.optional())) return value;
+        if (target.patch() || value.type() instanceof ResolvedType.MappingValue patch && patch.patch())
+            throw error(expression, "PATCH intent must match the target; handle set, clear and unchanged explicitly");
+        if (!expected.equals(value.type()) && !type.javaType().equals(ResolvedJavaTypes.javaType(value.type()))
+                || value.optional() && !target.optional())
+            throw error(expression, "Computed mapper expression does not match the declared target type for '" + target.name() + "'");
+        return liftMapping(value, target);
+    }
+
+    private Typed liftMapping(Typed value, ResolvedMapping.Field target) {
+        if (!target.optional() || target.patch() || value.optional()) return value;
+        return callProgram(List.of(value.program()), CodeBlock.of("$T.of(values.get(0))", Optional.class), value.type(), true);
+    }
+
+    private Typed patchConstructor(KeywordExpression expression, ResolvedMapping.Field target) {
+        var patch = org.vernac.runtime.ports.PatchField.class;
+        var type = mappingFieldType(target);
+        if (expression instanceof KeywordExpression.UnaryMessage message
+                && message.receiver() instanceof KeywordExpression.Name name && name.name().equals("Patch")) {
+            if (message.selector().equals("unchanged"))
+                return new Typed(CodeBlock.of("$T.literal($T.unchanged())", NativeValidation.class, patch), type, false);
+            if (message.selector().equals("clear")) {
+                if (!target.optional()) throw error(message, "Cannot clear a non-clearable PATCH target");
+                return new Typed(CodeBlock.of("$T.literal($T.clear())", NativeValidation.class, patch), type, false);
+            }
+        }
+        if (expression instanceof KeywordExpression.Message message && message.selector().equals("set:")
+                && message.receiver() instanceof KeywordExpression.Name name && name.name().equals("Patch")) {
+            var value = mappingValue(message.parts().getFirst().argument(), new ResolvedMapping.Field(target.name(), target.type(), false, false));
+            return callProgram(List.of(value.program()), CodeBlock.of("$T.set(values.get(0))", patch), type, false);
+        }
+        return null;
+    }
+
+    private Typed mappingMatch(KeywordExpression.Match expression, ResolvedMapping.Field target) {
+        var subject = resolve(expression.subject());
+        boolean patch = expression.onClear().isPresent();
+        ResolvedType element;
+        if (patch) {
+            if (!(subject.type() instanceof ResolvedType.MappingValue state) || !state.patch())
+                throw error(expression.subject(), "PATCH match requires a PATCH field");
+            element = mappingType(state.type());
+        } else {
+            if (!subject.optional()) throw error(expression.subject(), "Match requires an optional value");
+            element = subject.type();
+        }
+        checkBindingName(expression.binding());
+        var nestedBindings = new java.util.ArrayList<>(bindings);
+        nestedBindings.add(new Binding(expression.binding().name(), element));
+        var matched = nested(nestedBindings, locals);
+        var present = target == null ? matched.resolve(expression.onPresent()) : matched.mappingValue(expression.onPresent(), target);
+        var absent = mappingAlternative(expression.onAbsent(), target, present);
+        var program = patch ? CodeBlock.of("$T.patchMatch($L, $L, $L, $L)", NativeValidation.class, subject.program(),
+                present.program(), mappingAlternative(expression.onClear().orElseThrow(), target, present).program(), absent.program())
+                : CodeBlock.of("$T.match($L, $L, $L)", NativeValidation.class, subject.program(), present.program(), absent.program());
+        return new Typed(program, target == null ? present.type() : mappingFieldType(target),
+                target == null ? present.optional() : target.optional() && !target.patch());
+    }
+
+    private Typed mappingAlternative(KeywordExpression branch, ResolvedMapping.Field target, Typed present) {
+        if (target != null) return mappingValue(branch, target);
+        var alternative = resolve(branch);
+        if (!present.type().equals(alternative.type()) || present.optional() != alternative.optional())
+            throw error(branch, "PATCH match alternatives must have the same type and optionality");
+        return alternative;
     }
 
     private Typed resolve(KeywordExpression expression) {
-        if (computedMapping != null) {
-            switch (expression) {
-                case KeywordExpression.UnaryMessage message -> {
-                    if (message.receiver() instanceof KeywordExpression.Name name && name.name().equals("source"))
-                        return readMappingField(message);
-                }
-                case KeywordExpression.Literal ignored -> { }
-                case KeywordExpression.Binary ignored -> { }
-                case KeywordExpression.Prefix ignored -> { }
-                case KeywordExpression.Match ignored -> { }
-                case KeywordExpression.Name ignored -> { }
-                default -> throw error(expression, "Computed mapping supports scalar expressions, direct source fields and match");
-            }
-        }
         return switch (expression) {
             case KeywordExpression.Literal literal -> literal(literal);
             case KeywordExpression.Name name -> {
+                if (computedMapping != null && name.name().equals("source"))
+                    yield new Typed(CodeBlock.of("$T.access(context -> $L)", NativeValidation.class, context(bindings.size())),
+                            mappingType(computedMapping.mapping().input()), false);
                 if (invocation && name.name().equals("self") && !hasBinding("self")) {
                     var receiverName = switch (owner) {
                         case ValueObjectNode value -> value.name();
@@ -496,7 +655,8 @@ public final class NativeValidationCompiler {
             case KeywordExpression.Message message -> readMessage(message);
             case KeywordExpression.UnaryMessage message -> {
                 if (atCursor(message.location())) completeReceiver(message.receiver(), MethodNode.Mode.READ);
-                var constant = computedMapping == null ? enumConstant(message) : null;
+                var constant = computedMapping == null || !(message.receiver() instanceof KeywordExpression.Name root && root.name().equals("source"))
+                        ? enumConstant(message) : null;
                 if (constant != null) yield constant;
                 if (message.selector().equals(NativeKeywordMessages.AS_DECIMAL)) {
                     var operand = scalarReceiver(message.receiver());
@@ -517,7 +677,7 @@ public final class NativeValidationCompiler {
                     }
                 }
                 if (computedMapping != null)
-                    throw error(message, "Unsupported scalar operation in computed mapping: " + message.selector());
+                    yield readMappingField(message);
                 if (invocation) {
                     var call = unaryOperation(message, MethodNode.Mode.READ);
                     if (call != null) yield call;
@@ -563,6 +723,7 @@ public final class NativeValidationCompiler {
 
     private Typed scalarReceiver(KeywordExpression receiver) {
         if (receiver instanceof KeywordExpression.Name name && !hasBinding(name.name())
+                && !(computedMapping != null && name.name().equals("source"))
                 && !(invocation && name.name().equals("self")
                 && (owner instanceof CollectionDeclaration || owner instanceof ValueObjectNode))) return null;
         return resolve(receiver);
@@ -818,6 +979,10 @@ public final class NativeValidationCompiler {
     }
 
     private Typed match(KeywordExpression.Match expression) {
+        if (expression.onClear().isPresent()) {
+            if (computedMapping == null) throw error(expression, "PATCH match is available in computed mappings");
+            return mappingMatch(expression, null);
+        }
         var optional = resolve(expression.subject());
         if (!optional.optional()) throw error(expression.subject(), "Match requires an optional value");
         checkBindingName(expression.binding());
@@ -857,6 +1022,8 @@ public final class NativeValidationCompiler {
     }
 
     private Typed call(KeywordExpression.Message message, MethodNode.Mode effect) {
+        if (computedMapping != null)
+            throw error(message, "Computed mappings can only send pure expression messages or construct the declared target");
         if (!invocation && (owner instanceof DomainServiceNode || owner instanceof UseCaseNode))
             throw error(message, "A native precondition cannot call an application dependency or behavior");
         if (message.receiver() instanceof KeywordExpression.Name name && helperReceiver(name))
@@ -1472,6 +1639,9 @@ public final class NativeValidationCompiler {
     private Typed binary(KeywordExpression.Binary expression) {
         var left = resolve(expression.left());
         var right = resolve(expression.right());
+        if (left.type() instanceof ResolvedType.MappingValue l && l.patch()
+                || right.type() instanceof ResolvedType.MappingValue r && r.patch())
+            throw error(expression, "Match PATCH intent before comparing or transforming values");
         String op = expression.operator();
         ResolvedType resultType;
         switch (op) {

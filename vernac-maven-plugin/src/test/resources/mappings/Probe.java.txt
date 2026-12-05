@@ -32,7 +32,17 @@ public final class Probe {
         check(ClientMappings.labelOrFallback(OptionalLabel.of(null, "fallback")).equals("fallback"),"absent optional scalar");
         check(ClientMappings.labelLength(OptionalLabel.of("label", "fallback"))==5,"present scalar operation");
         check(ClientMappings.labelLength(OptionalLabel.of(null, "fallback"))==8,"fallback scalar operation");
+        var nested = WithNested.of(Row.of("X", 3));
+        check(ClientMappings.computedEnvelope(nested).row().orElseThrow().equals(RowCopy.of("X", 6)), "nested construction");
+        check(ClientMappings.computedEnvelope(WithNested.of(null)).row().isEmpty(), "nested absence");
+        check(ClientMappings.computedOptional(nested).equals(Optional.of("X")), "optional result present");
+        check(ClientMappings.computedOptional(WithNested.of(null)).isEmpty(), "optional result absent");
+        check(ClientMappings.computedItem(Row.of("X", 3)).equals(Item.of(Title.of("X"), Quantity.of(3))), "nested value construction");
+        check(ClientMappings.computedPatch(Change.of(PatchField.unchanged(), PatchField.unchanged())).length().isUnchanged(), "native unchanged");
+        check(ClientMappings.computedPatch(Change.of(PatchField.clear(), PatchField.unchanged())).length().isClear(), "native clear");
+        check(ClientMappings.computedPatch(Change.of(PatchField.set("four"), PatchField.unchanged())).length().equals(PatchField.set(4)), "native set transformation");
         var sample = Row.of("sample", 4);
+        check(ClientMappings.bump(4)==5,"scalar source");
         check(ClientMappings.scaledAmount(sample)==13,"native mapper computation");
         check(ClientMappings.scaledAmount(sample)==ClientMappings.scaledAmountJava(sample),"explicit Java mapper parity");
         check(ClientMappings.manualRow(Item.of(Title.of("x"),Quantity.of(2))).equals(Row.of("x",2)),"inline DTO import");

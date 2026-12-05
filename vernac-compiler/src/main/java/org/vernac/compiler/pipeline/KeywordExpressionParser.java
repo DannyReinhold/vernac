@@ -113,7 +113,8 @@ public final class KeywordExpressionParser {
             if (ctx.subject != null) {
                 var binding = new Name(location(ctx.binding.start), ctx.binding.getText());
                 return new Match(location(ctx.start), visit(ctx.subject), binding,
-                        visit(ctx.onPresent), visit(ctx.onAbsent));
+                        visit(ctx.onPresent), visit(ctx.onAbsent),
+                        java.util.Optional.ofNullable(ctx.onClear).map(this::visit));
             }
             if (ctx.variableName() != null || ctx.listenerInput != null) {
                 return new Name(location(ctx.start), ctx.getText());

@@ -14,6 +14,7 @@ public final class JavaTypeNames {
     public static String canonicalName(ResolvedType type) {
         return switch (type) {
             case ResolvedType.Builtin builtin -> builtin.javaType().getName();
+            case ResolvedType.MappingValue value -> value.type().javaType().toString();
             case ResolvedType.CompositeResult result -> result.namespace() + ".usecase." + result.useCase() + ".Result";
             case ResolvedType.VoidReturn ignored -> "void";
             case ResolvedType.Page page -> "org.vernac.runtime.pagination."+page.kind().javaName()+"<"+canonicalName(page.element())+", "+canonicalName(page.collection())+">";
