@@ -98,8 +98,10 @@ jobs:
           base="https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${version}"
           mkdir -p "$RUNNER_TEMP/vernac-maven"
           cd "$RUNNER_TEMP/vernac-maven"
-          curl --fail --silent --show-error --location "$base/$archive" -o "$archive"
-          curl --fail --silent --show-error --location "$base/$archive.sha512" -o "$archive.sha512"
+          curl --fail --silent --show-error --location --retry 4 --retry-max-time 90 --max-time 30 \
+            "$base/$archive" -o "$archive"
+          curl --fail --silent --show-error --location --retry 4 --retry-max-time 90 --max-time 30 \
+            "$base/$archive.sha512" -o "$archive.sha512"
           printf '%s  %s\n' "$(cat "$archive.sha512")" "$archive" | sha512sum --check -
           tar -xzf "$archive"
           echo "$PWD/apache-maven-${version}/bin" >> "$GITHUB_PATH"
