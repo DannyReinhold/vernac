@@ -21,6 +21,7 @@ an agent with MCP or consuming diagnostics programmatically.
 | Task | Read |
 | --- | --- |
 | Find a usecase, permission, event, scenario, term or validation rule | [Inspect the model without reading every file](ai/inspect-model.md) |
+| Find the exact syntax for construction, returns, validation or lists | [Syntax quick reference](ai/syntax-quick-reference.md) |
 | Start in an empty directory | [A minimal POM, task model and executable Vernac test](ai/start-model.md) |
 | Write a native behavior, validation and matching scenario | [Use keyword messages and check the rejected change](ai/native-behavior.md) |
 | Change an aggregate state transition | [Add reopening and test identity and state](ai/change-aggregate.md) |

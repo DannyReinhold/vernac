@@ -34,6 +34,9 @@ public final class VernacSourceParser {
             @Override
             public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
                                     int line, int column, String message, RecognitionException cause) {
+                if (recognizer instanceof VernacParser parser && offendingSymbol instanceof Token token) {
+                    message += nativeSyntaxHint(parser, token);
+                }
                 var diagnostic = syntaxDiagnostic(sourceName, offendingSymbol, line, column, message);
                 if (diagnostics == null) throw new SemanticValidationException(List.of(diagnostic));
                 if (diagnostics.stream().noneMatch(previous -> previous.location().line() == line)) diagnostics.add(diagnostic);
@@ -47,6 +50,40 @@ public final class VernacSourceParser {
         parser.removeErrorListeners();
         parser.addErrorListener(errors);
         return parser;
+    }
+
+    private static String nativeSyntaxHint(VernacParser parser, Token token) {
+        if (!"(".equals(token.getText()) || token.getTokenIndex() < 1) return "";
+        // ANTLR can report the error during prediction, before entering the statement.
+        boolean nativeBody = false;
+        for (var context = parser.getContext(); context != null; context = context.getParent()) {
+            if (context instanceof VernacParser.NativeBehaviorBodyContext) {
+                nativeBody = true;
+                break;
+            }
+        }
+        String previous = "";
+        boolean constructor = false;
+        for (int index = token.getTokenIndex() - 1; index >= 0; index--) {
+            Token candidate = parser.getTokenStream().get(index);
+            if (candidate.getChannel() != Token.DEFAULT_CHANNEL) continue;
+            String text = candidate.getText();
+            if (previous.isEmpty()) constructor = !text.isEmpty() && Character.isUpperCase(text.codePointAt(0));
+            if (nativeBody && "require".equals(text)) {
+                return " Native guards use keyword messages and end with 'else Code.', "
+                        + "for example 'require !(self string isBlank) else BlankTitle.'.";
+            }
+            if ("{".equals(previous)) {
+                nativeBody |= "vernac".equals(text);
+                break;
+            }
+            if (".".equals(text) || ";".equals(text) || "}".equals(text)) break;
+            previous = text;
+        }
+        return nativeBody && constructor
+                ? " In a native body, construct with keyword messages, for example "
+                    + "'Task title: title status: (Status PENDING)'."
+                : "";
     }
 
     static CompilerDiagnostic syntaxDiagnostic(String sourceName, Object offendingSymbol, int line, int column, String message) {

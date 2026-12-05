@@ -339,3 +339,38 @@ mvn vernac:migration "-Dvernac.migrationDescription=add_feature_tasks"
 Do not put those shell quotes into IntelliJ's Maven command field. Do not change
 the goal to `deploy-file` or switch working directories to work around an argument
 parsing error; check the active run configuration and shell first.
+
+## Verify scenario results in a harness
+
+Parse CLI stdout as one JSON document. For MCP, read `structuredContent`.
+Use `selected` for the selection and `outcomes` for the result of each case.
+For a required check, request the qualified case ID with
+`vernac test --warm --scenario <namespace.Suite.case>`. Discover IDs with
+`vernac model list --kind scenario`. Pass the qualified case ID without the
+model symbol key’s `scenario:` prefix. The ID comes from the declared namespace,
+suite and case. The file stem is independent.
+
+A successful process exit can accompany an empty affected selection. For a
+required check, require the expected IDs and a `PASSED` outcome for each.
+Treat an empty or incomplete result as missing evidence, and retain
+`FAILED`, `SKIPPED` and execution errors as separate results. For example, after
+checking the CLI exit status and parsing stdout into Python's `report`:
+
+```python
+expected = {"ai.syntax.TaskCases.completesTask"}
+selected = {case["id"] for case in report.get("selected", [])}
+outcomes = report.get("outcomes", {})
+passed = expected <= selected and all(outcomes.get(case) == "PASSED" for case in expected)
+```
+
+Store the requested profile, source revision, selected IDs, outcomes and any
+diagnostics alongside the reviewer’s judgment. This lets a harness replay a
+decision against the same recorded evidence without asking a model to
+recount results from the terminal.
+
+When generated JDBC code cannot resolve `org.springframework.jdbc`, run
+`mvn test-compile` in the same project and Maven profile. Confirm the
+project resolves `org.vernac:vernac-runtime-jdbc` and
+`org.springframework:spring-jdbc`, directly or through the JDBC starter.
+For a standalone sandbox, supply the resolved entries through
+`VERNAC_PROJECT_CLASSPATH` using the platform path separator.
