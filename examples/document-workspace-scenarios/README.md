@@ -187,3 +187,41 @@ the included htmx WebJar and the local status script using the application's
 static resource handling. The browser acceptance covers repeated start,
 actor and tenant isolation, permission revocation, actual worker execution,
 failure and polling termination.
+
+## Compose a workspace across two services
+
+`GET /workspace/{draft}/{card}` renders a shell that loads two independently
+authorized fragments from the same browser origin. The route IDs identify a
+draft and a catalog card independently. For a deployment, configure these
+gateway routes with fixed upstreams.
+
+| Browser route | Method | Owning service |
+| --- | --- | --- |
+| `/workspace/{draft}/{card}` | GET | Documents |
+| `/drafts/{draft}` and `/drafts/{draft}/panel` | GET | Documents |
+| `/drafts/{draft}/title`, `/drafts/{draft}/notes` and their `/autosave` variants | POST | Documents |
+| `/drafts/{draft}/advance` and `/drafts/{draft}/submit` | POST | Documents |
+| `/catalog/cards/{card}` and `/catalog/cards/{card}/panel` | GET | Catalog |
+
+The gateway forwards session credentials and preserves same-origin cookies and
+relative redirects. Each service verifies identity, tenant selection and the
+permission for its own resource. Documents owns the edit form, including its
+CSRF token and draft revision. Serve htmx and the workspace shell script from
+the same origin. Keep gateway timeouts shorter than the shell request's
+2.5-second limit, and use private, non-cacheable responses for composed content.
+
+Both providers use typed Vernac views. Their fragments supply the children of
+the generated `main` element. The shell selects those children into a local
+section and disables script execution by htmx. Use the same-origin boundary
+only with trusted provider HTML and keep provider assets and IDs scoped so
+they do not collide. The Catalog panel shows the last indexed revision, which
+can lag behind the authoritative catalog. The shell clears a failed section
+and leaves the sibling section usable. Full-page links also work without
+JavaScript.
+
+`WorkspaceCompositionBrowserTest` boots two independent JVMs behind an
+allowlisted loopback gateway fixture. It deliberately stops and restarts the
+Catalog process while the editor saves a draft through the Documents process.
+The fixture's local sessions, seeded data and process controls are test
+infrastructure. Deployments use the application's authenticated session and
+tenant-selection providers.

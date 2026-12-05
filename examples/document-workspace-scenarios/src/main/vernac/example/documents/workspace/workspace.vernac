@@ -1,0 +1,24 @@
+namespace example.documents.workspace;
+import example.documents.drafts.DraftId;
+import example.documents.catalog.CatalogDocumentId;
+
+value WorkspaceSelection(DraftId, CatalogDocumentId);
+
+usecase OpenWorkspace(DraftId, CatalogDocumentId) returns WorkspaceSelection behavior {
+    execute {
+        return WorkspaceSelection draftId: draftId catalogDocumentId: catalogDocumentId.
+    }
+}
+
+adapter WorkspaceShell inbound mvc uses OpenWorkspace {
+    base "/workspace";
+    access authenticated;
+    error view "catalog/refresh-missing";
+    open {
+        GET "/{draft}/{card}";
+        path UUID draft;
+        path UUID card;
+        execute openWorkspace { draftId <- path.draft; catalogDocumentId <- path.card; }
+        render "workspace/shell" model selection;
+    }
+}

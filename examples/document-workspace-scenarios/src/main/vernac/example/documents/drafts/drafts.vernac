@@ -113,6 +113,12 @@ adapter DraftWeb inbound mvc uses StartDraft, ReadDraft, SaveDraftTitle, SaveDra
         execute readDraft { draftId <- path.id; }
         render "drafts/resume" model draft;
     }
+    panel {
+        GET "/{id}/panel";
+        path UUID id;
+        execute readDraft { draftId <- path.id; }
+        render fragment DraftPage model draft;
+    }
     conflict {
         GET "/{id}/conflict";
         path UUID id;
