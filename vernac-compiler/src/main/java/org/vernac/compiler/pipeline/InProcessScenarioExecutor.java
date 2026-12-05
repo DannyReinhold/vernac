@@ -57,6 +57,10 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
     private final List<Path> projectOutputs;
     private Compilation application;
     private Compilation tests;
+    private ResolvedProject applicationProject;
+    private ScenarioPlanningSession.Prepared applicationInputs;
+    private DevelopmentBundleCompiler.Artifacts applicationResources;
+    private long applicationGenerations;
     private long applicationCompilations;
     private long compilations;
 
@@ -66,6 +70,13 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
     public synchronized void invalidate() {
         application = null;
         tests = null;
+        applicationProject = null;
+        applicationInputs = null;
+        applicationResources = null;
+    }
+
+    synchronized long applicationGenerationCount() {
+        return applicationGenerations;
     }
 
     public synchronized long compilationCount() {
@@ -97,6 +108,15 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
 
     @Override
     public synchronized Map<String, Outcome> execute(ScenarioRunSession.Execution request) throws IOException {
+        return execute(request, null);
+    }
+
+    @Override
+    public synchronized Map<String, Outcome> execute(ScenarioRunSession.Execution request,
+                                                       ScenarioPlanningSession.Prepared inputs) throws IOException {
+        if (inputs != null && inputs.project() != request.project()) {
+            throw new IllegalArgumentException("Prepared scenario snapshot does not match the execution project");
+        }
         if (projectClasspath != null) {
             try {
                 projectClasspath.requireCurrentBuild(projectRoot);
@@ -108,22 +128,9 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
         try {
             var applicationClasses = Files.createDirectory(workspace.resolve("application"));
             var testClasses = Files.createDirectory(workspace.resolve("tests"));
-            var sources = new LinkedHashMap<String, String>();
-            var generated = vernac.generate(request.project(), SchemaModel.empty(), Map.of());
-            var vernacRoot = request.project().project().sourceRoot();
-            for (var file : generated.generatedFiles())
-                sources.put(className(file), file.toString());
-
             String bridge = className(request.bridge());
-            if (sources.containsKey(bridge))
-                throw new IOException("Generated application and scenario bridge declare the same class: " + bridge);
-            if (application != null && application.sources().equals(sources)) {
-                restore(application, applicationClasses);
-            } else {
-                tests = null;
-                application = build(sources, workspace.resolve("app-sources"), applicationClasses, classpath, vernacRoot, generated.debugMap());
-                if (!sources.isEmpty()) applicationCompilations++;
-            }
+            prepareApplication(request.project(), inputs, workspace.resolve("app-sources"), applicationClasses, bridge);
+            var sources = application.sources();
 
             var testSources = Map.of(bridge, request.bridge().toString());
             if (tests != null && tests.sources().equals(testSources)) {
@@ -132,10 +139,15 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
                 var testClasspath = new ArrayList<Path>();
                 testClasspath.add(applicationClasses);
                 testClasspath.addAll(classpath);
-                tests = build(testSources, workspace.resolve("test-sources"), testClasses, testClasspath, vernacRoot, BehaviorSourceMap.empty());
+                tests = build(testSources, workspace.resolve("test-sources"), testClasses, testClasspath,
+                        request.project().project().sourceRoot(), BehaviorSourceMap.empty());
             }
 
-            NativeBehaviorSourceMaps.write(request.project(), applicationClasses);
+            if (applicationResources == null) {
+                NativeBehaviorSourceMaps.write(request.project(), applicationClasses);
+            } else {
+                NativeBehaviorSourceMaps.writePrograms(applicationResources.programs(), applicationClasses);
+            }
             for (var template : request.project().webTemplates().entrySet()) {
                 var resource = applicationClasses.resolve("templates").resolve(template.getKey());
                 Files.createDirectories(resource.getParent());
@@ -155,6 +167,62 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
             try (var paths = Files.walk(workspace)) {
                 for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
             }
+        }
+    }
+
+    private void prepareApplication(ResolvedProject project, ScenarioPlanningSession.Prepared inputs,
+                                    Path sourceDirectory, Path classes, String bridge) throws IOException {
+        boolean sameWorkspace = inputs != null && applicationInputs != null && inputs.sameWorkspaceAs(applicationInputs);
+        boolean unchanged = applicationProject == project && (inputs == null || sameWorkspace);
+        if (unchanged) {
+            requireSeparateBridge(application.sources(), bridge);
+            restore(application, classes);
+            return;
+        }
+
+        var resources = resourceCandidate(project, inputs, sameWorkspace);
+        if (sameWorkspace && applicationResources != null && resources != null
+                && applicationResources.compatibleWith(resources)) {
+            requireSeparateBridge(application.sources(), bridge);
+            restore(application, classes);
+        } else {
+            var generated = vernac.generate(project, SchemaModel.empty(), Map.of());
+            applicationGenerations++;
+            var sources = new LinkedHashMap<String, String>();
+            for (var file : generated.generatedFiles()) sources.put(className(file), file.toString());
+            requireSeparateBridge(sources, bridge);
+            if (application != null && application.sources().equals(sources)) {
+                restore(application, classes);
+            } else {
+                var compiled = build(sources, sourceDirectory, classes, classpath,
+                        project.project().sourceRoot(), generated.debugMap());
+                application = compiled;
+                tests = null;
+                if (!sources.isEmpty()) applicationCompilations++;
+            }
+        }
+        applicationProject = project;
+        applicationInputs = inputs;
+        applicationResources = resources;
+    }
+
+    private DevelopmentBundleCompiler.Artifacts resourceCandidate(ResolvedProject project,
+            ScenarioPlanningSession.Prepared inputs, boolean sameWorkspace) {
+        if (inputs == null) return null;
+        try {
+            var previous = sameWorkspace ? applicationResources : null;
+            return DevelopmentBundleCompiler.artifacts(inputs.mainSources(), project,
+                    previous == null ? Map.of() : applicationInputs.mainSources().sources(),
+                    previous == null ? Map.of() : previous.bridgeInputs());
+        } catch (IOException | RuntimeException unavailable) {
+            // An unproven resource edit must use the ordinary generator and diagnostics.
+            return null;
+        }
+    }
+
+    private static void requireSeparateBridge(Map<String, String> sources, String bridge) throws IOException {
+        if (sources.containsKey(bridge)) {
+            throw new IOException("Generated application and scenario bridge declare the same class: " + bridge);
         }
     }
 

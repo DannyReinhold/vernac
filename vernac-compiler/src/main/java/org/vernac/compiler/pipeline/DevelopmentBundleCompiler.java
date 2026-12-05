@@ -47,10 +47,16 @@ public final class DevelopmentBundleCompiler {
         }
     }
 
-    private record SourcePart(String unchangedText, String replaceableKind) { }
+    record SourcePart(String unchangedText, String replaceableKind) { }
     private record Range(int start, int end, String kind) { }
-    private record Artifacts(Map<NativeBehaviorSourceMaps.ProgramKey, NativeBehaviorSourceMaps.Program> programs,
-                             Map<String, String> templates, Map<Path, List<SourcePart>> bridgeInputs) { }
+    record Artifacts(Map<NativeBehaviorSourceMaps.ProgramKey, NativeBehaviorSourceMaps.Program> programs,
+                             Map<String, String> templates, Map<Path, List<SourcePart>> bridgeInputs) {
+        boolean compatibleWith(Artifacts candidate) {
+            return bridgeInputs.equals(candidate.bridgeInputs)
+                    && programs.keySet().equals(candidate.programs.keySet())
+                    && templates.keySet().equals(candidate.templates.keySet());
+        }
+    }
 
     private final WorkspaceCheckSession checkSession;
     private final VersionedSources.Snapshot packagedSources;
@@ -74,9 +80,7 @@ public final class DevelopmentBundleCompiler {
         var check = checkSession.check(target);
         if (hasErrors(check)) return result(target, check, Status.INVALID, null);
         var candidate = artifacts(target, check.project().orElseThrow(), packagedSources.sources(), packaged.bridgeInputs());
-        if (!packaged.bridgeInputs().equals(candidate.bridgeInputs())
-                || !packaged.programs().keySet().equals(candidate.programs().keySet())
-                || !packaged.templates().keySet().equals(candidate.templates().keySet())) {
+        if (!packaged.compatibleWith(candidate)) {
             return result(target, check, Status.REBUILD_REQUIRED, null);
         }
 
@@ -114,7 +118,7 @@ public final class DevelopmentBundleCompiler {
         return check.diagnostics().stream().anyMatch(diagnostic -> diagnostic.severity() == CompilerDiagnostic.Severity.ERROR);
     }
 
-    private static Artifacts artifacts(VersionedSources.Snapshot snapshot, ResolvedProject project,
+    static Artifacts artifacts(VersionedSources.Snapshot snapshot, ResolvedProject project,
                                        Map<Path, String> previousSources, Map<Path, List<SourcePart>> previousInputs)
             throws IOException {
         var literals = new HashMap<Path, List<KeywordExpression.Literal>>();

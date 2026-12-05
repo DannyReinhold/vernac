@@ -64,6 +64,16 @@ public final class NativeBehaviorSourceMaps {
         });
     }
 
+    static void writePrograms(Map<ProgramKey, Program> programs, Path output) throws IOException {
+        for (var entry : programs.entrySet()) {
+            var key = entry.getKey();
+            var source = output.resolve(key.sourceResource());
+            Files.createDirectories(source.getParent());
+            Files.write(source, entry.getValue().sourceMap());
+            Files.write(output.resolve(key.layoutResource()), entry.getValue().layout());
+        }
+    }
+
     static Map<ProgramKey, Program> collect(ResolvedProject project, Consumer<KeywordExpression.Literal> literals)
             throws IOException {
         var programs = new HashMap<ProgramKey, Program>();

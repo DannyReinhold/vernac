@@ -40,8 +40,8 @@ public final class WorkspaceCheckSession {
     }
 
     public synchronized Check check(VersionedSources.Snapshot snapshot) throws IOException {
-        if (snapshot.equals(last)) {
-            return new Check(result.revision(), result.project(), result.diagnostics(),
+        if (last != null && snapshot.sources().equals(last.sources())) {
+            return new Check(snapshot.revision(), result.project(), result.diagnostics(),
                     new VernacProjectLoader.ParseStatistics(0, 0), true, result.nativeRelations());
         }
         Check checked;

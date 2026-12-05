@@ -44,6 +44,10 @@ public final class ScenarioPlanningSession {
         public long revision() { return inputs.main().revision(); }
 
         public ResolvedProject project() { return project; }
+
+        VersionedSources.Snapshot mainSources() { return inputs.main(); }
+
+        boolean sameWorkspaceAs(Prepared other) { return session == other.session; }
     }
 
     public record Plan(Prepared target, List<AffectedScenarioSelector.Selection> selected) {

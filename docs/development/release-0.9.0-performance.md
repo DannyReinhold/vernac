@@ -58,6 +58,51 @@ still took 1,058 ms. The short control's end-to-end p95 was variable, so
 compare these phase medians rather than treating it as a new release budget
 measurement.
 
+## Warm application reuse
+
+The warm scenario executor now reuses the checked main model and compiled
+application on scenario-only edits. When a native literal or a view body
+changes, it uses the Development Bundle compatibility check to verify that
+the existing Java bridge can still run the new resources. The current native
+program layout, source map and templates are materialized for execution.
+A structural edit still goes through the full generator, with application
+javac when the emitted Java changes.
+
+Regression tests exercise the new native program and rendered template in a
+running scenario, check reuse counts, revisit an earlier revision, and verify
+fallback after a structural change, template removal or build invalidation.
+
+The original `delete-behavior` workload adds a guard on its first edit. Its
+subsequent edits keep that guard's shape and vary literals. Use
+`delete-literal` to establish the guard before the cold run, and
+`delete-structural` to alternate between a guard with and without a local
+binding on every edit. Both workloads check scenario selection and outcomes.
+
+This comparison used the packaged CLI over shared MCP on the same local
+host with JDK 25.0.5.1. The baseline compiler was built from `863e5cc`
+(JAR SHA-256 prefix `6a469dc7e4d1`). The optimized JAR had SHA-256 prefix
+`fcea62bb6e39`. The table shows ranges across two sessions of 16 measured
+edits following eight warm-ups. The structural control used one session of
+10 measured edits following five warm-ups. All selections, outcomes and
+expected diagnostics matched.
+
+| Workload | Before p50 (ms) | Before p95 (ms) | After p50 (ms) | After p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| `mvc-assertion` | 1,483–1,549 | 1,596–1,627 | 423–545 | 797–827 |
+| `delete-literal` | 2,373–2,494 | 3,244–3,739 | 424–457 | 532–676 |
+| `delete-behavior` | 2,639–3,616 | 4,285–5,601 | 453–553 | 675–940 |
+| `delete-structural` | 3,897 | 5,172 | 3,457 | 4,300 |
+| `view-diagnostics` | 143–240 | 423–438 | 197–214 | 322–558 |
+| `delivery-invariant` | 536–538 | 660–1,020 | 346–467 | 492–665 |
+
+Other build and benchmark processes overlapped with portions of these runs.
+The short sample shows the effect of skipping generation and application
+javac on eligible edits. It does not establish a release-grade p95 or a
+regression in the view diagnostics control. Both literal-only p95 samples
+still exceeded 500 ms. The repeated structural edits still took several
+seconds, so plan narrower generation and compilation against that
+workload independently.
+
 ## Reproduce
 
 After building the candidate and running the compiler and Document Workspace

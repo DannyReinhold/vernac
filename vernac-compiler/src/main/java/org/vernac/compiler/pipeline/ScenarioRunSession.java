@@ -31,6 +31,10 @@ public final class ScenarioRunSession {
     public interface Executor {
         Map<String, Outcome> execute(Execution request) throws IOException;
 
+        default Map<String, Outcome> execute(Execution request, ScenarioPlanningSession.Prepared prepared) throws IOException {
+            return execute(request);
+        }
+
         default void invalidate() { }
     }
 
@@ -102,7 +106,8 @@ public final class ScenarioRunSession {
 
         if (!ids.isEmpty()) {
             outcomes = Map.copyOf(executor.execute(
-                    new Execution(revision, plan.target().project(), plan.testBridge(), plan.selected(), cancellation)));
+                    new Execution(revision, plan.target().project(), plan.testBridge(), plan.selected(), cancellation),
+                    plan.target()));
             if (cancellation.isCancellationRequested()) throw new InterruptedIOException("Scenario run cancelled");
             if (!outcomes.keySet().equals(ids)) {
                 baseline = null;
