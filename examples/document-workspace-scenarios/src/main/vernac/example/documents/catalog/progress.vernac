@@ -1,0 +1,82 @@
+namespace example.documents.catalog;
+
+id CatalogRefreshId;
+value CatalogReservation = RESERVED | EXISTING;
+value CatalogWorkState = PENDING | RUNNING | SUCCEEDED | FAILED | BLOCKED | UNAVAILABLE;
+value CatalogRefreshStatus(CatalogRefreshId, CatalogWorkState);
+
+port CatalogRefreshRequests {
+    CatalogReservation reserve(CatalogRefreshId);
+    CatalogRefreshStatus? statusFor(CatalogRefreshId);
+}
+
+event CatalogRefreshRequested(CatalogRefreshId);
+
+usecase PrepareCatalogRefresh() returns CatalogRefreshId requires permission CatalogPermissions.REBUILD behavior {
+    execute java { return CatalogRefreshId.create(); }
+}
+
+usecase StartCatalogRefresh(CatalogRefreshId) requires permission CatalogPermissions.REBUILD
+    uses CatalogRefreshRequests behavior {
+    execute {
+        if (catalogRefreshRequests reserve: catalogRefreshId) == CatalogReservation RESERVED {
+            events emit: (CatalogRefreshRequested catalogRefreshId: catalogRefreshId).
+        }
+    }
+}
+
+usecase ReadCatalogRefresh(CatalogRefreshId) returns CatalogRefreshStatus?
+    requires permission CatalogPermissions.REBUILD uses CatalogRefreshRequests behavior {
+    execute { return catalogRefreshRequests statusFor: catalogRefreshId. }
+}
+
+deferred listener RunCatalogRefresh on CatalogRefreshRequested uses CatalogProjection behavior {
+    execute { catalogProjection rebuild. }
+}
+
+adapter CatalogRefreshWeb inbound mvc uses PrepareCatalogRefresh, StartCatalogRefresh, ReadCatalogRefresh {
+    base "/catalog/refresh";
+    access authenticated;
+    error view CatalogRefreshProblem;
+    prepare {
+        GET "/";
+        execute prepareCatalogRefresh {}
+        render CatalogRefreshForm model operation;
+    }
+    start {
+        POST "/{id}";
+        path UUID id;
+        execute startCatalogRefresh { catalogRefreshId <- path.id; }
+        redirect status { id <- path.id; };
+    }
+    status {
+        GET "/{id}";
+        path UUID id;
+        execute readCatalogRefresh { catalogRefreshId <- path.id; }
+        render "catalog/refresh-status" model progress;
+        on absent render "catalog/refresh-missing" status 404;
+    }
+    poll {
+        GET "/{id}/progress";
+        path UUID id;
+        execute readCatalogRefresh { catalogRefreshId <- path.id; }
+        render fragment "catalog/refresh-status :: progress" model progress;
+        on absent render "catalog/refresh-missing" status 404;
+    }
+}
+
+view CatalogRefreshForm(CatalogRefreshId operation) {
+    page "Refresh catalog" {
+        heading "Refresh catalog";
+        form submit CatalogRefreshWeb.start {
+            path id <- operation.value;
+            button "Start catalog refresh";
+        }
+    }
+}
+
+view CatalogRefreshProblem() {
+    page "Catalog refresh unavailable" {
+        heading "Catalog refresh unavailable";
+    }
+}

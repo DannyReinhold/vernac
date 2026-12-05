@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Catalog refresh</title>
+  <script defer th:src="@{/webjars/htmx.org/2.0.8/dist/htmx.min.js}"></script>
+  <script defer th:src="@{/catalog-progress.js}"></script>
+</head>
+<body>
+  <main>
+    <h1>Catalog refresh</h1>
+    <section th:fragment="progress" id="catalog-progress"
+             th:with="state=${progress.catalogWorkState().name()}, active=${state == 'PENDING' or state == 'RUNNING'}"
+             th:attr="hx-get=${active} ? @{/catalog/refresh/{id}/progress(id=${progress.catalogRefreshId().value()})} : null,
+                      hx-trigger=${active} ? 'every 1s' : null,
+                      hx-swap=${active} ? 'outerHTML' : null,
+                      hx-sync=${active} ? 'this:drop' : null,
+                      hx-request=${active} ? '{&quot;timeout&quot;:3000}' : null">
+      <p role="status" th:switch="${state}">
+        <span th:case="'PENDING'">Refresh queued.</span>
+        <span th:case="'RUNNING'">Refresh running.</span>
+        <span th:case="'SUCCEEDED'">Catalog refreshed.</span>
+        <span th:case="'FAILED'">Catalog refresh failed.</span>
+        <span th:case="'BLOCKED'">Catalog refresh is blocked.</span>
+        <span th:case="*">Refresh status is unavailable.</span>
+      </p>
+      <a th:href="@{/catalog/refresh/{id}(id=${progress.catalogRefreshId().value()})}">Refresh status</a>
+    </section>
+  </main>
+</body>
+</html>
