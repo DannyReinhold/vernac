@@ -7,22 +7,34 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.vernac.compiler.analyzer.SemanticValidationException;
 
 class JavaBodyMigrationTest {
     private final JavaBodyMigration migration = new JavaBodyMigration();
 
-    @Test
-    void upgradeGuideShowsStrictAndIdempotentJavaQualification() throws Exception {
-        String guide = Files.readString(Path.of("../docs/maintainers/upgrading-0.8-to-0.9.md"));
-        String before = guide.split("```vernac-before\n", 2)[1].split("```", 2)[0];
-        String after = guide.split("```vernac\n", 2)[1].split("```", 2)[0];
+    @ParameterizedTest
+    @ValueSource(strings = {"\n", "\r\n"})
+    void upgradeGuideShowsStrictAndIdempotentJavaQualification(String lineEnding) throws Exception {
+        String guide = Files.readString(Path.of("../docs/maintainers/upgrading-0.8-to-0.9.md"))
+                .replace("\r\n", "\n").replace("\n", lineEnding);
+        String before = example(guide, "vernac-before");
+        String after = example(guide, "vernac");
         assertThrows(SemanticValidationException.class, () -> new VernacCompiler().compileSource(before));
         assertEquals(after, migration.rewrite("guide.vernac", before));
         assertEquals(after, migration.rewrite("guide.vernac", after));
         assertFalse(new VernacCompiler().compileSource(after).generatedFiles().isEmpty());
+    }
+
+    private static String example(String guide, String language) {
+        var block = Pattern.compile("^```" + Pattern.quote(language) + "\\R(.*?)^```\\h*$",
+                Pattern.MULTILINE | Pattern.DOTALL).matcher(guide);
+        assertTrue(block.find(), "Missing fenced " + language + " example in the upgrade guide");
+        return block.group(1);
     }
 
     @Test

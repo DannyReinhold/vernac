@@ -34,10 +34,11 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(self.environment.stop)
         self.directory = self.root / "candidate"
 
-    def make_candidate(self, plugin_id="org.vernac", dependency_version="0.2.0"):
+    def make_candidate(self, plugin_id="org.vernac", dependency_version="0.2.0", notes_version="0.2.0"):
         inner = io.BytesIO()
         with zipfile.ZipFile(inner, "w") as jar:
-            jar.writestr("META-INF/plugin.xml", f"<idea-plugin><id>{plugin_id}</id><version>0.2.0</version></idea-plugin>")
+            jar.writestr("META-INF/plugin.xml", f"<idea-plugin><id>{plugin_id}</id><version>0.2.0</version>"
+                         f"<change-notes><![CDATA[<h3>Vernac {notes_version}</h3>]]></change-notes></idea-plugin>")
             jar.writestr("vernac-version.txt", dependency_version)
             jar.writestr("projectTemplates/vernac-basic/pom.xml", '''<project xmlns="http://maven.apache.org/POM/4.0.0"><properties><vernac.version>0.2.0-SNAPSHOT</vernac.version></properties><dependencies/></project>''')
             jar.writestr("projectTemplates/vernac-basic/src/test/java/TaskTest.java", "// fixture")
@@ -69,6 +70,8 @@ class ReleaseTests(unittest.TestCase):
             self.make_candidate(plugin_id="org.vernac.intellij")
         with self.assertRaisesRegex(ValueError, "dependency version"):
             self.make_candidate(dependency_version="0.1.0")
+        with self.assertRaisesRegex(ValueError, "Plugin change notes"):
+            self.make_candidate(notes_version="0.1.0")
 
     def cli_zip(self, runtime_version="0.7.0"):
         path = self.root / "vernac-compiler/target/vernac-0.7.0-cli.zip"

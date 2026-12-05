@@ -70,9 +70,8 @@
     Published release artifacts are downloaded automatically from Maven Central.
 </p>
 <p>
-    If the version ends in <code>-SNAPSHOT</code>, install the matching
-    Vernac artifacts in your local Maven repository before building
-    the generated project. Follow the Vernac repository build instructions.
+    For a local candidate or snapshot build, install the matching artifacts
+    in your local Maven repository before building the generated project.
 </p>
 <p>
     The bundled language server provides editor support;
@@ -105,7 +104,7 @@
 <ul>
   <li>Write native Vernac by default in executable model logic, including validations, service operations and computed mappings. Mark embedded Java explicitly.</li>
   <li>Edit and navigate native keyword messages, optional assignments and typed form bindings. The compiler and editor use the same source diagnostic contract.</li>
-  <li>Use JDK 25 and the matching CLI distribution for shared warm Maven, CLI, MCP and IntelliJ workflows.</li>
+  <li>Use JDK 25 and the matching CLI distribution for warm tests across IntelliJ, CLI and MCP. Warm runs reuse compiled application classes for scenario-only edits and verified literal or view changes.</li>
   <li>Render MVC fragments and validate redirect bindings and model paths. The Document Workspace example shows autosave, asynchronous progress and multi-context composition.</li>
 </ul>
 <p><a href="https://vernac.org/maintainers/releases/0.9.0.html">Release notes</a> ·

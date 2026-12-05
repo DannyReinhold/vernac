@@ -8,7 +8,7 @@ No JavaScript framework, Node build, CDN, ORM or hand-written persistence glue.
 Coordinates: `@GROUP_ID@:@ARTIFACT_ID@` · Namespace: `org.example.tasks`
 Vernac: `@VERNAC_VERSION@` · Generated Java: 25
 
-If this Vernac version ends in `-SNAPSHOT`, first install matching Vernac artifacts
+For a local candidate or snapshot build, install the matching Vernac artifacts
 from its source repository with `mvn clean install`. Published versions come from
 Maven Central. The Maven Wrapper is included. Use JDK 25.
 Docker with Compose v2 must be running for local PostgreSQL.

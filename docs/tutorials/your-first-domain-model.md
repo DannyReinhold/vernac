@@ -8,7 +8,7 @@ project wizard. The wizard sets Maven coordinates, the namespace and source path
 for you. Use JDK 25 for the build; the application targets Java 25.
 
 The wizard selects matching artifacts. For a source checkout, install the
-matching 0.8.0 candidate or 0.8.0-SNAPSHOT artifacts locally first.
+matching 0.9.0 candidate artifacts locally first.
 Released compiler and runtime artifacts are downloaded from Maven Central.
 
 ## Build and explore
