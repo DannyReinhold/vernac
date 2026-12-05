@@ -91,10 +91,10 @@ framework convention.
 
 ## Start with a passing test
 
-This branch describes the **Vernac 0.8.0 release candidate**. Use matching
-compiler, runtime and IntelliJ plugin versions; earlier releases do not support all
-constructs documented here. For a source checkout, the commands below build and install
-the version configured in its root POM (currently `0.8.0-SNAPSHOT`).
+This branch describes the **Vernac 0.9.0 release candidate**. Use matching
+compiler, runtime, CLI and IntelliJ plugin versions. A source build installs
+the version configured in the root POM. For existing applications, see the
+[0.8.0 to 0.9.0 upgrade guide](docs/maintainers/upgrading-0.8-to-0.9.md).
 
 Use JDK 25 and Maven 3.9.x (release automation pins 3.9.16). Generated application code targets Java 25.
 From this repository, install the compiler and runtime, then try the minimal template:

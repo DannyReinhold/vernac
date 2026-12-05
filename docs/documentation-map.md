@@ -22,6 +22,7 @@ Use matching compiler, runtime, CLI and plugin versions. Source builds use
 | Explore a larger application | [Dispatch showcase](tutorials/dispatch.md) | [Tutorial learning path](tutorials/index.md) |
 | Write correct syntax | [Language reference](language-reference.md) | [Specification and contracts](specification/index.md) |
 | Give a coding agent a compact context | [Work with AI coding agents](ai/work-with-agents.md) | [AI language quick reference](ai-language-reference.md) |
+| Upgrade an application from 0.8.0 to 0.9.0 | [Upgrade guide](maintainers/upgrading-0.8-to-0.9.md) | [Build and verification commands](ai-tools-reference.md) |
 | Diagnose unexpected behavior | [Practical FAQ](faq/index.md) | The relevant feature contract below |
 | Develop a language plugin | [IntelliJ lessons learned](development/lessons-learned/index.md) | [Contributor implementation notes](development/index.md) |
 | Build or release Vernac itself | [Contributing](development/index.md) | [Release operations](maintainers/releasing.md) |

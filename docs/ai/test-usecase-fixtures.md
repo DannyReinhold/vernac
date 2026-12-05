@@ -1,6 +1,6 @@
 # Start a usecase scenario from a configured fixture
 
-In Vernac 0.7.0, a suite with `using` can bind an existing Spring bean by its
+A suite with `using` can bind an existing Spring bean by its
 declared Vernac type. Add `named "beanName"` when several beans share that type.
 The compiler checks the type of every argument. Spring reports missing or
 ambiguous beans at the fixture statement. The Spring context is scoped to one
@@ -14,13 +14,13 @@ id WorkflowId;
 value MicroEur(long amount);
 
 usecase ActivateWorkflow(WorkflowId, MicroEur) behavior {
-    execute vernac {
+    execute {
         require false else WorkflowGoalUnreachable.
     }
 }
 
 usecase ApproveWorkflow(WorkflowId) behavior {
-    execute vernac {
+    execute {
         require false else AlreadyApproved.
     }
 }

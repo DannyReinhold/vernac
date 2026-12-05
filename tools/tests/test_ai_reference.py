@@ -31,6 +31,15 @@ class AiReferenceBundleTests(unittest.TestCase):
             source_blocks.extend(FENCE.findall(source))
         self.assertCountEqual(FENCE.findall(self.bundle), source_blocks)
 
+    def test_bundle_uses_current_syntax_and_omits_version_upgrade_procedure(self):
+        self.assertIn("Vernac 0.9.0", self.bundle)
+        self.assertIn("execute {", self.bundle)
+        self.assertIn("execute java {", self.bundle)
+        self.assertNotRegex(self.bundle, r"\bVernac 0\.[0-8](?:\.\d+)?\b")
+        self.assertNotIn("execute vernac {", self.bundle)
+        self.assertNotIn("migrate-java-bodies", self.bundle)
+        self.assertNotIn("upgrading-0.8-to-0.9.md", self.bundle)
+
     def test_links_work_outside_the_source_tree(self):
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         self.assertIn("](#reference-add-query)", self.bundle)
