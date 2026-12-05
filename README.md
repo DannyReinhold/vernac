@@ -95,7 +95,8 @@ This branch describes the **Vernac 0.9.0 release candidate**. Use matching
 compiler, runtime, CLI and IntelliJ plugin versions. A source build installs
 the version configured in the root POM. For existing applications, see the
 [0.8.0 to 0.9.0 upgrade guide](docs/maintainers/upgrading-0.8-to-0.9.md). See the [0.9.0 release notes](docs/maintainers/releases/0.9.0.md)
-and [syntax and tool contract](docs/contracts/0.9.0/index.md).
+and [syntax and tool contract](docs/contracts/0.9.0/index.md). To test IntelliJ
+and the CLI together, follow the [local candidate build](docs/tutorials/intellij-plugin.md#local-090-release-candidate).
 
 Use JDK 25 and Maven 3.9.x (release automation pins 3.9.16). Generated application code targets Java 25.
 From this repository, install the compiler and runtime, then try the minimal template:
@@ -132,7 +133,7 @@ mvn -f examples/persistence-demo/pom.xml clean test -Dtest=PortDemoTest
 ## Work with AI coding agents
 
 Vernac gives coding agents direct access to a typed domain model. With the
-0.7.0 CLI or MCP, an agent can find a usecase, follow its relationships to views
+0.9.0 CLI or MCP, an agent can find a usecase, follow its relationships to views
 and scenarios, and verify one change in a warm workspace. Native keyword
 messages express business behavior, validation and scenario predicates using
 the same domain vocabulary.
@@ -141,7 +142,7 @@ Start with the [AI quick reference](docs/ai-language-reference.md) and one
 scoped task. The [agent setup guide](docs/ai/work-with-agents.md) lists what to
 put in context and includes a prompt for Pi and MCP clients.
 
-[What's new in Vernac 0.7.0](docs/maintainers/releases/0.7.0.md)
+[What's new in Vernac 0.9.0](docs/maintainers/releases/0.9.0.md)
 
 ## Explore the language
 

@@ -229,8 +229,9 @@ public final class VernacProjectTemplate {
                 + "required by the Vernac repository."
                 : "This project uses Vernac `" + version + "`.\n\n"
                 + "Maven downloads the published compiler and runtime artifacts "
-                + "from Maven Central automatically. You do not need to build "
-                + "the Vernac source repository first.";
+                + "from Maven Central automatically. When testing an unpublished "
+                + "candidate, install the matching artifacts locally with "
+                + "`mvn clean install` from the Vernac repository first.";
 
         readme = replaceSection(
                 readme,
