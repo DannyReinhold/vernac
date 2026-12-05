@@ -31,8 +31,15 @@ REMOVED_PAGE = 'page "Document removed"'
 DELIVERY = ROOT / "examples/namespace-values"
 TOUR = Path("src/main/vernac/org/example/delivery/tour.vernac")
 TOUR_SCENARIO = "org.example.delivery.TourInvariants.rejectsAndRetriesDelivery"
-WORKLOADS = {"mvc-assertion": (SCENARIOS, ASSERTION), "delete-behavior": (DOCUMENTS, DELETE),
-             "view-diagnostics": (DOCUMENTS, VIEW_BINDING), "view-render": (DOCUMENTS, REMOVED_PAGE), "delivery-invariant": (TOUR, "<= 100 else TourCapacityExceeded.")}
+WORKLOADS = {
+    "mvc-assertion": (SCENARIOS, ASSERTION),
+    "delete-behavior": (DOCUMENTS, DELETE),
+    "delete-literal": (DOCUMENTS, DELETE),
+    "delete-structural": (DOCUMENTS, DELETE),
+    "view-diagnostics": (DOCUMENTS, VIEW_BINDING),
+    "view-render": (DOCUMENTS, REMOVED_PAGE),
+    "delivery-invariant": (TOUR, "<= 100 else TourCapacityExceeded."),
+}
 REPORTS = (
     ROOT / "vernac-compiler/target/surefire-reports/TEST-org.vernac.compiler.pipeline.ScenarioDaemonTest.xml",
     EXAMPLE / "target/surefire-reports/TEST-org.vernac.generated.VernacScenariosTest.xml",
@@ -134,9 +141,19 @@ def edit_source(workload, original, original_text, edit):
         if edit % 5 == 0:
             return updated.replace(original_text, f"path id <- document.missingBinding{edit}.value;")
         return updated
+    if workload == "delete-literal":
+        # Keep the guard shape stable. Different literals still change each revision.
+        terms = f"{edit} + 1 == {edit + (2 if edit % 5 == 0 else 1)}"
+        return original.replace("0 + 1 == 1", terms)
     expected_sum = edit + (2 if edit % 5 == 0 else 1)
     predicate = f"{edit} + 1 == {expected_sum}"
-    if workload == "mvc-assertion":
+    if workload == "delete-structural":
+        # Bypass the literal-only fast path on every transition by toggling a binding.
+        binding = f"let benchmarkInput = {edit}.\n        " if edit % 2 else ""
+        if binding:
+            predicate = f"benchmarkInput + 1 == {expected_sum}"
+        replacement = f"{binding}require {predicate} else BenchmarkRejected.\n        {DELETE}"
+    elif workload == "mvc-assertion":
         replacement = f"expect (remaining == DocumentPresence ABSENT && {predicate});"
     else:
         replacement = f"require {predicate} else BenchmarkRejected.\n        {DELETE}"
@@ -160,6 +177,9 @@ def measure_session(java, cp, workload, warmups, edits, transport, launcher):
         original = source.read_text(encoding="utf-8")
         if original.count(original_text) != 1:
             raise ValueError(f"Expected one benchmark edit site in {relative_source}")
+        if workload == "delete-literal":
+            original = original.replace(DELETE, f"require 0 + 1 == 1 else BenchmarkRejected.\n        {DELETE}")
+            source.write_text(original, encoding="utf-8")
         environment = None
         if transport == "daemon":
             command = [java, "-cp", cp, "org.vernac.compiler.pipeline.ScenarioDaemonLauncher", str(project), profile]
