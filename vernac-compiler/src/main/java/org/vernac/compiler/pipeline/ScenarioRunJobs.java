@@ -138,6 +138,8 @@ final class ScenarioRunJobs implements AutoCloseable {
             }
         } catch (SemanticValidationException failure) {
             error = new ScenarioDaemon.Problem("diagnostics", "Workspace check failed", failure.diagnostics());
+        } catch (InProcessScenarioExecutor.CompilationFailure failure) {
+            error = new ScenarioDaemon.Problem("scenario_compilation_failed", failure.getMessage(), failure.diagnostics());
         } catch (IOException | RuntimeException | LinkageError failure) {
             error = new ScenarioDaemon.Problem("execution_error", failure.toString(), null);
         } finally {

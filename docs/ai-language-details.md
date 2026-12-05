@@ -192,6 +192,7 @@ such as `self plus: amount`. In entity and aggregate methods, use `read` or
 `modify` and assign mutable fields with `self field = value.`.
 
 ```vernac
+namespace example.valuebehavior;
 value Count(int) behavior {
     public int plus(int amount) { return self intValue + amount. }
 };
@@ -498,14 +499,21 @@ Construct DTOs, IDs and values using their field names in declaration order.
 Omitted optional fields are absent. Omitted PATCH fields are unchanged.
 
 ```vernac
-schema Update(patch String? text);
-schema Summary(patch int? length);
-mapping summarize: Summary <- Update {
-    return Summary length: (match (source text) {
-        set text => Patch set: (text length),
-        clear => Patch clear,
-        unchanged => Patch unchanged
-    }).
+namespace example.patchmapping;
+port PatchSink { void flush(); }
+adapter LocalPatchSink implements PatchSink {
+    schema Update(patch String? text);
+    schema Summary(patch int? length);
+    mapping summarize: Summary <- Update {
+        return Summary length: (match (source text) {
+            set text => Patch set: (text length),
+            clear => Patch clear,
+            unchanged => Patch unchanged
+        }).
+    }
+    behavior {
+        public void flush() { require true else FlushRejected. }
+    }
 }
 ```
 

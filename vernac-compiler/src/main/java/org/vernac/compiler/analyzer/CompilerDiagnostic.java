@@ -4,12 +4,23 @@
 package org.vernac.compiler.analyzer;
 
 import org.vernac.compiler.ast.SourceLocation;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 public record CompilerDiagnostic(
         SourceLocation location,
         String message,
-        Severity severity
+        Severity severity,
+        String code,
+        @JsonInclude(JsonInclude.Include.NON_NULL) SourceLocation end
 ) {
+    public CompilerDiagnostic(SourceLocation location, String message, Severity severity) {
+        this(location, message, severity, severity == Severity.ERROR ? "vernac.model.error" : "vernac.model.warning", null);
+    }
+
+    public static CompilerDiagnostic error(String code, SourceLocation location, SourceLocation end, String message) {
+        return new CompilerDiagnostic(location, message, Severity.ERROR, code, end);
+    }
+
     public static CompilerDiagnostic error(SourceLocation location, String message) {
         return new CompilerDiagnostic(location, message, Severity.ERROR);
     }
@@ -20,7 +31,7 @@ public record CompilerDiagnostic(
 
     @Override
     public String toString() {
-        return "[" + severity + "] " + location + " - " + message;
+        return "[" + severity + "] " + location + " - " + message + " [" + code + "]";
     }
 
     public enum Severity {

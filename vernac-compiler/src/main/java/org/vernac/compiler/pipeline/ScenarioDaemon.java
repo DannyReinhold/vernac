@@ -89,6 +89,8 @@ public final class ScenarioDaemon implements AutoCloseable {
             return error(id, "diagnostics", "Workspace check failed", failure.diagnostics());
         } catch (IllegalArgumentException | JacksonException failure) {
             return error(id, "invalid_request", failure.getMessage(), null);
+        } catch (InProcessScenarioExecutor.CompilationFailure failure) {
+            return error(id, "scenario_compilation_failed", failure.getMessage(), failure.diagnostics());
         } catch (IOException | IllegalStateException failure) {
             return error(id, "execution_error", failure.getMessage(), null);
         }
@@ -216,7 +218,7 @@ public final class ScenarioDaemon implements AutoCloseable {
     }
 
     private static Map<String, Object> checkReply(ScenarioPlanningSession.Diagnostics check) {
-        return Map.of("revision", check.revision(), "valid", check.valid(), "diagnostics", check.diagnostics());
+        return Map.of("revision", check.revision(), "valid", check.valid(), "phase", "model", "diagnostics", check.diagnostics());
     }
 
     private ScenarioWorkspace workspace(JsonNode request) {

@@ -47,7 +47,7 @@ public final class ScenarioDaemonLauncher {
         var root = workspaceRoot.toRealPath();
         var classpath = classpath();
         var projectClasspath = MavenScenarioClasspath.read(root);
-        return new ScenarioDaemon(ScenarioWorkspace.openSaved(root, executor(root, classpath, projectClasspath), profile),
+        return new ScenarioDaemon(ScenarioWorkspace.openSaved(root, executor(root, classpath, projectClasspath), profile, projectClasspath),
                 () -> executor(root, classpath, projectClasspath),
                 new ScenarioRunArchive(root));
     }
@@ -59,12 +59,13 @@ public final class ScenarioDaemonLauncher {
 
     static ScenarioWorkspace openWorkspace(Path workspaceRoot, String profile, List<Path> classpath) throws IOException {
         var root = workspaceRoot.toRealPath();
-        return ScenarioWorkspace.openSaved(root, executor(root, classpath, MavenScenarioClasspath.read(root)), profile);
+        var projectClasspath = MavenScenarioClasspath.read(root);
+        return ScenarioWorkspace.openSaved(root, executor(root, classpath, projectClasspath), profile, projectClasspath);
     }
 
     static InProcessScenarioExecutor executor(Path root, List<Path> classpath, MavenScenarioClasspath projectClasspath) {
         var effective = java.util.stream.Stream.concat(projectClasspath.classpath().stream(), classpath.stream()).toList();
         return new InProcessScenarioExecutor(effective,
-                projectClasspath.outputs(root));
+                projectClasspath.outputs(root), root, projectClasspath);
     }
 }

@@ -135,7 +135,7 @@ public final class ScenarioCli {
             long revision = workspace.revision();
             if (!test) {
                 var check = workspace.check(revision);
-                write(output, Map.of("revision", revision, "valid", check.valid(), "diagnostics", check.diagnostics()));
+                write(output, Map.of("revision", revision, "valid", check.valid(), "phase", "model", "diagnostics", check.diagnostics()));
                 return check.valid() ? 0 : 1;
             }
             try {
@@ -143,7 +143,7 @@ public final class ScenarioCli {
                 write(output, run);
                 return run.outcomes().values().stream().allMatch(value -> value == ScenarioRunSession.Outcome.PASSED) ? 0 : 1;
             } catch (InProcessScenarioExecutor.CompilationFailure failure) {
-                write(output, Map.of("error", "scenario_compilation_failed", "message", failure.explanation(profile),
+                write(output, Map.of("error", "scenario_compilation_failed", "phase", failure.phase(), "message", failure.explanation(profile),
                         "diagnostics", failure.diagnostics()));
                 return 2;
             }

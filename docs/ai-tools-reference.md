@@ -195,12 +195,28 @@ Read tool data from `structuredContent`. A stale revision returns a tool error c
 `currentRevision`; inspect and reconcile the current source before retrying an edit. A failed
 scenario is a case outcome in a successful tool response. For Maven-backed JVM fixtures, run
 `mvn test-compile` with the project's Vernac `test-compile` goal bound. Vernac
-records Maven's resolved test classpath, class output directories and Vernac source roots in `target/vernac-scenario-classpath.json`.
-CLI and MCP scenario runners read that snapshot automatically. Rebuild after
-changing dependencies or Maven profiles. Use `VERNAC_PROJECT_CLASSPATH` to
+records Maven's resolved test classpath, class outputs, generated source directories
+and Vernac source roots in `target/vernac-scenario-classpath.json`.
+CLI, daemon, MCP and editor integrations read that snapshot automatically.
+A source check does not launch Maven. Rebuild after changing dependencies or Maven
+profiles. If a running daemon still has the previous inputs, reconnect the workspace. Use `VERNAC_PROJECT_CLASSPATH` to
 supply additional entries or to support a project without the snapshot. A warm scenario
 that cannot compile reports `scenario_compilation_failed` with the selected
 profile and generated Java diagnostics. It has no assertion outcomes.
+
+Model checks return `phase: "model"`, `valid` and `diagnostics`. A diagnostic
+includes `code`, `severity`, `message`, and `location`; when available, `end`
+is exclusive. Source coordinates are one-based Unicode code points.
+LSP converts them to zero-based UTF-16. Treat the code as machine-readable and
+the message as display text.
+
+CLI scenario failures distinguish `phase: "build_inputs"` from
+`phase: "java_compile"`. A javac diagnostic retains the generated Java file,
+line, column and javac code. Where its generated line matches a verified source
+map entry, `location` supplies the original Vernac line. Verbatim lines can
+also provide the column and exclusive `end`. A zero column marks an unknown
+source column. Read handwritten Java diagnostics from the normal Maven
+build.
 
 ## Build and inspect
 

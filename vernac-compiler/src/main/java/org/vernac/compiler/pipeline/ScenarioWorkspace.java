@@ -54,8 +54,13 @@ public final class ScenarioWorkspace {
     static ScenarioWorkspace openSaved(Path workspaceRoot, ScenarioRunSession.Executor executor, String profile)
             throws IOException {
         var root = workspaceRoot.toRealPath();
+        return openSaved(root, executor, profile, MavenScenarioClasspath.read(root));
+    }
+
+    static ScenarioWorkspace openSaved(Path root, ScenarioRunSession.Executor executor, String profile,
+                                       MavenScenarioClasspath projectClasspath) throws IOException {
         if (!Files.isDirectory(root)) throw new IOException("Expected a workspace directory: " + root);
-        var roots = MavenScenarioClasspath.read(root).sourceRoots(root);
+        var roots = projectClasspath.sourceRoots(root);
         var saved = readSavedFiles(root, roots.main(), roots.tests());
         return new ScenarioWorkspace(root, saved.sources(), saved.configuration(),
                 ModuleArtifacts.editorModules(roots.main()), executor, profile, roots.main(), roots.tests());

@@ -28,4 +28,13 @@ class DiagramSelectionTest {
         assertTrue(DiagramSelection.from(root).isEmpty());
         assertTrue(DiagramSelection.from(module.resolve("src/main/vernac")).isEmpty());
     }
+    @Test
+    void selectionUsesMavenSnapshotForCustomSourceRoot() throws Exception {
+        Files.writeString(root.resolve("pom.xml"), "<project/>");
+        new org.vernac.compiler.pipeline.MavenScenarioClasspath(java.util.List.of(), java.util.List.of(),
+                "dsl/models", "dsl/scenarios").write(root);
+        Path namespace = Files.createDirectories(root.resolve("dsl/models/example/custom"));
+        assertEquals(new DiagramSelection(root, root.resolve("dsl/models"), "example.custom"),
+                DiagramSelection.from(namespace).orElseThrow());
+    }
 }

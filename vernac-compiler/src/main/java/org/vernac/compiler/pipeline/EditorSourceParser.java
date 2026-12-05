@@ -39,18 +39,11 @@ public final class EditorSourceParser {
                             int column,
                             String message,
                             RecognitionException exception) {
-                        if (offending instanceof Token token
-                                && token.getText() != null
-                                && token.getText()
-                                        .codePoints()
-                                        .anyMatch(org.vernac.language.VernacNames::isForbidden))
-                            message =
-                                    org.vernac.language.VernacNames.invalidNameMessage(
-                                            token.getText());
-                        diagnostics.add(
-                                CompilerDiagnostic.error(
-                                        new SourceLocation(name, line, column + 1),
-                                        "Syntax error: " + message));
+                        if (diagnostics.stream().filter(issue -> issue.location().sourceName().equals(name)).count() < 8
+                                && diagnostics.stream().noneMatch(issue -> issue.location().sourceName().equals(name)
+                                && issue.location().line() == line)) {
+                            diagnostics.add(VernacSourceParser.syntaxDiagnostic(name, offending, line, column, message));
+                        }
                         if (recognizer instanceof Lexer lexer)
                             lexicalErrors.add(lexer.getCharIndex());
                         if (recognizer instanceof Parser parser) {

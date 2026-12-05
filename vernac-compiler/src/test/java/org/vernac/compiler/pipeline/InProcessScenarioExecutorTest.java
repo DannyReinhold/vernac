@@ -60,6 +60,52 @@ class InProcessScenarioExecutorTest {
     }
 
     @Test
+    void reportsMissingMavenClasspathAsABuildInputFailure() throws Exception {
+        var model = Files.createDirectories(root.resolve("example")).resolve("values.vernac");
+        Files.writeString(model, "namespace example; value Counter(int);");
+        var snapshot = new MavenScenarioClasspath(List.of(root.resolve("missing.jar").toString()), List.of());
+        snapshot.write(root);
+        var project = new VernacCompiler().analyzeProject(root);
+        var bridge = JavaFile.builder("proof", TypeSpec.classBuilder("ScenarioBridge").build()).build();
+        var execution = new ScenarioRunSession.Execution(0, project, bridge, List.of(),
+                org.junit.platform.engine.CancellationToken.create());
+        var executor = ScenarioDaemonLauncher.executor(root, ScenarioDaemonLauncher.classpath(), snapshot);
+        var failure = assertThrows(InProcessScenarioExecutor.CompilationFailure.class,
+                () -> executor.execute(execution));
+        assertEquals("build_inputs", failure.phase());
+        assertEquals("vernac.build.inputs", failure.diagnostics().getFirst().code());
+        assertTrue(failure.getMessage().contains("Rerun Maven test-compile"));
+    }
+
+    @Test
+    void mapsCopiedJavaCompilerErrorsBackToTheirVernacLine() throws Exception {
+        var model = Files.createDirectories(root.resolve("example")).resolve("values.vernac");
+        Files.writeString(model, """
+                namespace example;
+                value Counter(int) behavior {
+                    public int compute() java {
+                        return missingSymbol;
+                    }
+                };
+                """);
+        var project = new VernacCompiler().analyzeProject(root);
+        var bridge = JavaFile.builder("proof", TypeSpec.classBuilder("ScenarioBridge").build()).build();
+        var execution = new ScenarioRunSession.Execution(0, project, bridge, List.of(),
+                org.junit.platform.engine.CancellationToken.create());
+        var executor = new InProcessScenarioExecutor(ScenarioDaemonLauncher.classpath());
+        var failure = assertThrows(InProcessScenarioExecutor.CompilationFailure.class,
+                () -> executor.execute(execution));
+        var diagnostic = failure.diagnostics().stream().filter(issue -> issue.message().contains("missingSymbol"))
+                .findFirst().orElseThrow();
+        assertTrue(diagnostic.source().endsWith("__VernacBehavior_Counter.java"));
+        assertTrue(diagnostic.code().startsWith("compiler.err."));
+        assertEquals(model.toString(), diagnostic.location().sourceName());
+        assertEquals(4, diagnostic.location().line());
+        assertEquals(16, diagnostic.location().column());
+        assertEquals("missingSymbol".length(), diagnostic.end().column() - diagnostic.location().column());
+    }
+
+    @Test
     void junitDoesNotStartFurtherScenariosAfterCancellation() throws Exception {
         var sources = new VersionedSources(root, Map.of());
         var planning = new ScenarioPlanningSession(root, Map.of(), List.of());
