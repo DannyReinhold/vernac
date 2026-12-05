@@ -7,9 +7,9 @@ You do not need to read everything in order. Choose the outcome you want below.
 Tutorials teach by doing; references help while writing; contracts settle exact
 semantics; development notes explain how the implementation works.
 
-**Version guide.** These pages describe [Vernac 0.7.0](maintainers/releases/0.7.0.md).
-Use matching compiler, runtime, CLI and plugin versions. Source builds use
-**0.7.0-SNAPSHOT**.
+**Version guide.** These pages describe the Vernac 0.9.0 release candidate.
+Use matching compiler, runtime, CLI and plugin versions. For an existing
+application, see the [0.8.0 to 0.9.0 upgrade guide](maintainers/upgrading-0.8-to-0.9.md).
 
 ## Choose an entry point
 

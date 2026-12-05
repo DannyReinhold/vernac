@@ -41,6 +41,8 @@ public class VernacCompileMojo extends AbstractMojo {
     private final VernacCompiler compiler = new VernacCompiler();
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
+    @Parameter(defaultValue = "${session}", readonly = true)
+    private org.apache.maven.execution.MavenSession session;
     /**
      * Source directory for .vernac files.
      */
@@ -220,6 +222,10 @@ public class VernacCompileMojo extends AbstractMojo {
             result.diagnostics().forEach(diagnostic -> getLog().warn(diagnostic.toString()));
             Files.createDirectories(outputPath);
             result.writeTo(outputPath);
+            if (session != null) {
+                MavenJavaDiagnostics.register(session, base,
+                        MavenJavaDiagnostics.Sources.read(sourceDirectory.toPath(), outputPath, result.debugMap()), getLog());
+            }
             if (project != null) {
                 var templates = resolved == null ? java.util.Map.<String, String>of() : resolved.webTemplates();
                 String buildDirectory = project.getBuild().getDirectory();

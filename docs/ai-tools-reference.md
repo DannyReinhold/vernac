@@ -215,8 +215,9 @@ CLI scenario failures distinguish `phase: "build_inputs"` from
 line, column and javac code. Where its generated line matches a verified source
 map entry, `location` supplies the original Vernac line. Verbatim lines can
 also provide the column and exclusive `end`. A zero column marks an unknown
-source column. Read handwritten Java diagnostics from the normal Maven
-build.
+source column. A normal Maven build also annotates errors in Vernac-owned
+generated Java, using the same verified source maps. Maven retains the original
+javac diagnostics and exit status, including handwritten Java errors.
 
 ## Build and inspect
 
