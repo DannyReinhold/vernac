@@ -32,14 +32,14 @@ term Points {
 term "Tie.break" { description "A standalone term."; }
 value Points(int amount) validates {
     require self amount >= 0 else NegativePoints.
-    require(self.amount() <= 100, "Too many points");
+    require java (self.amount() <= 100, "Too many points");
 };
 service Award behavior {
-    public int limit(int amount) validates { require(self.amount() >= 0, "Nonnegative amount"); } { return amount; }
+    public int limit(int amount) validates { require java (self.amount() >= 0, "Nonnegative amount"); } java { return amount; }
 }
 port Remote { void ping(); }
 adapter Client implements Remote {
-    behavior { public void ping() {} }
+    behavior { public void ping() java {} }
     mapping converted: Points <- int { amount <- source using scalar; }
     mapping scalar: int <- int { java { return source; } }
 }
