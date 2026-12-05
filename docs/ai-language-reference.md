@@ -13,6 +13,9 @@ Vernac version in its POM and keep compiler, runtime, CLI and IDE versions align
 3. Run `vernac check --warm` and `vernac test --warm --scenario <qualified-id>`.
    Pick the correct profile and repeat with affected tests when appropriate.
 
+Use the [0.9.0 syntax and tool contract](contracts/0.9.0/index.md) when integrating
+an agent with MCP or consuming diagnostics programmatically.
+
 ## Choose one task
 
 | Task | Read |

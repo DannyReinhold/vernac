@@ -14,6 +14,46 @@ A Java validation uses `require java (condition, "message");`. Native bodies
 and rules, declarative assignments and external `implemented by` clauses can
 keep their existing syntax.
 
+A validation and methods with unmarked Java in 0.8.0, alongside an explicitly marked mapping:
+
+```vernac-before
+namespace upgrade.example;
+
+value Label(String) validates {
+    require (!self.string().isBlank(), "Label is required");
+} behavior {
+    public String trimmed() { return self.string().strip(); }
+};
+
+port Labels { Label read(); }
+adapter ExternalLabels implements Labels {
+    behavior {
+        public Label read() { return Label.of("Ready"); }
+    }
+    mapping text: String <- Label { java { return source.string(); } }
+}
+```
+
+The explicit Java form in 0.9.0:
+
+```vernac
+namespace upgrade.example;
+
+value Label(String) validates {
+    require java (!self.string().isBlank(), "Label is required");
+} behavior {
+    public String trimmed() java { return self.string().strip(); }
+};
+
+port Labels { Label read(); }
+adapter ExternalLabels implements Labels {
+    behavior {
+        public Label read() java { return Label.of("Ready"); }
+    }
+    mapping text: String <- Label { java { return source.string(); } }
+}
+```
+
 Run the 0.9.0 CLI from the application checkout. Pass main Vernac source roots,
 including those of any owned modules. Scenario sources use a separate grammar.
 

@@ -329,7 +329,8 @@ Quibrix Next integration through a Vernac SDK is planned for 1.0.
   compatibility checks, example smoke tests, and published-artifact
   dependency checks. Compare cold and warm check/test results with the
   0.8.0 baseline and repeat the established warm-path p95 benchmark against
-  its existing target using comparable fixtures and environment.
+  its existing target using comparable fixtures and environment. See the
+  [warm-path measurement](release-0.9.0-performance.md).
 - Publish the migration guide with before/after examples for behaviors,
   invariants and mappers, plus the MVC and MCP contract changes. Validate
   AI reference examples and update release notes and plugin What's New.
