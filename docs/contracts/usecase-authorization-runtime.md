@@ -3,7 +3,7 @@ title: Actor and authorization runtime foundation
 ---
 # Actor and authorization runtime foundation
 
-Status: **Java runtime/Spring foundation implemented in 0.5.4-SNAPSHOT**.
+Status: **Java runtime/Spring foundation implemented in 0.9.0**.
 The [local application language contract](usecase-authorization.md) now adds permission
 and requires declarations with generated entry guards. Module metadata, advanced IDE
 support and the SaaS reachable-usecase audit remain OPEN. Existing usecases without a

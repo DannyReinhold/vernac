@@ -37,8 +37,9 @@ For a guide across all documentation, use the [documentation map](../documentati
 - [Schema tooling](postgresql-schema-tooling.md) and [scalar mapping decisions](scalar-persistence-audit.md).
 - [Event delivery](event-delivery.md) and [ports implementation](ports-adapters-and-acl.md).
 
-## Current priorities
+## Release implementation and design records
 
+- [0.9.0 release notes](../maintainers/releases/0.9.0.md), [syntax and tool contracts](../contracts/0.9.0/index.md) and [incremental build evidence](release-0.9.0-performance.md).
 - [0.6.0 implementation plan](release-0.6.0.md) covers acceptance of the wizard views, typed Vernac scenarios and test runners with in-memory ports and PostgreSQL.
 - [0.7.0 implementation plan](release-0.7.0.md) covers interpreted behaviors, incremental builds, affected tests and the daemon used by the CLI, IDE and agents.
 - [0.8.0 implementation plan](release-0.8.0.md) and [acceptance scenarios](release-0.8.0-tests.md)

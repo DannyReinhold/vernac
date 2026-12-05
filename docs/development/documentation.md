@@ -32,13 +32,11 @@ member naming, enums and collections) were consolidated into compiler-architectu
 Git history retains their patch-by-patch evidence. Candidate-state design, scalar
 representation rationale and other still-relevant technical decisions remain.
 
-Reference, contracts and tutorials describe the **0.7.0 release line**. Source-checkout
-instructions explicitly distinguish the local **0.7.0-SNAPSHOT** development artifact
-from a **0.7.0** release build. Release builds select their version through revision. Documentation MUST NOT declare a release
-published before publication, or introduce a future development target prematurely.
-Historical release records retain their original versions and are labelled historical.
-The example application version (such as 0.1.0-SNAPSHOT) is independent of its
-vernac.version dependency. Automatic website version injection is not introduced here.
+Reference, contracts and tutorials describe the **0.9.0 release line**. Keep the
+site banner in `docs/_config.yml` aligned with the documented root POM revision.
+Use matching artifacts for a local build and describe distribution availability
+separately. Historical release records retain their original versions. The
+example application version is independent of its Vernac dependency.
 
 ## Finding documentation
 

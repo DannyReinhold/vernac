@@ -7,11 +7,9 @@ Start with a passing domain test. Then follow a delivery operation through behav
 transactions, persistence, events and an external carrier. Each chapter answers a
 practical question; focused examples isolate details when the full system would distract.
 
-These tutorials describe **Vernac 0.7.0**. Use JDK 25 for the documented builds;
-generated application code targets Java 25. Released consumers use 0.7.0 artifacts
-from Maven Central after publication. Repository examples use 0.7.0-SNAPSHOT by
-default: install matching local artifacts first, or select the release with
-`-Dvernac.version=0.7.0` after publication.
+These tutorials describe **Vernac 0.9.0**. Use JDK 25 for builds and generated
+applications. The source checkout builds 0.9.0 by default. Run `mvn clean install`
+to install matching artifacts locally before building standalone examples.
 Commands below include `mvn`; use the full command in the IntelliJ Maven run configuration used for these examples.
 In PowerShell, quote a complete dotted `-Dproperty=value` argument when necessary.
 
@@ -52,19 +50,19 @@ Already know DDD? Start at the first domain model or use the
 
 9. [See the architecture](domain-diagrams.md): a namespace diagram, vocabulary and export for documentation.
 
-[Test a domain behavior in Vernac](domain-scenarios.md) follows the task lifecycle in the 0.6.0 wizard project.
+[Test a domain behavior in Vernac](domain-scenarios.md) follows the task lifecycle in the basic wizard project.
 
 ## Debug the business rule
 
 [Debug your business behavior where you wrote it](debugging.md) walks through
 breakpoints, stepping, variables, Java expressions, conditions and logpoints in a
-small database-free application. Use matching 0.7.0 compiler and plugin artifacts,
+small database-free application. Use matching 0.9.0 compiler and plugin artifacts,
 or the matching SNAPSHOT source build.
 
 ## Start with a real web application
 
 [From New Project to a working application](spring-boot-starter.md) creates a small
-Thymeleaf/PostgreSQL task workspace from the 0.7.0 wizard. It demonstrates a complete
+Thymeleaf/PostgreSQL task workspace from the Vernac wizard. It demonstrates a complete
 browser-to-usecase-to-database path, local Compose, migrations and deployment configuration.
 The [MVC adapter tutorial](inbound-mvc.md) shows how to declare HTML pages, forms,
 redirects and safe error redisplay directly in Vernac.
@@ -109,7 +107,7 @@ The chapter explains explicit activation, provider selection, dependency navigat
 call two persistent modules from an application, then upgrade their shared value
 with reviewed backfills while retaining existing data. Its separate API module and durable event receivers demonstrate the same activation graph.
 
-## 0.5.4 development: shared-database tenant persistence
+## Shared-database tenant persistence
 
 [Keep each tenant's notes private](tenant-persistence.md) explains local tenant/global
 aggregate classification, reviewed migrations, separate database roles and trusted
@@ -126,7 +124,7 @@ extends this foundation with durable worker routing; SaaS provisioning remains f
 publication, restricted database roles, queue upgrades, retries and worker context cleanup.
 
 
-## 0.5.4 development: declarative access requirements
+## Declarative access requirements
 
 [Put access requirements beside the operation](usecase-authorization.md) introduces
 named permissions, requires, generated guards and Spring actor/policy integration.

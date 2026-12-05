@@ -8,7 +8,7 @@ defaults:
       path: ""
     values:
       layout: default
-vernac_version: 0.8.0 candidate
+vernac_version: "0.9.0"
 kramdown:
   toc_levels: "2..3"
 plugins:

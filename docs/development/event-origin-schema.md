@@ -11,7 +11,7 @@ selection and a restricted RLS runtime role; the queue captures tenantId and the
 restores it before loading payload. This does not supply authentication/authorization.
 
 See the [routing design](tenant-event-routing-contract.md) and the
-[current runtime boundary](../contracts/events.md#internal-origin-and-legacy-storage-boundaries-054-development).
+[current runtime boundary](../contracts/events.md#internal-origin-and-legacy-storage-boundaries).
 
 ## Explicit, versioned metadata
 

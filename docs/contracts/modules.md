@@ -1,13 +1,10 @@
 # Versioned Vernac modules
 
-Status: 0.4.0 supports value, entity/aggregate, collection, repository,
-port/adapter and service/usecase export contracts. Persistent producers package a
-matching schema/migration bundle, and consumers verify it before importing types.
-Persistent and nonpersistent functions support explicit runtime activation with
-coordinated histories. Module events, recorded payloads and synchronous/deferred receivers are supported.
-Internal inbound HTTP adapters support explicit module activation. Current 0.6.0
-development tools add permission exports and preserved usecase access requirements;
-these require module-contracts-13.
+Vernac 0.9.0 modules publish type and callable contracts, including ports,
+repositories, events and permissions. Persistent producers package their
+schema and migration bundle for verification by consumers. Explicit activation
+controls runtime functions, event delivery and inbound HTTP adapters.
+The current metadata contract is `module-contracts-13`.
 
 ## Purpose and boundaries
 
@@ -28,7 +25,7 @@ The project-level export file is `vernac-module.vmodule`, beside the Maven POM.
 It has a dedicated IDE file type and no namespace declaration. One Maven artifact
 contains one module definition. The producer supports IDs, VOs, enums, entities,
 aggregates, their collections, repositories, ports, outbound adapters, services and
-usecases and events, plus permission declarations in 0.5.4 development. Internal
+usecases, events and permission declarations. Internal
 synchronous/deferred listeners participate in activation.
 Inbound HTTP adapters remain internal entrypoints; activate their module to expose routes.
 Persistent activation is explicit and coordinates isolated module histories before application migrations.

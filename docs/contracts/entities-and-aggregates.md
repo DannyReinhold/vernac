@@ -18,15 +18,16 @@ value Units(int);
 value TourName(String);
 
 entity Stop[StopId](Address, mut Units) behavior {
-    modify void changeUnits(Units units) { self.units(units); }
+    modify void changeUnits(Units units) { self units = units. }
 } list Stops;
 
 aggregate Tour[TourId](TourName, mut Stops, TourName? note) behavior {
     read int totalUnits() {
-        return self.stops().stream().mapToInt(stop -> stop.units().intValue()).sum();
+        return self stops sumBy: [stop | stop units intValue].
     }
-    modify void changeDelivery(StopId id, Units units) {
-        self.stops().by(id).orElseThrow().changeUnits(units);
+    modify void changeDelivery(StopId stopId, Units units) {
+        let stop = (self stops by: stopId) orReject: UnknownStop.
+        stop changeUnits: units.
     }
 };
 ```

@@ -260,7 +260,9 @@ A recorded-only application does not start polling and needs no delivery table.
 Graceful shutdown waits for the current work through Spring's lifecycle shutdown phase;
 forced termination is handled by lease recovery.
 
-## Tenant execution boundary (0.5.4 development)
+<a id="tenant-execution-boundary-054-development"></a>
+
+## Tenant execution boundary
 
 Recorded and deferred events can be published under a verified TenantContext with
 current generated storage. Publication captures origin from that context; application
@@ -275,7 +277,9 @@ means GLOBAL. Payloads and the initial recipient set commit with the publisher's
 business writes. Republishing an identity requires the same origin/payload and does
 not add newly registered receivers.
 
-### Internal origin and legacy storage boundaries (0.5.4 development)
+<a id="internal-origin-and-legacy-storage-boundaries-054-development"></a>
+
+### Internal origin and legacy storage boundaries
 
 `EventOrigin` is internal runtime metadata, independent of business payload, factory
 arguments, DTOs, actor identity and permissions. Capture validates the synchronized

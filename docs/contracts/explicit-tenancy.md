@@ -1,8 +1,8 @@
 # Explicit persistence classification
 
-Status: **0.5.4 development: classification rule and local tenant persistence implemented;
-module/event integration and historical conversions remain in progress**. Released 0.5.x compilers do not support
-these additions.
+This contract defines explicit persistence classification and generated tenant
+storage. See [modules](modules.md) and [tenant event routing](events.md#tenant-execution-boundary)
+for the integration boundaries.
 
 ## Source-controlled project rule
 
@@ -97,5 +97,6 @@ aggregate to global aggregate changes no schema and needs no migration.
 Parser/compiler tests cover settings and duplicate detection in both file types,
 unchanged global Java/schema output, private persisted aggregates, unpersisted
 types and external-source exemption. LSP tests cover unsaved configuration changes,
-unsaved global declarations and navigation. Local tenant syntax, graph propagation and generated SQL are implemented. Module
-metadata, event routing, identity provisioning and conversion paths remain OPEN.
+unsaved global declarations and navigation. Generated storage propagates ownership across the aggregate graph. The
+[application tenancy contract](../tutorials/tenant-persistence.md) describes the
+separate application responsibilities, including identity and historical data conversion.

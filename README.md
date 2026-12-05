@@ -91,7 +91,7 @@ framework convention.
 
 ## Start with a passing test
 
-This branch describes the **Vernac 0.9.0 release candidate**. Use matching
+This repository documents **Vernac 0.9.0**. Use matching
 compiler, runtime, CLI and IntelliJ plugin versions. A source build installs
 the version configured in the root POM. For existing applications, see the
 [0.8.0 to 0.9.0 upgrade guide](docs/maintainers/upgrading-0.8-to-0.9.md). See the [0.9.0 release notes](docs/maintainers/releases/0.9.0.md)

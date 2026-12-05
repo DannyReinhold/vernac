@@ -3,7 +3,7 @@ title: Module authorization contracts
 ---
 # Module authorization contracts
 
-Status: implemented in **0.5.4-SNAPSHOT**, metadata contract **module-contracts-13**.
+Status: implemented in **0.9.0**, metadata contract **module-contracts-13**.
 This chapter supplements [modules](modules.md), [usecase requirements](usecase-authorization.md)
 and the [actor/policy runtime](usecase-authorization-runtime.md). MUST, MUST NOT and
 SHOULD are normative. The [walkthrough](../tutorials/module-authorization.md) shows the workflow.

@@ -4,7 +4,7 @@ An invoice is issued for tenant A. Its deferred receiver must load **A's invoice
 even after a restart and even while another worker processes tenant B. A failed
 receiver must roll back its own database changes and retry with the same origin.
 
-The 0.5.4 development runtime provides this routing for current generated storage.
+The runtime provides this routing for current generated storage.
 It does not authenticate a user, choose a tenant from a request or capture a human's
 permissions. Those decisions belong to trusted application/security infrastructure.
 Read [tenant persistence](tenant-persistence.md) first if verified selection and RLS

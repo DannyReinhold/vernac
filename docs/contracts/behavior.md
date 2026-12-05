@@ -6,10 +6,9 @@ list/set types. Entity/aggregate behavior uses the read/modify access-view contr
 
 ## Purpose and syntax
 
-Vernac owns the public domain contract. Java supplies its implementation, either
-inline or through an explicitly named external static method. No Spring bean,
-wrapper instance, reflection-based dispatch or interface default implementation
-is involved.
+Vernac owns the public domain contract and is the default language for bodies.
+Use explicit `java { ... }` for a Java body or `implemented by` to select an
+external static method. See the [syntax quick reference](../ai/syntax-quick-reference.md).
 
 ```vernac
 namespace org.example.people;

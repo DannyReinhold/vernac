@@ -181,6 +181,6 @@ The optional requires clause follows returns and precedes uses/validates/behavio
 Named permission declarations, public/authenticated modes, ordered all/any groups and
 required typed resource inputs generate the [authorization entry boundary](usecase-authorization.md).
 Mandatory-null checks precede it; validates and the implementation follow it. Existing
-usecases without a clause retain their API/behavior. Module publication of the new
-contracts is rejected until security metadata support lands; identity/roles/plans and
-the SaaS exposure audit remain OPEN.
+usecases without a clause retain their API/behavior. Exported usecases retain their access requirements in module metadata. See the
+[module authorization contract](module-authorization.md). Identity, role
+assignment and application-wide access review remain application responsibilities.
