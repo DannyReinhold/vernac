@@ -219,7 +219,7 @@ def verify(launcher, home, workspace):
     assert data(overlay_button)["label"] == "Remove document"
     assert document.read_text(encoding="utf-8") == document_source
     assert path.read_text(encoding="utf-8") == MODEL
-    assert "Vernac 0.7.0" in replies[resource]["contents"][0]["text"]
+    assert "vernac model describe --symbol example.documents.DeleteDocument" in replies[resource]["contents"][0]["text"]
     assert [field["name"] for field in data(overlay)["fields"]] == ["amount"]
     assert replies[stale]["structuredContent"]["code"] == "stale_revision", replies[stale]
     assert [field["name"] for field in data(saved)["fields"]] == ["amount"]
