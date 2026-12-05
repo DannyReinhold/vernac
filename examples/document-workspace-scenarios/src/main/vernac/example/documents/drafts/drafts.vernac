@@ -59,21 +59,23 @@ usecase ReadDraft(DraftId) returns DraftPageData requires permission DraftPermis
     }
 }
 
-usecase SaveDraftTitle(DraftId, DraftRevision, DraftTitle) requires permission DraftPermissions.EDIT on draftId
+usecase SaveDraftTitle(DraftId, DraftRevision, DraftTitle) returns DraftRevision requires permission DraftPermissions.EDIT on draftId
     uses DraftRepository behavior {
     execute {
         let draft = draftRepository byId: draftId expectedVersion: (draftRevision longValue).
         draft saveTitle: draftTitle.
-        draftRepository save: draft.
+        let saved = draftRepository save: draft.
+        return DraftRevision longValue: (saved persistedVersion).
     }
 }
 
-usecase SaveDraftNotes(DraftId, DraftRevision, DraftNotes) requires permission DraftPermissions.EDIT on draftId
+usecase SaveDraftNotes(DraftId, DraftRevision, DraftNotes) returns DraftRevision requires permission DraftPermissions.EDIT on draftId
     uses DraftRepository behavior {
     execute {
         let draft = draftRepository byId: draftId expectedVersion: (draftRevision longValue).
         draft saveNotes: draftNotes.
-        draftRepository save: draft.
+        let saved = draftRepository save: draft.
+        return DraftRevision longValue: (saved persistedVersion).
     }
 }
 
@@ -109,13 +111,27 @@ adapter DraftWeb inbound mvc uses StartDraft, ReadDraft, SaveDraftTitle, SaveDra
         GET "/{id}";
         path UUID id;
         execute readDraft { draftId <- path.id; }
-        render DraftPage model draft;
+        render "drafts/resume" model draft;
     }
     conflict {
         GET "/{id}/conflict";
         path UUID id;
         execute readDraft { draftId <- path.id; }
         render DraftConflict model draft;
+    }
+    autosaveTitle {
+        POST "/{id}/title/autosave";
+        path UUID id;
+        form long revision;
+        form String title default "";
+        execute saveDraftTitle { draftId <- path.id; draftRevision <- form.revision; draftTitle <- form.title; }
+        render fragment "drafts/receipt :: revision" model receipt;
+        errors {
+            when optimistic conflict then render DraftProblem status 409
+                "DRAFT_CHANGED" "This draft changed. Open the current version to continue.";
+            when validation then render DraftProblem status 422
+                "INVALID_DRAFT" "Review the draft before trying again.";
+        }
     }
     saveTitle {
         POST "/{id}/title";
@@ -128,6 +144,20 @@ adapter DraftWeb inbound mvc uses StartDraft, ReadDraft, SaveDraftTitle, SaveDra
             when optimistic conflict then redisplay conflict status 409
                 "DRAFT_CHANGED" "This draft changed. Open the current version to continue.";
             when validation then redisplay resume status 422
+                "INVALID_DRAFT" "Review the draft before trying again.";
+        }
+    }
+    autosaveNotes {
+        POST "/{id}/notes/autosave";
+        path UUID id;
+        form long revision;
+        form String notes default "";
+        execute saveDraftNotes { draftId <- path.id; draftRevision <- form.revision; draftNotes <- form.notes; }
+        render fragment "drafts/receipt :: revision" model receipt;
+        errors {
+            when optimistic conflict then render DraftProblem status 409
+                "DRAFT_CHANGED" "This draft changed. Open the current version to continue.";
+            when validation then render DraftProblem status 422
                 "INVALID_DRAFT" "Review the draft before trying again.";
         }
     }
@@ -179,13 +209,13 @@ view DraftPage(DraftPageData draft) {
     page "Document draft" {
         heading "Document draft";
         when draft.draftStage is TITLE {
-            form submit DraftWeb.saveTitle {
+            form submit DraftWeb.saveTitle style draftAutosave {
                 path id <- draft.draftId.value;
                 hiddenField revision initial draft.draftRevision;
                 textField title label "Title" maxLength 120 initial draft.draftTitle;
                 button "Save draft";
             }
-            form submit DraftWeb.advance {
+            form submit DraftWeb.advance style draftCommit {
                 path id <- draft.draftId.value;
                 hiddenField revision initial draft.draftRevision;
                 textField title label "Title for the next step" maxLength 120 initial draft.draftTitle;
@@ -194,13 +224,13 @@ view DraftPage(DraftPageData draft) {
         }
         when draft.draftStage is DETAILS {
             text draft.draftTitle;
-            form submit DraftWeb.saveNotes {
+            form submit DraftWeb.saveNotes style draftAutosave {
                 path id <- draft.draftId.value;
                 hiddenField revision initial draft.draftRevision;
                 textarea notes label "Notes" rows 5 initial draft.draftNotes;
                 button "Save draft";
             }
-            form submit DraftWeb.submit {
+            form submit DraftWeb.submit style draftCommit {
                 path id <- draft.draftId.value;
                 hiddenField revision initial draft.draftRevision;
                 textarea notes label "Notes for submission" rows 5 initial draft.draftNotes;

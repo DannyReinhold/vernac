@@ -126,3 +126,16 @@ revision. Submission completes the example draft workflow.
 The native scenarios cover the transitions and rejected operations.
 `DraftMvcTest` verifies the generated routes, stale-token handling and
 permission denial with an in-memory repository fixture.
+
+
+The resume page also loads a small progressive-enhancement script. Each autosave
+uses the current revision and receives the new revision from the save operation
+itself. The page keeps local edits while a request is pending. A conflict or
+unconfirmed outcome requires reloading the current draft. Native forms remain
+usable with JavaScript disabled.
+
+Run the browser acceptance with `-Dvernac.browser.test=true`, Playwright Chromium
+and the disposable PostgreSQL settings used by the release workflow. The test
+uses the generated JDBC repository with a restricted database role and checks
+cross-tenant reads, autosave, reload, stale tabs and submission during a delayed
+autosave response.
