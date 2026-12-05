@@ -3,12 +3,10 @@ title: Vernac language reference
 ---
 # Vernac language reference
 
-This reference describes **Vernac 0.7.0**. Use matching compiler and runtime
-versions. Source checkouts default to **0.7.0-SNAPSHOT**. The
-[release notes](maintainers/releases/0.7.0.md) summarize new syntax and migration.
-The [specification index](specification/index.md) identifies the normative document
-for each rule. A discrepancy between implementation and contract is a defect to
-investigate, not permission to silently redefine the contract.
+This reference describes **Vernac 0.9.0**. Use matching compiler, runtime, CLI
+and IDE artifacts with JDK 25. Executable declarations default to native Vernac.
+See the [syntax quick reference](ai/syntax-quick-reference.md) for native and
+explicit Java forms, and the [release notes](maintainers/releases/0.9.0.md) for changes.
 
 Examples without a namespace or referenced type declarations are fragments to insert
 into an existing model. [From model to application](tutorials/from-model-to-application.md)
@@ -570,7 +568,7 @@ in the port's public methods. Consumers import the port and its parameter/result
 values, then write `adapter Name implements ImportedPort { behavior { ... } }` using
 normal port/adapter syntax. The dependency supplies the original compiled interface.
 Adding a port operation requires implementation rebuilds. Contract metadata is now
-`module-contracts-9`; rebuild older development module artifacts. Outbound adapter publication and application bindings are supported as described below;
+`module-contracts-13`; rebuild older development module artifacts. Outbound adapter publication and application bindings are supported as described below;
 Persistent and nonpersistent functional activation are supported; module histories run
 in dependency order before the application history. Module event contracts, recorded payloads and synchronous/deferred
 receivers are supported. Inbound HTTP entrypoints are internal module components, enabled only through activation.
@@ -649,7 +647,7 @@ classes. External VOs in local aggregates still flatten into locally owned table
 
 Persistent publication requires a matching source migration history and automatically
 packages/verifies the isolated bundle. Field mutability, read/modify modes and repository
-query/pagination signatures are part of `module-contracts-9` compatibility metadata.
+query/pagination signatures are part of `module-contracts-13` compatibility metadata.
 Explicit persistent activation coordinates verified module histories in dependency order,
 then application migrations, before dependent beans become callable. It requires the
 application DataSource, transaction manager and Spring Boot Flyway initializer. No SQL is run by import,
@@ -698,7 +696,7 @@ namespace example.observer;
 import example.billing.InvoiceOpened;
 synchronous listener ObserveInvoiceOpened on InvoiceOpened behavior {
     java imports { org.slf4j.LoggerFactory; }
-    execute {
+    execute java {
         LoggerFactory.getLogger("example.observer").info("Invoice {} opened", event.invoiceId());
     }
 }
@@ -706,7 +704,7 @@ synchronous listener ObserveInvoiceOpened on InvoiceOpened behavior {
 
 The receiving artifact declares `module example.observer {}` if it exports no callable
 API, and the application uses `activate example.observer;`. Metadata is
-`module-contracts-9`; rebuild producer and dependant artifacts together.
+`module-contracts-13`; rebuild producer and dependant artifacts together.
 
 ### Durable event ownership and startup
 
@@ -730,7 +728,7 @@ module and application migrations/validation have completed. It preserves the ex
 lease, at-least-once, per-recipient acknowledgment, retry and blocked-job semantics.
 Receivers must make external effects idempotent; SQL rollback does not undo them.
 
-Record flags and storage capability participate in module-contracts-9 metadata.
+Record flags and storage capability participate in module-contracts-13 metadata.
 Rebuild all producers/dependants. Structural event/VO changes can make pending payloads
 incompatible; migrate deliberately or introduce a new versioned event type. Review
 event evolution independently of an ordinary aggregate upgrade.
@@ -787,7 +785,7 @@ Vernac type hover includes associated text, including imported module types with
 sources JARs. JavaDoc is added to associated generated domain/usecase/outbound classes.
 Maven compilation writes target/vernac-glossary.md and target/vernac-glossary.json.
 Text changes do not alter structural API fingerprints or SQL schemas. Module metadata
-is module-contracts-9; rebuild development producers and consumers. No LLM integration
+is module-contracts-13; rebuild development producers and consumers. No LLM integration
 is implied. See [the term contract](contracts/ubiquitous-language.md) and
 [the tutorial](tutorials/ubiquitous-language.md).
 
@@ -858,7 +856,7 @@ unknown classes do not get guessed links. Java bodies retain injected-Java
 resolution. This editor support does not expand the permitted DSL type set or
 provide cross-language renaming.
 
-The 0.5.0 New Project wizard offers a runnable Spring Boot Web Application, alongside
+The New Project wizard offers a runnable Spring Boot Web Application, alongside
 the minimal model and type-module templates. The web starter combines aggregates,
 paginated queries and usecases with a declarative inbound MVC adapter and Thymeleaf templates. See the [starter walkthrough](tutorials/spring-boot-starter.md).
 
@@ -910,4 +908,4 @@ failures. Overload checks use erased Java parameter types, so nullability and
 return types cannot distinguish overloads. Read/modify and transaction semantics
 are unchanged. See the [shared contract](contracts/implementation-contracts.md).
 
-The 0.6.0 development branch adds [declarative web views](tutorials/declarative-views.md).
+Vernac supports [declarative web views](tutorials/declarative-views.md).

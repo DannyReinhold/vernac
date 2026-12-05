@@ -4,12 +4,10 @@ title: Keep each tenant's notes private
 # Keep each tenant's notes private
 
 A SaaS may store many customers' data in the same database. A repository must never
-return another customer's objects just because their IDs are known. Vernac's 0.6.0
-development compiler can establish this boundary for local aggregate persistence.
-
-This tutorial covers that persistence boundary, **not a finished SaaS starter**.
-Registration, membership verification and durable tenant events
-are still being implemented. Use matching 0.5.4 development artifacts.
+return another customer's objects just because their IDs are known. Vernac 0.9.0 enforces the tenant boundary for generated local aggregate persistence.
+Applications supply the authenticated tenant and their own registration and
+membership policies. See [tenant event routing](tenant-events.md) for the
+durable delivery contract.
 
 ## Declare the data boundary
 
@@ -140,12 +138,13 @@ permit switching a bound transaction to another tenant.
   reaches a sensitive migration transition, currently blocked even with force.
 - Adding tenant to existing unscoped tables: a reviewed data assignment is required;
   automatic classification conversion is not implemented yet.
-- Recorded/deferred events in tenant context: fail clearly until tenant envelopes and
-  delivery routing are integrated. Synchronous immediate listeners are supported.
+- Recorded/deferred events capture the verified tenant and route delivery under
+  that origin when using current generated storage. See [tenant event routing](tenant-events.md)
+  for the upgrade requirements and worker behavior.
 
 The [integration record](../development/tenant-persistence-integration.md) lists exact
 implemented paths and remaining work. This boundary is one foundation of SaaS,
-not a substitute for authorization or a claim that all 0.6.0 features are complete.
+not a substitute for authorization or application membership checks.
 
 ## Reuse an entity from a type module
 
@@ -169,7 +168,7 @@ module example.contacts {
 ```
 
 Package and install/deploy this producer normally, then add its Maven dependency to the
-consumer. Both sides must use the current 0.5.4 development compiler and module-contracts-13
+consumer. Both sides must use matching 0.9.0 tooling and module-contracts-13
 metadata. A local aggregate can now contain those entities:
 
 ```vernac

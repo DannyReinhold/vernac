@@ -5,7 +5,7 @@
   <rect width="960" height="510" rx="24" fill="#101d31"/>
   <g font-family="system-ui, sans-serif" fill="#edf8fb">
     <text x="54" y="66" font-size="32" font-weight="700">Develop with Vernac and an AI assistant</text>
-    <text x="54" y="106" font-size="20" fill="#a2bcd1">MCP or CLI · Vernac 0.7.0</text>
+    <text x="54" y="106" font-size="20" fill="#a2bcd1">MCP or CLI · Shared workspace daemon</text>
     <g fill="#1b344a" stroke="#4d7890"><rect x="54" y="157" width="244" height="111" rx="14"/><rect x="356" y="157" width="244" height="111" rx="14"/><rect x="658" y="157" width="244" height="111" rx="14"/><rect x="356" y="345" width="244" height="101" rx="14"/></g>
     <g font-size="22" font-weight="650"><text x="74" y="194">Inspect the model</text><text x="376" y="194">Propose an edit</text><text x="678" y="194">Check and test</text><text x="376" y="382">Developer review</text></g>
     <g font-size="17" fill="#b5cede"><text x="74" y="230">Terms, rules, relations</text><text x="376" y="230">Vernac source + tests</text><text x="678" y="230">Diagnostics + affected tests</text><text x="376" y="418">Review diff · Run full suite</text></g>

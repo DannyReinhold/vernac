@@ -3,7 +3,7 @@ title: Unique aggregate fields and PostgreSQL enforcement
 ---
 # Unique aggregate fields and PostgreSQL enforcement
 
-Status: **implemented in 0.5.4-SNAPSHOT** in the compiler, ordinary generated
+Status: **implemented in 0.9.0** in the compiler, ordinary generated
 PostgreSQL persistence, migration tooling and headless editor analysis. Installed
 IntelliJ/manual release acceptance remains separate. This is a general model/persistence
 feature; canonical login-address ownership and public registration are subsequent

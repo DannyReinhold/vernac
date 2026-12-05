@@ -1,6 +1,6 @@
 # Give your model domain behavior
 
-To write behavior, validation and tests with 0.7.0 keyword messages, try
+To write behavior, validation and tests with native keyword messages, try
 [the native behavior example](../ai/native-behavior.md). This tutorial exercises
 the Java-backed behavior boundary.
 

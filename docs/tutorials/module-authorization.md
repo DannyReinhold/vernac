@@ -6,8 +6,8 @@ title: Carry access requirements across module boundaries
 A reusable library should carry its access contract with it. Calling an invoice
 operation through another application must not erase the checks written by its author.
 This walkthrough builds on [local usecase authorization](usecase-authorization.md) and
-[type modules](type-modules.md). It requires matching **0.5.4-SNAPSHOT** artifacts using
-module-contracts-13; it is not available in the published 0.5.x release.
+[type modules](type-modules.md). It requires matching **0.9.0** artifacts using
+module-contracts-13.
 
 ## Put the requirement in the producer
 

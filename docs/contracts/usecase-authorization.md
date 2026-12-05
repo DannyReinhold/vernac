@@ -4,7 +4,7 @@ title: Declarative usecase authorization
 # Declarative usecase authorization
 
 Status: **local and reusable-module declarations with generated enforcement implemented
-in 0.5.4-SNAPSHOT**. Use matching compiler/runtime/tooling versions and rebuild module
+in 0.9.0**. Use matching compiler/runtime/tooling versions and rebuild module
 artifacts for module-contracts-13. This is not a complete identity/roles/subscription
 system. The optional [explicit-access startup audit](explicit-authorization.md) checks
 registered generated usecases; it is not a whole-program security proof.
@@ -181,8 +181,8 @@ name collisions, explicit module export closure and authorization compatibility.
 compile the real enum/guard code and prove null/deny ordering, validates suppression,
 inline/external parity, public/authenticated modes, nominal cross-tenant resource
 reads, missing-Guard startup, conditional nested checks and REQUIRED rollback.
-The complete SaaS assembly and identity/membership/role/plan policies,
-limits/quotas and full 0.6.0 acceptance remain OPEN.
+The host application supplies real identity, membership and role policies.
+Product plans and quotas are application policies.
 
 ## Application roles (0.5.4)
 

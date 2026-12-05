@@ -304,7 +304,7 @@ outside this catalog. EventId is the shared runtime event identity, governed by 
 ## References
 
 - Eric Evans, DDD Reference: https://www.domainlanguage.com/wp-content/uploads/2016/05/DDD_Reference_2015-03.pdf
-- Java 21 java.time: https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/package-summary.html
-- Java 21 BigDecimal: https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html
-- Java 21 Double: https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Double.html
+- Java 25 java.time: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/package-summary.html
+- Java 25 BigDecimal: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html
+- Java 25 Double: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html
 - JSpecify user guide: https://jspecify.dev/docs/user-guide/

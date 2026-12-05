@@ -8,7 +8,7 @@ participating in the application's transaction. The application supplies the ver
 tenant selection; the module does not choose a customer or start an independent
 business transaction.
 
-This walkthrough requires matching **0.5.4 development artifacts**. It demonstrates
+This walkthrough requires matching **0.9.0 artifacts**. It demonstrates
 persistence and activation, not a complete billing, identity or SaaS system. Authentication,
 membership verification and provisioning remain separate work. Start with
 [local tenant persistence](tenant-persistence.md) and [module basics](type-modules.md)

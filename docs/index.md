@@ -86,13 +86,13 @@ An assistant can use MCP or the CLI to inspect the project's model and vocabular
 including dependencies and domain rules. The development daemon keeps that view
 current, checks proposed changes and selects the affected Vernac scenarios. Review
 the change in Git and run the full suite before merging. See the
-[model inspection guide](ai/inspect-model.md) and [Vernac 0.7.0 tooling](development/release-0.7.0.md).
+[model inspection guide](ai/inspect-model.md) and [AI tools reference](ai-tools-reference.md).
 
 ![AI assistant inspects the model, proposes a source change and receives daemon diagnostics and test results](assets/ai-development-loop.svg)
 
-## Aggregate invariants in Vernac 0.8.0
+## Aggregate invariants
 
-The release branch checks the proposed aggregate graph at the end of a domain
+Vernac checks the proposed aggregate graph at the end of a domain
 command. If a contained entity or the root violates an invariant, the existing
 state, containment edges and pending domain events are preserved. The
 [invariant contract](contracts/entities-and-aggregates.md) explains the guarantee
@@ -177,7 +177,7 @@ shell-only agents such as Pi and MCP clients.
 
 ## Version and prerequisites
 
-These pages describe the **Vernac 0.9.0 release candidate**. Use matching
+These pages describe the **Vernac 0.9.0 language and tooling**. Use matching
 compiler, runtime, CLI and IntelliJ artifacts.
 See the [0.8.0 to 0.9.0 upgrade guide](maintainers/upgrading-0.8-to-0.9.md)
 for changes to existing applications.

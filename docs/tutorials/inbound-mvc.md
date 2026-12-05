@@ -8,10 +8,9 @@ application. For a small product or an internal tool, a server-rendered page can
 be a simpler, durable starting point: one application, ordinary HTML forms and no
 JavaScript build pipeline.
 
-The **0.5.0** MVC adapter connects those pages directly to Vernac
+The MVC adapter connects those pages directly to Vernac
 usecases. It generates the Spring controller and its scoped error handling; you
-write the templates and the domain decisions. Use matching 0.5.0 compiler/runtime artifacts; older releases do not
-support this syntax. The [Spring Boot wizard starter](spring-boot-starter.md) is the
+write the templates and the domain decisions. Use matching 0.9.0 compiler and runtime artifacts. The [Spring Boot wizard starter](spring-boot-starter.md) is the
 ready-to-run version of this approach.
 
 ## Model the operation, then the page
@@ -224,7 +223,7 @@ supply. A loader failure ends on the safe fallback error view with status 500;
 there is no recursion or automatic retry. GET loaders must be designed for reading:
 the compiler cannot prove arbitrary Java bodies free of side effects.
 
-In 0.7.0, `redirect detail { id <- result; };` redirects to a named GET route
+`redirect detail { id <- result; };` redirects to a named GET route
 using the ID returned by the command. Use `id <- path.id` to return to the
 same item. Use `BoardPages.detail` for a destination in another adapter,
 bind its query parameters if needed, and add `htmx` for an `HX-Redirect` response.
@@ -299,7 +298,7 @@ field-level validation metadata remain explicit future work.
 
 [All tutorials](index.md) · [Formal MVC contract](../contracts/inbound-mvc.md)
 
-The 0.6.0 development branch also supports [declarative views](declarative-views.md)
+Vernac also supports [declarative views](declarative-views.md)
 with typed models and generated templates.
 
 

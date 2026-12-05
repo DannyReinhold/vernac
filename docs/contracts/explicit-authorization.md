@@ -3,7 +3,7 @@ title: Explicit usecase access at application startup
 ---
 # Explicit usecase access at application startup
 
-Status: implemented in **0.5.4-SNAPSHOT**. This is a Spring Boot application composition
+Status: implemented in **0.9.0**. This is a Spring Boot application composition
 check, supplementing [usecase authorization](usecase-authorization.md). It is not an
 identity system, a policy evaluator or a whole-program security proof.
 

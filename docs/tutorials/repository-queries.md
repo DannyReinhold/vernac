@@ -68,7 +68,8 @@ does not introduce a uniqueness constraint.
 Use `=`, `!=`, `<`, `<=`, `>` and `>=`. Combine predicates with `and`, `or`, `not` and parentheses.
 The left side names a root field; `:name` binds a method parameter. Vernac checks
 the exact domain type, even if two different value objects both wrap String.
-Optional parameters are not supported; use a separate query with `is absent`.
+Optional query parameters need an explicit `when present` guard on each predicate
+that uses them. Use `is absent` to test for a missing stored field.
 
 An absent field matches neither equality nor inequality against a supplied value.
 `reference != :reference` means a *present* reference different from the argument.
@@ -83,7 +84,8 @@ PostgreSQL `C` collation, not language-specific alphabetical order.
 Time comparisons include nanosecond remainders. All ordered scalar capabilities
 are listed in the [contract](../contracts/repository-queries.md). This increment
 supports IDs, enums, and single-value objects with one required built-in scalar.
-Nested paths, multi-value equality and collection predicates are not supported.
+Dotted paths may follow one declared global or same-tenant aggregate ID
+reference. Use the supported scalar target fields described in the contract.
 Text searches and boolean combinations are described below.
 
 ## Ordering

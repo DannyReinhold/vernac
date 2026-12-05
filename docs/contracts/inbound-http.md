@@ -1,6 +1,6 @@
 # HTTP inbound adapter contract
 
-For 0.5.4 source builds, Spring integration uses Boot 4.1.2. Generated codecs remain
+Vernac’s Spring integration uses Boot 4.1.2. Generated codecs remain
 Jackson 3: Boot 4 applications use `spring-boot-jackson` and the default Jackson 3
 converter; standalone MVC uses `JacksonJsonHttpMessageConverter`.
 See the [platform migration](../development/spring-boot-4-baseline.md). Jackson 3 support
