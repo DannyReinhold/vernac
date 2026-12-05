@@ -95,7 +95,7 @@ class DraftMvcTest {
     @Test
     @EnabledIfSystemProperty(named = "vernac.browser.test", matches = "true")
     void browserAutosavesSerializesSubmissionAndRecoversFromConflicts(@TempDir Path temp) throws Exception {
-        withDraftDatabase(database -> {
+        WorkspacePostgresDatabase.run(java.util.List.of("/draft-postgres.sql"), java.util.List.of("example.documents.drafts"), database -> {
             try (var context = new StaticApplicationContext()) {
                 context.refresh();
                 var repository = new JdbcDraftRepository(new NamedParameterJdbcTemplate(database));
@@ -141,53 +141,6 @@ class DraftMvcTest {
                 }
             }
         });
-    }
-
-    @FunctionalInterface
-    private interface DatabaseTest {
-        void run(javax.sql.DataSource database) throws Exception;
-    }
-
-    private static void withDraftDatabase(DatabaseTest test) throws Exception {
-        var admin = new org.postgresql.ds.PGSimpleDataSource();
-        admin.setUrl(java.util.Objects.requireNonNull(System.getenv("VERNAC_PG_TEST_URL"),
-                "Set VERNAC_PG_TEST_URL for the draft browser test"));
-        admin.setUser(System.getenv("VERNAC_PG_TEST_USER"));
-        admin.setPassword(System.getenv("VERNAC_PG_TEST_PASSWORD"));
-        String suffix = UUID.randomUUID().toString().replace("-", "");
-        String database = "draft_" + suffix;
-        String role = "draft_role_" + suffix;
-        String password = UUID.randomUUID().toString();
-        try (var connection = admin.getConnection(); var sql = connection.createStatement()) {
-            sql.execute("CREATE ROLE " + role + " LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '" + password + "'");
-            try {
-                sql.execute("CREATE DATABASE " + database);
-                try {
-                    var owner = new org.postgresql.ds.PGSimpleDataSource();
-                    owner.setUrl(admin.getUrl());
-                    owner.setDatabaseName(database);
-                    owner.setUser(admin.getUser());
-                    owner.setPassword(admin.getPassword());
-                    try (var target = owner.getConnection(); var ddl = target.createStatement();
-                         var schema = DraftMvcTest.class.getResourceAsStream("/draft-postgres.sql")) {
-                        ddl.execute(new String(java.util.Objects.requireNonNull(schema).readAllBytes(),
-                                java.nio.charset.StandardCharsets.UTF_8));
-                        ddl.execute("GRANT USAGE ON SCHEMA \"example.documents.drafts\" TO " + role);
-                        ddl.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "
-                                + "\"example.documents.drafts\" TO " + role);
-                    }
-                    var runtime = new org.postgresql.ds.PGSimpleDataSource();
-                    runtime.setUrl(owner.getUrl());
-                    runtime.setUser(role);
-                    runtime.setPassword(password);
-                    test.run(runtime);
-                } finally {
-                    sql.execute("DROP DATABASE " + database + " WITH (FORCE)");
-                }
-            } finally {
-                sql.execute("DROP ROLE " + role);
-            }
-        }
     }
 
     private static void serveDraft(HttpExchange exchange, MockMvc mvc, TenantId tenant) throws IOException {

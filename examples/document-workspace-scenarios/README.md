@@ -139,3 +139,28 @@ and the disposable PostgreSQL settings used by the release workflow. The test
 uses the generated JDBC repository with a restricted database role and checks
 cross-tenant reads, autosave, reload, stale tabs and submission during a delayed
 autosave response.
+
+## Persisted catalog read model
+
+[The catalog fixture](src/main/vernac/example/documents/catalog/catalog.vernac)
+shows a local projection owned by a bounded context. Publish, rename and
+remove commands change the authoritative catalog aggregate and emit a
+refresh event in the same transaction. The generated deferred listener
+uses the current source row in PostgreSQL. Repeated notifications leave
+the same revision untouched, and a delayed notification for a deleted
+source removes any materialized row. Reads return a typed card with the
+source revision. A missing card can also mean the worker has yet to process an
+event. Business writes use the aggregate.
+
+Provision the generated catalog/event schema and review
+[the owned projection DDL](src/main/resources/catalog/projection.sql).
+Register the generated event storage, worker, authorization and tenant
+providers, and `JdbcCatalogProjection`. Rebuild is a permission-checked
+usecase for the selected tenant. It refreshes and prunes from one source
+snapshot in one transaction. Rebuild and worker refresh serialize their
+projection writes per tenant. The pending-event queue continues to cover
+source changes committed after that snapshot.
+
+`CatalogProjectionTest` uses PostgreSQL with a restricted runtime role.
+It exercises worker rollback, retry with a new worker, duplicate delivery,
+tenant-isolated rebuild and delayed delivery after deletion.
