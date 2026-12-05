@@ -1,6 +1,6 @@
 # Start a model in an empty application
 
-In an existing Maven application, keep its POM. For an empty directory, use the 0.8.0 candidate POM at the
+In an existing Maven application, keep its POM. For an empty directory, use the minimal POM at the
 end of this page. Put this model at `src/main/vernac/ai/tasks/tasks.vernac`.
 
 ```vernac
@@ -14,7 +14,7 @@ value TaskState = OPEN | COMPLETED;
 event TaskCompleted(TaskId);
 
 aggregate Task[TaskId](Title, mut TaskState) behavior {
-    modify void complete() vernac {
+    modify void complete() {
         self taskState = TaskState COMPLETED.
     }
 } list Tasks;
@@ -27,7 +27,7 @@ repository TaskRepository for Task {
 }
 
 usecase CreateTask(Title) returns TaskId uses TaskRepository tasks behavior {
-    execute vernac {
+    execute {
         let task = Task title: title taskState: (TaskState OPEN).
         tasks save: task.
         return task id.
@@ -35,7 +35,7 @@ usecase CreateTask(Title) returns TaskId uses TaskRepository tasks behavior {
 }
 
 usecase CompleteTask(TaskId) uses TaskRepository tasks behavior {
-    execute vernac {
+    execute {
         let task = tasks byId: taskId.
         if (task taskState != TaskState COMPLETED) {
             task complete.
@@ -80,8 +80,8 @@ classpath in `VERNAC_PROJECT_CLASSPATH`.
 ## Minimal POM for the model and test
 
 Save this as `pom.xml` alongside `src/`. The plugin and JDBC starter share one version. For a
-development checkout, use its locally installed artifacts, for example
-`mvn -Dvernac.version=0.8.0-SNAPSHOT test` with a source build.
+source build, use the Maven version installed by that checkout via
+`-Dvernac.version=<installed-version>`.
 
 ```xml
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -97,7 +97,7 @@ development checkout, use its locally installed artifacts, for example
     <version>1.0.0</version>
     <properties>
         <java.version>25</java.version>
-        <vernac.version>0.8.0</vernac.version>
+        <vernac.version>0.9.0</vernac.version>
     </properties>
     <dependencies>
         <dependency>

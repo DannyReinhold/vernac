@@ -1,8 +1,7 @@
 # Change a native behavior and scenario
 
-Vernac 0.7.0 lets you keep business behavior, validation and executable assertions
-in the model. Add `vernac` to the behavior body to opt in. Keep the existing Java-shaped
-method signature that defines the generated JVM API. Use the keywords from the
+Write behavior, validation and executable assertions in Vernac. A bare method
+body uses Vernac statements. The method signature defines its generated JVM API. Use the keywords from the
 declared method and its ordered argument names at native call sites.
 
 For example, under `src/main/vernac/example/documents/`:

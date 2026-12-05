@@ -18,9 +18,8 @@ running a plain Java test does not verify a framework-independent application pa
 Do not replace Spring Boot with another framework based on the separation of Maven
 artifacts. See the [compiler architecture](development/compiler-architecture.md).
 
-For the Boot 4 baseline used in 0.6.0, follow the [Boot 4 migration requirements](development/spring-boot-4-baseline.md),
-including Jackson 3 generated DTO codecs and converters. Do not mix Security 7 with
-a Boot 3 application or select a Jackson 2 converter for these codecs.
+Use Java 25. For the Spring Boot 4 stack, use Jackson 3 for generated DTO codecs
+and converters. Keep Spring Security and Jackson aligned with the application POM.
 
 ## Locate the project and respect its configuration
 
@@ -35,7 +34,7 @@ Java normally lives in `target/generated-sources/vernac/`. Edit Vernac and
 handwritten Java; do not repair generated Java by hand. Build output is not the
 source of truth for schema history.
 
-## Install the 0.7 CLI and run warm checks
+## Install the CLI and run warm checks
 
 Extract the matching CLI archive and add its `bin` directory to `PATH`. On
 Windows the included launcher is `vernac.cmd`. Run the following from the
@@ -53,7 +52,7 @@ scenario needs. Prepare compiled Java fixtures and their classpath before
 selecting a Spring-backed profile. Use the configured Maven lifecycle for
 clean builds and integration checks.
 
-## Inspect the 0.7 model using the CLI or MCP
+## Inspect the model using the CLI or MCP
 
 Start with the [short model inspection guide](ai/inspect-model.md). The saved-source commands
 `vernac model list`, `vernac model describe` and `vernac model relationships` use the shared
@@ -70,7 +69,7 @@ workspace and the optional third argument selects the test profile (`domain`, `m
 {"command":"vernac","args":["mcp","/work/project","domain"]}
 ```
 
-Starting with Vernac 0.8, the harness can choose one role per MCP process. For example:
+The harness can choose one role per MCP process:
 
 ```json
 {"command":"vernac","args":["mcp","/work/project","domain","--agent-role","tester"]}

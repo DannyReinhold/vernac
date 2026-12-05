@@ -26,48 +26,10 @@ other AST and generator paths support only a subset of the grammar. Parser
 acceptance alone therefore does not close a row. Each executable acceptance
 fixture must go through its normal compiler, generator and runtime path.
 
-## Initial implementation
+## Java body migration
 
-Explicit `java { ... }` is accepted for inline behavior methods, execute
-bodies and service/adapter methods. This lets the migration writer emit
-the target spelling before the release switches unmarked bodies to Vernac.
-The compiler still accepts the 0.8.0 unmarked spelling during this transition.
-
-To preview the Java body migration for one file, run:
-
-```sh
-vernac migrate-java-bodies source.vernac > source.migrated.vernac
-```
-
-The command parses the file using the transitional grammar and writes the
-candidate source to standard output. It qualifies legacy Java method and
-execute bodies and marks legacy validation expressions as `require java (...)`, preserves already qualified bodies and delegates, and reports
-syntax errors with source locations. Keep the output path separate from the
-input path.
-
-For a workspace or several modules, provide the model source roots:
-
-```sh
-vernac migrate-java-bodies --preview module-a/src/main/vernac module-b/src/main/vernac
-```
-
-The preview is JSON containing `filesScanned` and an ordered `changes` list
-with each changed file's absolute path, original source, and migrated source.
-Overlapping roots are deduplicated. Syntax diagnostics across all scanned files
-prevent a partial preview. The command leaves the input files intact. Pass model
-source roots only, since scenario files use a separate grammar and have no Java
-bodies to qualify.
-
-Use `--apply` with the same roots after reviewing the preview. It recomputes
-the preview from disk, checks for intervening edits, and atomically replaces
-each changed file. Run it with a clean working tree and without concurrent
-editors. The batch is not a filesystem transaction. If a replacement fails,
-the command lists the completed replacements and can be rerun. Already
-qualified bodies and validations are unchanged on a second run.
-
-Use `--check` with the same model roots in CI to list files that still
-require Java markers. It exits with status 1 for pending changes or syntax
-diagnostics and status 0 once all input files are ready.
+The release CLI can qualify Java bodies and validation predicates in existing
+projects. See the [0.8.0 to 0.9.0 upgrade guide](../maintainers/upgrading-0.8-to-0.9.md).
 
 ## MVC baseline correction
 

@@ -1,11 +1,11 @@
 # Vernac language details and worked examples
 
-This is the detailed reference for the **Vernac 0.8.0 candidate**. Use the
+This is the detailed reference for the **Vernac 0.9.0**. Use the
 [AI quick reference](ai-language-reference.md) first. For native rules and shared
 scenario expressions, start with [the native behavior task](ai/native-behavior.md).
-Historical version labels identify when individual features were introduced.
 
-Prefer native `execute vernac`, `validates`, views and scenarios. Refer to
+Use bare Vernac bodies, native `validates` rules, views and scenarios.
+Select Java explicitly with `java { ... }` or `require java (...)` where supported. Refer to
 [Small wins](tutorials/spring-boot-starter.md) for an end-to-end native project.
 The Java sections specify framework wiring and extension contracts.
 
@@ -15,14 +15,13 @@ inside an endpoint without an `execute` clause. In both HTTP and MVC adapters,
 whole adapter. See the [HTTP access contract](contracts/inbound-http.md#endpoint-access-with-spring-security).
 
 Start with the [task index](ai-language-reference.md). Consult the relevant heading here for an exact
-language rule or a worked example. Multiple attached collections require 0.5.0 or later and HTTP
-inbound adapters require 0.3.0 or later. Match the documentation to the project's compiler/runtime.
+language rule or a worked example.
 For build commands, migrations and verification, use the [build reference](ai-tools-reference.md).
 
-In 0.6.0, `src/test/vernac` contains executable
-[suites and scenarios](tutorials/domain-scenarios.md) with the domain, MVC and PostgreSQL profiles.
+Keep executable
+[suites and scenarios](tutorials/domain-scenarios.md) in `src/test/vernac`. Select the domain, MVC or PostgreSQL profile.
 
-### Language changes in 0.5.4
+### Modeling capabilities
 
 - Use `unique LoginKey` on a required aggregate field to enforce uniqueness in
   PostgreSQL. Name inference still applies. See [supported field types and scope](contracts/aggregate-uniqueness.md).
@@ -188,20 +187,30 @@ are distinct and NaNs compare according to the wrapper equality contract.
 
 ## 6. Behavior, self, validation and optional arguments
 
-VO/enum/collection behavior:
+In a public value method, read a field with `self field` and send calls
+such as `self plus: amount`. In entity and aggregate methods, use `read` or
+`modify` and assign mutable fields with `self field = value.`.
+
+```vernac
+value Count(int) behavior {
+    public int plus(int amount) { return self intValue + amount. }
+};
+```
+
+Java-backed value, enum and collection behavior uses explicit blocks:
 
 ```text
 behavior {
     [java imports { fully.qualified.JavaType; ... }]
-    public Result operation(Type parameter) { Java statements }
+    public Result operation(Type parameter) java { Java statements }
     public Result operation(Type parameter) implemented by example.JavaClass;
-    private Result helper(Type parameter) { Java statements }
+    private Result helper(Type parameter) java { Java statements }
 }
 ```
 
 Entity/aggregate behavior replaces public with **read** or **modify**. Do not write
 `public modify`. Read gets a generated Read view; modify gets Access (Read + Write).
-A mutable field setter is `self.field(newValue)` inside modify; no public setter
+An explicit Java modify body uses `self.field(newValue)`. No public setter
 is generated on the entity. Read views are shallow: returned child entities remain
 ordinary objects. They are not a deep immutability/security mechanism.
 
@@ -244,8 +253,7 @@ input from an optional-result method; wrap the result explicitly.
 
 Prefer native validation before behavior, for example
 `validates { require self amount > 0 else NonPositiveAmount. }`.
-Use the Java-expression form `require java (condition, "message");` when extending
-an existing Java-backed model. Java conditions use explicit self getters. Operators
+Use `require java (condition, "message");` to opt in to a Java predicate. Java conditions use explicit self getters. Operators
 are `!`, `&&`, `||`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, calls,
 member access, literals and parentheses. Use parentheses for intended grouping.
 This is a limited expression grammar: no Java statement blocks, lambda/new/ternary
@@ -343,16 +351,18 @@ usecase Name(params) [returns Type | returns (resultFields)]
     [validates {...}]
 behavior {
     [java imports {...}]
-    execute java { Java statements }
+    execute { Vernac statements }
+    // OR execute java { Java statements }
     // OR execute implemented by example.JavaClass;
     [private helpers]
 }
 ```
 
 One execute, no repeated signature or public modifier. Omitted returns means void;
-`returns T?` means Optional<T>; tuple returns generate nested `Name.Result`, accessible
-as Result in the implementation. Return `Result.of(...)`, not tuple syntax. The
-record's optional components are Optional<T>; of accepts nullable T and has a
+`returns T?` means Optional<T> at the Java boundary. Native execute supports
+non-optional single results and compound results. Construct a native compound
+result with `Result field: value`, using each declared field in order. A Java
+body uses the generated `Result.of(...)` factory. The record's optional components are Optional<T>; of accepts nullable T and has a
 required-only overload (including of() for all-optional result tuples). Canonical
 record construction requires Optional components. Inputs/results cannot be raw
 scalars or mutable graphs. Wrap them in domain values.
@@ -367,9 +377,11 @@ Java application calls: `bean.execute(...)`. Do not construct Spring dependencie
 inside the Java body; rely on declared injection.
 
 Services: `service Name [uses ...] behavior { public T method(params)
-[validates {...}] { Java } }`. Public named operations, private helpers, no execute
-special case and no read/modify modifiers. Service self exposes dependencies,
-operations and emit. Per-operation validation self contains only input getters.
+[validates {...}] java { Java statements } }`. Public named operations, private helpers, no execute
+special case and no read/modify modifiers. A Java service body receives dependencies, operations and emit through `self`.
+Native operation preconditions can read inputs by name or through `self`, for
+example `validates { require !(title string isBlank) else BlankTitle. }`.
+The same syntax applies to use cases and public outbound adapter operations.
 Service methods can accept entities and aggregates and coordinate their behavior.
 Services do not open transactions. External method delegation is the same static
 self-first protocol. No custom service state or field-list constructor syntax.
@@ -410,7 +422,7 @@ adapter AdapterName implements PortName [uses ...] {
     behavior {
         [java imports {...}]
         [java uses { fully.qualified.JavaType dependency; ... }]
-        public ReturnType operation(params) { Java using self }
+        public ReturnType operation(params) java { Java using self }
         // OR public ReturnType operation(params) implemented by example.JavaClass;
         [private helpers]
     }
@@ -509,7 +521,7 @@ must match exactly. Paths are relative, without URL/query/fragment/..; runtime e
 values and retains the base URI path. No implicit enum/collection wire conversion.
 
 client names an injected HttpAdapterClient; base selects a URI configuration member
-(or legacy URI bean if no configuration member exists). Prefer configuration. Add
+(or a URI bean if no configuration member exists). Prefer configuration. Add
 matching vernac-runtime-http and provide its required client bean according to the
 application setup; do not assume a declaration alone supplies every Spring bean.
 
@@ -687,14 +699,13 @@ an exercise, never a real environment as a migration shortcut.
 
 ### 14.3 Unsupported assumptions
 
-Do NOT generate these as supported language:
+Unsupported constructs include:
 
-- `package` headers/overrides, Java imports at file scope, annotations on model fields.
-- Old `collection`, bare entity Java method blocks, `use`, magic load/save/emit statements.
+- `package` headers/overrides, Java imports at file scope and annotations on model fields.
 - `new Title(...)`, `Task.create(id, ...)`, implicit value(), ordinary VO asString().
 - Generic domain List/Map, built-ins as aggregate fields, aggregate-valued VO fields.
 - Unspecified public usecase methods, usecase Result inferred from Java, uses(...).
-- `permission`, `requires`, entitlement/quota/subscription declarations.
+- Built-in entitlement, quota and subscription declarations.
 - Module export declarations inside `.vernac` sources; exports belong in `.vmodule`.
 - Generated MCP/Kafka/RabbitMQ endpoints, automatic async ports.
 - Database rollback restoring object state or guaranteeing rollback of remote effects.
@@ -704,9 +715,7 @@ entity/aggregate/repository contracts can be published and imported. Persistent
 activation, coordinated migrations, module events and synchronous/deferred receivers
 are supported. See the module sections below for their exact syntax and limits.
 
-Obsolete entity/package/custom-repository productions have been removed from the
-0.3.0 compiler. Parsing still does not validate embedded Java: verify the current
-project compiler and generated API, not just syntax acceptance.
+Verify embedded Java with the project compiler and generated API.
 The compiler cleans up its owned generated Java sources, not arbitrary .class/.jar
 files; use Maven clean after removing types to eliminate stale bytecode.
 
@@ -973,7 +982,7 @@ Repository readers: [language reference](language-reference.md),
 [specifications](specification/index.md), [contracts](contracts/index.md),
 [tutorials](tutorials/index.md). Use these pages for narrower language and integration questions.
 
-## 22. HTTP inbound adapters (0.3.0)
+## 22. HTTP inbound adapters
 
 Implemented synchronous Spring MVC endpoints around existing usecases. Syntax:
 
@@ -1078,7 +1087,7 @@ response is not permission to repeat a command. Authentication, authorization,
 idempotency keys, OpenAPI, streaming and asynchronous transports are not generated
 by this syntax. Configure those concerns explicitly outside this initial slice.
 
-## 23. Offset and cursor pagination (0.4.0)
+## 23. Offset and cursor pagination
 
 Accepted repository syntax (Issues MUST be a declared list of Issue):
 
@@ -1202,7 +1211,7 @@ appear last in an adapter. The forms are exclusive per scope. Response-mapping f
 stay technical; policies never change transactions, retries or authentication.
 See the [normative inbound contract](contracts/inbound-http.md#declarative-inbound-error-policies-040).
 
-## Reusable type modules (0.4.0)
+## Reusable type modules
 
 A producer declares `vernac-module.vmodule` beside its POM, not below
 src/main/vernac. Its separate grammar is `module qualified.identifier { export
@@ -1231,19 +1240,19 @@ and adapter bindings are operational. Explicit `activate` entries register modul
 usecases, services, repositories, listeners and HTTP entrypoints, including required
 functional dependencies; persistent histories are coordinated before startup. See the [module contract](contracts/modules.md).
 
-### Export and implement a port across artifacts (0.4.0)
+### Export and implement a port across artifacts
 
 Contract-only modules can also export ports. Explicitly export every local type used
 in the port's public methods. Consumers import the port and its parameter/result
 values, then write `adapter Name implements ImportedPort { behavior { ... } }` using
 normal port/adapter syntax. The dependency supplies the original compiled interface.
 Adding a port operation requires implementation rebuilds. Contract metadata is now
-`module-contracts-9`; rebuild older development module artifacts. Outbound adapter publication and application bindings are supported as described below;
+`module-contracts-9`. Outbound adapter publication and application bindings are supported as described below;
 Persistent and nonpersistent functional activation are supported; module histories run
 in dependency order before the application history. Module event contracts, recorded payloads and synchronous/deferred
 receivers are supported. Inbound HTTP entrypoints are internal module components, enabled only through activation.
 
-### Select an exported adapter with Spring profiles (0.4.0)
+### Select an exported adapter with Spring profiles
 
 Modules may export outbound adapters that implement exported ports, including ports
 from other Maven dependencies. Their bodies are compiled only by their producer;
@@ -1268,7 +1277,7 @@ explicitly. Persistent and nonpersistent components support `activate`; the star
 coordinator runs required module histories before dependants and the application.
 Use `mvn clean install` with the current compiler to rebuild earlier metadata artifacts.
 
-### Activate nonpersistent module functions (0.4.0)
+### Activate nonpersistent module functions
 
 A module may export domain services and usecases in addition to values, ports and
 adapters. Export all local types used in public signatures and inline result fields.
@@ -1290,13 +1299,13 @@ executing usecases; REQUIRED calls join the current transaction. Module-owned en
 activated with coordinated migration histories. Module event contracts and synchronous/deferred receivers are supported; payload
 tables belong to producers and the shared delivery table belongs to the application. See [the executable functional model](tutorials/type-modules.md#activate-a-reusable-usecase-without-exposing-its-helpers).
 
-### Prepare a module migration bundle (0.4.0 foundation)
+### Prepare a module migration bundle
 
 The standalone Maven goal `vernac:module-persistence` packages an ordered, checksum-
 verified SQL/snapshot chain and expected schema beneath
 `META-INF/vernac/modules/<logical-module>/`. It does not apply SQL or enable persistent
 module exports. In projects with a `.vmodule`, schema/migration/check/compile goals
-now default SQL sources to `src/main/vernac-schema/migration`, outside ordinary Maven
+default SQL sources to `src/main/vernac-schema/migration`, outside ordinary Maven
 resources. Applications retain `src/main/resources/db/migration`. An explicit
 `vernac.migrations` override remains available.
 
@@ -1307,7 +1316,7 @@ activation coordinates verified histories at startup. Recorded module events and
 the shared delivery schema is generated only by the application.
 See [the persistence preparation contract](contracts/modules.md#module-persistence-bundle-preparation-current).
 
-### Persistent module contracts (0.4.0 foundation)
+### Persistent module contracts
 
 Entities, aggregates, their collections and repositories may be explicitly exported.
 Export all local ID, field and public signature types. Consumers use the compiled
@@ -1333,7 +1342,7 @@ changes, every owner embedding it MUST generate and review its own migration. Re
 dependants against the changed public contract; a required field needs an explicit
 backfill for existing rows. Importing a value alone does not activate its producer.
 
-### Exported events and module listeners (0.4.0)
+### Exported events and module listeners
 
 A module MAY export an `event` or `recorded event` and MUST explicitly export every local payload type
 in its public contract. Consumers import the original qualified event name, construct
@@ -1436,7 +1445,7 @@ for the API module and a real cross-module HTTP call.
   providers, distributed transactions and cross-artifact refactoring are separate work.
 
 
-### Ubiquitous-language terms (0.4.0)
+### Ubiquitous-language terms
 
 `term Name { description "Meaning."; example "A concrete case."; note "An exclusion."; }`
 is a top-level documentation declaration in an ordinary namespaced `.vernac` file.
@@ -1459,7 +1468,7 @@ is module-contracts-9; rebuild development producers and consumers. No LLM integ
 is implied. See [the term contract](contracts/ubiquitous-language.md) and
 [the tutorial](tutorials/ubiquitous-language.md).
 
-### Domain diagram tooling (0.4.0)
+### Domain diagram tooling
 
 `mvn vernac:diagram` exports every local namespace; `-Dvernac.diagramNamespace=example.orders`
 selects one. Output defaults to target/vernac-diagrams, with Markdown/Mermaid, .mmd,
@@ -1469,9 +1478,9 @@ IntelliJ's Show Domain Diagram action includes unsaved source snapshots and open
 enable its Mermaid preview extension if needed. No rendered image or live model explorer
 is implied. See [the diagram tutorial](tutorials/domain-diagrams.md).
 
-### Vernac source debugging (0.5.4 tooling)
+### Vernac source debugging
 
-The 0.5.4 plugin/compiler can map inline domain behavior breakpoints to original
+The plugin and compiler can map inline domain behavior breakpoints to original
 Vernac lines using build-owned metadata. Build with debug line/local-variable information
 and use matching source/generated/runtime artifacts. This is not new DSL syntax and
 does not imply full debugger coverage or hot swap. See the [prototype scope](development/vernac-debugger-prototype.md)
@@ -1482,7 +1491,7 @@ method scope (`self`, arguments and locals). Breakpoint logging and suspension a
 standard IntelliJ options; see the [debugger walkthrough](https://github.com/DannyReinhold/vernac/blob/main/examples/debugger/README.md)
 for Evaluate Expression, conditions and non-suspending logpoints.
 
-A guided [debugging tutorial](tutorials/debugging.md) covers the 0.5.4
+A guided [debugging tutorial](tutorials/debugging.md) covers the
 integration and states its exact coverage. Inline usecase execute blocks, domain service
 operations and their private helpers also have mappings. User-authored require rules
 on VOs, entities, aggregates, usecases and services map their opening require line to
@@ -1492,11 +1501,10 @@ is preserved. Inline outbound adapter methods/helpers, Java mapping bodies in bo
 directions, explicit declarative field assignments, inbound execute argument assignments
 and event require rules are also source mapped. Mapping frames expose `source`;
 inbound controllers retain their actual Java variables. Pure transport configuration
-has no artificial breakpoint. Adapter-method preconditions remain unsupported by the
-language contract. Debugging tooling does not
-change transaction, validation or asynchronous execution semantics.
+has no artificial breakpoint. Outbound adapter preconditions map to their
+Vernac require lines.
 
-Expression editing is separate from runtime evaluation. The 0.5.4
+Expression editing is separate from runtime evaluation. The IntelliJ
 plugin routes expression requests to the verified Java scope of their Vernac line
 to address red variables and missing Ctrl+Space completion. Core expression editing
 and adapter/mapping debugging have been confirmed in the installed IDE. Runtime
@@ -1510,7 +1518,7 @@ expressions. Normal stepping skips only verified pure facade reads, not modifica
 wrappers, validators or callbacks. Contributor mode restores raw Java views and disables
 this filter. Native tree/Watch/stepping acceptance is separate from the JVM inspector test.
 
-The 0.5.4 plugin also supplies native PSI references for declared Vernac
+The IntelliJ plugin also supplies native PSI references for declared Vernac
 types in DSL signatures/fields/imports/dependencies and repository aggregate targets.
 These use compiler namespace/import/export visibility and exact UTF-16 type-name
 ranges for native Ctrl-hover navigation feedback. Injected Java, strings and enum
@@ -1526,7 +1534,7 @@ unknown classes do not get guessed links. Java bodies retain injected-Java
 resolution. This editor support does not expand the permitted DSL type set or
 provide cross-language renaming.
 
-The 0.5.4 IntelliJ wizard can scaffold a Spring Boot Web Application with Thymeleaf,
+The IntelliJ wizard can scaffold a Spring Boot Web Application with Thymeleaf,
 PostgreSQL, local-profile Compose startup and matching initial SQL/schema history.
 It uses ordinary Vernac aggregates, paginated repositories and usecases, with a
 declarative inbound MVC adapter generating the controller and scoped error advice.
@@ -1539,9 +1547,9 @@ projects/checkouts, enable Maven Runner’s delegation setting explicitly; a nat
 IDE build alone does not invoke the Vernac Maven goal. This public starter includes CSRF but
 no authentication or tenant isolation. See the spring-boot-starter tutorial.
 
-## 0.5.0: server-rendered MVC adapters
+## Server-rendered MVC adapters
 
-Usecase-backed MVC was introduced in 0.5.0. Keep HTML rendering
+Keep HTML rendering
 in `inbound mvc` and JSON response DTOs in `inbound http`; do not mix their response
 clauses. Both invoke explicitly injected usecases using the same exact mapping rules.
 
@@ -1583,7 +1591,7 @@ value Title(String) validates {
     require java (!self.string().isBlank(), "A title is required.");
 };
 usecase PreviewTitle(Title) returns Title behavior {
-    execute java { return title; }
+    execute { return title. }
 }
 adapter PreviewWeb inbound mvc uses PreviewTitle {
     base "/preview";
@@ -1613,7 +1621,7 @@ Result or completed page. Void results omit `model`; optional results require
 `on absent render "missing" status 404;` (404/410 only). No JSON response mapping
 is required for a view.
 
-In Vernac 0.7.0, use `redirect detail { id <- result; };` for a typed redirect
+Use `redirect detail { id <- result; };` for a typed redirect
 to a named GET route. Qualify a destination in another adapter as `BoardPages.detail`.
 Bind `result.id` for a compound result or `path.id` to return to the current item.
 Supply query bindings the same way and add `htmx` to opt in to an `HX-Redirect` response.
