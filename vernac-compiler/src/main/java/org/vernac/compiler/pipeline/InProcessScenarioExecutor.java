@@ -15,6 +15,7 @@ import org.junit.platform.launcher.core.LauncherFactory;
 import org.vernac.compiler.ast.WebViewNode;
 import org.vernac.compiler.ast.SourceLocation;
 import org.vernac.compiler.debug.BehaviorSourceMap;
+import org.vernac.compiler.debug.JavaSourceDiagnostics;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.vernac.compiler.persistence.SchemaModel;
 import org.vernac.compiler.pipeline.ScenarioRunSession.Outcome;
@@ -200,36 +201,6 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
                           String origin, @JsonInclude(JsonInclude.Include.NON_NULL) SourceLocation location,
                           @JsonInclude(JsonInclude.Include.NON_NULL) SourceLocation end) { }
 
-    private record JavaOrigin(SourceLocation location, SourceLocation end) { }
-
-    private static JavaOrigin locateJavaError(Path root, String file, Diagnostic<? extends JavaFileObject> problem,
-                                             Path vernacRoot, BehaviorSourceMap sourceMap) {
-        var entries = sourceMap.entries().stream().filter(entry -> entry.javaFile().equals(file)
-                && entry.javaLine() == problem.getLineNumber()).distinct().toList();
-        if (entries.size() != 1) return new JavaOrigin(null, null);
-        var entry = entries.getFirst();
-        Path original = vernacRoot.resolve(entry.source());
-        try {
-            String text = Files.readString(original);
-            if (!BehaviorSourceMap.hash(text).equals(entry.sourceHash())) return new JavaOrigin(null, null);
-            String sourceLine = text.lines().toList().get(entry.sourceLine() - 1);
-            String javaLine = Files.readAllLines(root.resolve(file)).get(entry.javaLine() - 1);
-            String copied = javaLine.stripLeading();
-            long start = problem.getColumnNumber() - 1 - (javaLine.length() - copied.length());
-            if (!sourceLine.stripLeading().equals(copied) || start < 0 || start > copied.length())
-                return new JavaOrigin(new SourceLocation(original.toString(), entry.sourceLine(), 0), null);
-            int indent = sourceLine.length() - copied.length();
-            var location = new SourceLocation(original.toString(), entry.sourceLine(),
-                    sourceLine.codePointCount(0, indent + (int) start) + 1);
-            long end = start + (problem.getEndPosition() - problem.getPosition());
-            return new JavaOrigin(location, end > start && end <= copied.length()
-                    ? new SourceLocation(original.toString(), entry.sourceLine(),
-                            sourceLine.codePointCount(0, indent + (int) end) + 1) : null);
-        } catch (IOException | IndexOutOfBoundsException unavailable) {
-            return new JavaOrigin(null, null);
-        }
-    }
-
     static final class CompilationFailure extends IOException {
         private final List<JavaDiagnostic> diagnostics;
 
@@ -251,7 +222,8 @@ public final class InProcessScenarioExecutor implements ScenarioRunSession.Execu
                     .map(problem -> {
                         String file = problem.getSource() == null ? ""
                                 : root.relativize(Path.of(problem.getSource().toUri())).toString().replace(File.separatorChar, '/');
-                        var mapped = locateJavaError(root, file, problem, vernacRoot, sourceMap);
+                        var mapped = JavaSourceDiagnostics.locate(root, file, problem.getLineNumber(), problem.getColumnNumber(),
+                                problem.getEndPosition() - problem.getPosition(), vernacRoot, sourceMap);
                         return new JavaDiagnostic(file, problem.getLineNumber(), problem.getColumnNumber(),
                                 problem.getCode(), problem.getMessage(Locale.ROOT), file.isEmpty() ? "compiler" : "generated_java",
                                 mapped.location(), mapped.end());
