@@ -52,6 +52,44 @@ from the application root. The scenario proves that a rejected modification
 retains the previously accepted title. For a Spring usecase with fixtures, see
 [test a usecase with a fixture bean](test-usecase-fixtures.md).
 
+## Loops, local working values and private helpers
+
+Use `[condition] whileTrue: [ ... ].` or `whileFalse:` for loops that reevaluate
+a condition. Use `items do: [item | ... ].` to iterate a list, set or deque.
+Declare a local with `let mut` when you need to reassign it. A native private helper
+receives explicit arguments and is called with `helper method: value`.
+
+```vernac
+public String format(Labels labels) {
+    let queue = Deque of: String.
+    let seen = Map key: String value: boolean.
+    let output = TextBuffer empty.
+    labels do: [label |
+        let text = label text.
+        if !(seen includesKey: text) {
+            seen at: text put: true.
+            queue addLast: text.
+        }
+    ].
+    queue do: [text | output append: (helper decorate: text). ].
+    return output contents.
+}
+private String decorate(String text) {
+    return "[" + text + "]".
+}
+```
+
+This example assumes `value Label(String text) list Labels;` in the same model.
+Working values live inside the behavior and their update messages are statements.
+Use `match` with optional reads such as `queue first` or `seen at: text`.
+Use `0L` for a `long` bound and `startsWith:` or `matches:` for a String
+predicate. `matches:` requires a constant pattern and checks the whole string.
+
+For all selectors and collection contracts, see
+[Native behavior language](../development/behavior-language-decision.md).
+For changes that need a regenerated JVM bridge, see
+[Warm checks and incremental builds](../ai-tools-reference.md).
+
 ## Set or clear an optional field
 
 Within a `modify` behavior, assign a value or an optional expression of the

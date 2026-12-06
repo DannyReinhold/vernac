@@ -31,8 +31,14 @@ public final class NativeKeywordMessages {
                 java.util.regex.Pattern.compile(pattern);
                 return pattern;
             } catch (IllegalArgumentException failure) {
+                var at = literal.location();
+                var end = new org.vernac.compiler.ast.SourceLocation(at.sourceName(), at.line(),
+                        at.column() + literal.spelling().codePointCount(0, literal.spelling().length()));
+                String message = failure instanceof java.util.regex.PatternSyntaxException invalid
+                        ? invalid.getDescription() + (invalid.getIndex() < 0 ? "" : " at regex index " + invalid.getIndex())
+                        : failure.getMessage();
                 throw new SemanticValidationException(List.of(CompilerDiagnostic.error(
-                        argument.location(), "Invalid regular expression: " + failure.getMessage())));
+                        "vernac.native.regex", at, end, "Invalid regular expression: " + message)));
             }
         }
         throw new SemanticValidationException(List.of(CompilerDiagnostic.error(

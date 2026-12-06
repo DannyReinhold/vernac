@@ -89,6 +89,28 @@ class DevelopmentBundleCompilerTest {
         }
     }
 
+    @Test
+    void patchesLongLiteralsInsideKeywordLoopsWithoutRegeneratingTheJvmBridge() throws Exception {
+        String model = """
+                namespace proof;
+                value Counter(long start) behavior {
+                    public long count() {
+                        let mut total = self start.
+                        [total < 3000000002L] whileTrue: [
+                            total = total + 1L.
+                        ].
+                        return total.
+                    }
+                };
+                """;
+        var compiler = new DevelopmentBundleCompiler(root, Map.of(), List.of(), source(0, model));
+        var target = compiler.compile(source(1, model.replace("3000000002L", "3000000004L")));
+        assertEquals(READY, target.status());
+        assertEquals(1, target.bundle().orElseThrow().behaviors().size());
+        var changedSelector = compiler.compile(source(2, model.replace("whileTrue:", "whileFalse:")));
+        assertEquals(REBUILD_REQUIRED, changedSelector.status());
+    }
+
     private VersionedSources.Snapshot source(long revision, String text) {
         return new VersionedSources.Snapshot(revision, Map.of(root.resolve("proof/board.vernac"), text));
     }

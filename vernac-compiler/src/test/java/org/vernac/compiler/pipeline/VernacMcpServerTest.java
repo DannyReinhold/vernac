@@ -59,6 +59,12 @@ class VernacMcpServerTest {
                 resource.path("uri").asText().equals("vernac://docs/ai/native-behavior.md")));
         assertTrue(replies.get(4).at("/result/contents/0/text").asText().contains("Working on a Vernac application"));
         assertEquals(version, replies.get(5).at("/result/structuredContent/vernacVersion").asText());
+        var behaviorPage = exchange(server, """
+                {"jsonrpc":"2.0","id":"behavior","method":"resources/read","params":{"uri":"vernac://docs/ai/native-behavior.md"}}
+                """);
+        var behaviorText = behaviorPage.getFirst().at("/result/contents/0/text").asText();
+        for (String feature : List.of("whileTrue:", "Deque of:", "Map key:", "TextBuffer empty", "helper method:", "matches:"))
+            assertTrue(behaviorText.contains(feature), feature);
         var hit = replies.get(5).at("/result/structuredContent/matches/0/uri").asText();
         assertTrue(hit.contains("#"), hit);
         var section = exchange(server, JSON.writeValueAsString(java.util.Map.of("jsonrpc", "2.0", "id", "section",

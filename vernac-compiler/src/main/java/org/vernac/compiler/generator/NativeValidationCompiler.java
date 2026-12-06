@@ -53,7 +53,12 @@ public final class NativeValidationCompiler {
     public record Reference(SourceLocation source, int width, SourceLocation declaration) { }
 
     /** An empty argument list denotes a field or a single keyword part that already has arguments. */
-    public record Completion(String name, List<String> arguments, boolean keyword) { }
+    public record Completion(String name, List<String> arguments, boolean keyword,
+                             String snippet, boolean statement) {
+        public Completion(String name, List<String> arguments, boolean keyword) {
+            this(name, arguments, keyword, null, false);
+        }
+    }
 
     public record ModelRelation(TopLevelDefinition owner, String kind, SourceLocation target,
                                 SourceLocation source, String detail) { }
@@ -389,6 +394,10 @@ public final class NativeValidationCompiler {
                             ResolvedJavaTypes.javaType(type), setterValue);
                 }
                 case NativeStatement.Send send -> {
+                    if (send.expression() instanceof KeywordExpression.UnaryMessage unary && atCursor(unary.location()))
+                        completeReceiver(unary.receiver(), MethodNode.Mode.MODIFY);
+                    else if (send.expression() instanceof KeywordExpression.Message message)
+                        completeNativeSelector(message, MethodNode.Mode.MODIFY);
                     var work = workSend(send.expression());
                     if (work != null) yield CodeBlock.of("new $T<>($L)", NativeBehavior.Send.class, work.program());
                     if (!canModify)
@@ -396,7 +405,6 @@ public final class NativeValidationCompiler {
                     var command = switch (send.expression()) {
                         case KeywordExpression.Message message -> call(message, MethodNode.Mode.MODIFY);
                         case KeywordExpression.UnaryMessage message -> {
-                            if (atCursor(message.location())) completeReceiver(message.receiver(), MethodNode.Mode.MODIFY);
                             yield unaryCommand(message);
                         }
                         default -> throw error(at, "Expected a behavior message");
@@ -701,7 +709,7 @@ public final class NativeValidationCompiler {
                         && scopeFor(owner).resolve(name.name(), name.location()).type().isEmpty()) {
                     yield newWork(ResolvedType.WorkValue.Kind.TEXT, List.of());
                 }
-                var work = workRead(message.receiver(), message.selector(), List.of());
+                var work = workRead(message, message.receiver(), message.selector(), List.of());
                 if (work != null) yield work;
                 if (message.selector().equals("empty") && message.receiver() instanceof KeywordExpression.Name name
                         && !hasBinding(name.name()) && !name.name().equals("self")) {
@@ -802,8 +810,18 @@ public final class NativeValidationCompiler {
         var arguments = message.parts().stream().map(part -> {
             if (!(part.argument() instanceof KeywordExpression.Name name))
                 throw error(part.argument(), "Expected a modeled type name");
-            var type = scopeFor(owner).resolve(name.name(), name.location()).type()
-                    .orElseThrow(() -> error(name, "Unknown working value type '" + name.name() + "'"));
+            var scope = scopeFor(owner);
+            if (atCursor(name.location())) {
+                org.vernac.compiler.symbols.BuiltinTypes.names().forEach(type -> offer(nativeSelector(type)));
+                project.project().sources().stream().map(source -> source.unit().namespace()).distinct()
+                        .flatMap(namespace -> project.project().symbols().inNamespace(namespace).stream())
+                        .map(symbol -> symbol.identity().name()).distinct()
+                        .filter(type -> scope.resolve(type, name.location()).type().isPresent())
+                        .forEach(type -> offer(nativeSelector(type)));
+            }
+            var type = scope.resolve(name.name(), name.location()).type()
+                    .orElseThrow(() -> error(name, "Unknown working value type '" + name.name()
+                            + "'. Use a visible Vernac type such as String or long."));
             if (type instanceof ResolvedType.Declared declared)
                 reference(name.location(), name.name(), declared.symbol().location());
             return type;
@@ -819,7 +837,7 @@ public final class NativeValidationCompiler {
 
     private record WorkOperation(String method, List<ResolvedType> parameters, ResolvedType result, boolean optional) { }
 
-    private Typed workRead(KeywordExpression receiver, String selector, List<KeywordExpression> arguments) {
+    private Typed workRead(KeywordExpression source, KeywordExpression receiver, String selector, List<KeywordExpression> arguments) {
         var local = workReceiver(receiver);
         if (local == null || !(local.type() instanceof ResolvedType.WorkValue work)) return null;
         var element = work.arguments().isEmpty() ? null : work.arguments().getFirst();
@@ -846,7 +864,8 @@ public final class NativeValidationCompiler {
                 default -> null;
             };
         }
-        if (operation == null) throw error(receiver, "Unknown working value read selector '" + selector + "'");
+        if (operation == null) throw error(source, "Unknown read selector '" + selector
+                + "'. Available: " + supportedWorkSelectors(work.kind(), false));
         return workCall(local, operation, arguments);
     }
 
@@ -876,7 +895,8 @@ public final class NativeValidationCompiler {
             case TEXT -> selector.equals("append:") ? new WorkOperation("append",
                     List.of(new ResolvedType.Builtin(String.class)), BOOL, false) : null;
         };
-        if (operation == null) throw error(expression, "Unknown working value command selector '" + selector + "'");
+        if (operation == null) throw error(expression, "Unknown command selector '" + selector
+                + "'. Available: " + supportedWorkSelectors(work.kind(), true));
         var arguments = expression instanceof KeywordExpression.Message message
                 ? message.parts().stream().map(KeywordExpression.KeywordPart::argument).toList() : List.<KeywordExpression>of();
         return workCall(local, operation, arguments);
@@ -905,6 +925,7 @@ public final class NativeValidationCompiler {
 
     private Typed readMessage(KeywordExpression.Message message) {
         String selector = message.selector();
+        completeNativeSelector(message, MethodNode.Mode.READ);
         if (message.receiver() instanceof KeywordExpression.Name name && !hasBinding(name.name())) {
             var factory = NativeKeywordMessages.temporalFactory(name.name(), selector);
             if (factory != null) return temporalMessage(message, factory, null);
@@ -915,7 +936,7 @@ public final class NativeValidationCompiler {
                 if (constructor != null) return constructor;
             }
         }
-        var work = workRead(message.receiver(), selector, message.parts().stream().map(KeywordExpression.KeywordPart::argument).toList());
+        var work = workRead(message, message.receiver(), selector, message.parts().stream().map(KeywordExpression.KeywordPart::argument).toList());
         if (work != null) return work;
         if (selector.equals("by:")) {
             var receiver = scalarReceiver(message.receiver());
@@ -1640,7 +1661,117 @@ public final class NativeValidationCompiler {
                 .toList();
     }
 
+    private void completeNativeSelector(KeywordExpression.Message message, MethodNode.Mode effect) {
+        if (message.parts().stream().noneMatch(part -> atCursor(part.location()))) return;
+        for (var candidate : nativeSelectors(message.receiver(), effect)) {
+            var names = candidate.arguments();
+            for (int index = 0; index < Math.min(names.size(), message.parts().size()); index++) {
+                if (!atCursor(message.parts().get(index).location())) continue;
+                boolean matches = true;
+                for (int prefix = 0; prefix < index; prefix++) {
+                    if (!(prefix == 0 ? candidate.name() : names.get(prefix)).equals(message.parts().get(prefix).name()))
+                        matches = false;
+                }
+                if (matches) offer(new Completion(index == 0 ? candidate.name() : names.get(index), List.of(), true));
+            }
+        }
+    }
+
+    private static Completion nativeSelector(String name, String... arguments) {
+        return new Completion(name, List.of(arguments), arguments.length != 0);
+    }
+
+    private static Completion iterationCompletion() {
+        return new Completion("do", List.of(), true, "do: [${1:item} |\n    $0\n]", true);
+    }
+
+    private static String supportedWorkSelectors(ResolvedType.WorkValue.Kind kind, boolean command) {
+        return workSelectors(kind, command).stream()
+                .filter(item -> !item.statement())
+                .map(item -> item.keyword() ? item.name() + ":"
+                        + item.arguments().stream().skip(1).map(part -> part + ":").collect(java.util.stream.Collectors.joining())
+                        : item.name())
+                .collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    private static List<Completion> workSelectors(ResolvedType.WorkValue.Kind kind, boolean command) {
+        if (command) return switch (kind) {
+            case MAP -> List.of(nativeSelector("at", "key", "put"), nativeSelector("removeKey", "key"));
+            case DEQUE -> List.of(nativeSelector("addFirst", "element"), nativeSelector("addLast", "element"),
+                    nativeSelector("removeFirst"), nativeSelector("removeLast"), iterationCompletion());
+            case TEXT -> List.of(nativeSelector("append", "text"));
+        };
+        var result = new java.util.ArrayList<>(List.of(nativeSelector("size"), nativeSelector("isEmpty")));
+        result.addAll(switch (kind) {
+            case MAP -> List.of(nativeSelector("at", "key"), nativeSelector("includesKey", "key"), nativeSelector("keys"));
+            case DEQUE -> List.of(nativeSelector("first"), nativeSelector("last"), nativeSelector("includes", "element"));
+            case TEXT -> List.of(nativeSelector("contents"));
+        });
+        return result;
+    }
+
+    private List<Completion> nativeSelectors(KeywordExpression receiver, MethodNode.Mode effect) {
+        boolean command = effect == MethodNode.Mode.MODIFY;
+        if (receiver instanceof KeywordExpression.Name name && !hasBinding(name.name())) {
+            if (invocation && helperReceiver(name)) return methods(owner).stream()
+                    .filter(method -> method.accessModifier().equals("private"))
+                    .filter(method -> command == (project.typeOf(method.returnType()) instanceof ResolvedType.VoidReturn))
+                    .map(method -> nativeSelector(method.name(), method.parameters().stream().map(FieldNode::name).toArray(String[]::new)))
+                    .toList();
+            var modeled = scopeFor(owner).resolve(name.name(), name.location()).type().orElse(null);
+            if (!command && modeled instanceof ResolvedType.Declared declared
+                    && declared.symbol().kind() == TypeSymbol.Kind.COLLECTION) return List.of(nativeSelector("empty"));
+            if (!command && !(modeled instanceof ResolvedType.Declared)) return switch (name.name()) {
+                case "Map" -> invocation ? List.of(nativeSelector("key", "KeyType", "value")) : List.of();
+                case "Deque" -> invocation ? List.of(nativeSelector("of", "ElementType")) : List.of();
+                case "TextBuffer" -> invocation ? List.of(nativeSelector("empty")) : List.of();
+                case "LocalDate" -> List.of(nativeSelector("fromIso", "date"));
+                case "Duration" -> List.of(nativeSelector("ofDays", "days"));
+                default -> List.of();
+            };
+        }
+        try {
+            var value = scalarReceiver(receiver);
+            if (value == null) return List.of();
+            if (value.optional()) return command ? List.of() : List.of(nativeSelector("orReject", "code"));
+            if (value.type() instanceof ResolvedType.WorkValue work) return workSelectors(work.kind(), command);
+            if (NativeKeywordMessages.collectionElement(project, value.type()) != null) {
+                if (command) return List.of(iterationCompletion());
+                var collection = (ResolvedType.Declared) value.type();
+                var result = new java.util.ArrayList<>(List.of(nativeSelector("size"), nativeSelector("isEmpty"),
+                        nativeSelector("plus", "element"), nativeSelector("minus", "element"), nativeSelector("contains", "element"),
+                        new Completion("select", List.of(), true, "select: [${1:item} | ${0:predicate}]", false),
+                        new Completion("anySatisfy", List.of(), true, "anySatisfy: [${1:item} | ${0:predicate}]", false),
+                        new Completion("sumBy", List.of(), true, "sumBy: [${1:item} | ${0:amount}]", false),
+                        new Completion("collect", List.of("projection", "into"), true,
+                                "collect: [${1:item} | ${2:projection}] into: ${0:CollectionType}", false)));
+                if (NativeKeywordMessages.collectionDeclaration(project, collection).definition().kind()
+                        == CollectionDefinitionNode.Kind.LIST) result.add(nativeSelector("at", "index"));
+                return result;
+            }
+            if (command || !(value.type() instanceof ResolvedType.Builtin builtin)) return List.of();
+            if (builtin.javaType() == String.class)
+                return List.of(nativeSelector("isBlank"), nativeSelector("length"), nativeSelector("startsWith", "prefix"),
+                        nativeSelector("matches", "pattern"));
+            if (value.type().equals(INT) || value.type().equals(LONG)) return List.of(nativeSelector("asDecimal"));
+            if (value.type().equals(BOOL)) return List.of(nativeSelector("ifTrue", "onTrue", "ifFalse"));
+            if (value.type().equals(DECIMAL)) return List.of(nativeSelector("roundedTo", "scale", "mode"),
+                    nativeSelector("dividedBy", "divisor", "scale", "mode"));
+            if (builtin.javaType() == java.time.LocalDate.class)
+                return List.of(nativeSelector("isBefore", "date"), nativeSelector("isAfter", "date"),
+                        nativeSelector("plusDays", "days"), nativeSelector("daysUntil", "date"));
+            if (builtin.javaType() == java.time.Instant.class)
+                return List.of(nativeSelector("isBefore", "instant"), nativeSelector("isAfter", "instant"));
+            if (builtin.javaType() == java.time.Duration.class)
+                return List.of(nativeSelector("plus", "duration"), nativeSelector("minus", "duration"));
+        } catch (SemanticValidationException ignored) {
+            // The surrounding compiler probe can still resolve modeled members.
+        }
+        return List.of();
+    }
+
     private void completeReceiver(KeywordExpression receiver, MethodNode.Mode effect) {
+        nativeSelectors(receiver, effect).forEach(this::offer);
         if (effect == MethodNode.Mode.MODIFY && rowListParameter(receiver) != null)
             offer(new Completion("rejectRowsWhere", List.of("predicate"), true));
         if (receiver instanceof KeywordExpression.Name name) {
@@ -1872,6 +2003,10 @@ public final class NativeValidationCompiler {
             default -> {
                 var number = numericType(left.type());
                 require(expression.left(), left, number);
+                if (right.type().equals(INT) && number.equals(LONG)
+                        && expression.right() instanceof KeywordExpression.Literal literal
+                        && literal.kind() == KeywordExpression.Literal.Kind.INTEGER)
+                    throw error(literal, "Expected long for '" + op + "'. Write " + literal.spelling() + "L.");
                 require(expression.right(), right, number);
                 resultType = Set.of("<", ">", "<=", ">=").contains(op) ? BOOL : number;
             }

@@ -23,6 +23,12 @@ final class NativeBindingNavigation {
             ParserRuleContext declaration = switch (scope) {
                 case KeywordPrimaryContext primary -> child == primary.blockBody ? named(primary.blockBinding, name)
                         : child == primary.onPresent ? named(primary.binding, name) : null;
+                case NativeBehaviorStatementContext statement when statement.iterationBody.contains(enclosed) -> {
+                    var local = precedingLet(statement.iterationBody, child, name);
+                    yield local == null ? named(statement.loopElement, name) : local;
+                }
+                case NativeBehaviorStatementContext statement when statement.loopBody.contains(enclosed) ->
+                        precedingLet(statement.loopBody, child, name);
                 case NativeStatementBlockContext block -> precedingLet(block.nativeBehaviorStatement(), child, name);
                 case NativeBehaviorBodyContext body -> precedingLet(body.nativeBehaviorStatement(), child, name);
                 case BehaviorMethodContext method -> parameters(method.parameterList(), name);
@@ -46,6 +52,8 @@ final class NativeBindingNavigation {
         var start = context.getStart();
         var stop = context.getStop();
         if (start == null || stop == null || point < start.getStartIndex() || point > stop.getStopIndex()) return null;
+        if (context instanceof NativeBehaviorStatementContext statement && statement.localTarget != null
+                && contains(statement.localTarget, point)) return statement.localTarget;
         if (context instanceof KeywordPrimaryContext primary) {
             var name = primary.variableName();
             if (name != null && name != primary.binding && name != primary.blockBinding && contains(name, point)) return name;

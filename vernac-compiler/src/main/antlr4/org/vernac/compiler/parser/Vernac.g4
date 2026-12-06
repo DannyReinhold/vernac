@@ -182,7 +182,7 @@ nativeBehaviorStatement
     | 'if' condition=keywordExpression onTrue=nativeStatementBlock ('else' onFalse=nativeStatementBlock)?
     | '[' loopCondition=keywordExpression ']' loopSelector=('whileTrue' | 'whileFalse') ':'
       loopOpen='[' loopBody+=nativeBehaviorStatement* loopClose=']' '.'
-    | loopCollection=keywordDisjunction 'do' ':' '[' loopElement=variableName iterationPipe='|'
+    | loopCollection=keywordDisjunction iterationSelector='do' ':' '[' loopElement=variableName iterationPipe='|'
       iterationBody+=nativeBehaviorStatement* iterationClose=']' '.'
     | localTarget=variableName '=' localValue=keywordExpression '.'
     | receiver=variableName target=variableName '=' (cleared='absent' | assigned=keywordExpression) '.'

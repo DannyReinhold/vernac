@@ -263,9 +263,13 @@ public final class VernacScenarioCompiler {
         if (depth != 2) return new Completion(offset, List.of());
         var match = java.util.regex.Pattern.compile(
                 "(?s).*?\\b(invoke|request|action|redirect\\s+to|emitted|calls\\s+to|expect|equals|when)\\s+([\\p{javaJavaIdentifierPart}.]*)$").matcher(before.substring(start));
-        if (!match.matches()) return new Completion(offset, List.of());
-        String kind = match.group(1).replaceAll("\\s+", " ");
-        String prefix = match.group(2);
+        boolean ordinary = match.matches();
+        var predicate = java.util.regex.Pattern.compile(
+                "(?s)\\s*expect\\s*\\(\\s*(.*\\S)\\s+([\\p{javaJavaIdentifierPart}]*)$")
+                .matcher(before.substring(start));
+        if (!ordinary && !predicate.matches()) return new Completion(offset, List.of());
+        String kind = ordinary ? match.group(1).replaceAll("\\s+", " ") : "predicate";
+        String prefix = ordinary ? match.group(2) : predicate.group(2);
         int replacement = offset - prefix.length();
 
         try {
@@ -283,6 +287,7 @@ public final class VernacScenarioCompiler {
             var candidates = switch (kind) {
                 case "invoke", "request", "action", "redirect to", "emitted", "calls to" ->
                         scenario.completeDeclaration(kind, prefix, current);
+                case "predicate" -> scenario.completePredicate(predicate.group(1), current);
                 default -> scenario.completeFixture(kind, prefix, current);
             };
             return new Completion(replacement, candidates.stream().filter(name -> name.startsWith(prefix)).distinct().sorted().toList());
@@ -480,7 +485,7 @@ public final class VernacScenarioCompiler {
             return options;
         }
 
-        private List<String> completeFixture(String kind, String prefix, TestScenarioContext current) {
+        private Map<String, Expression> completionFixtures(TestScenarioContext current) {
             Map<String, Expression> fixtures = new HashMap<>();
             var scratch = MethodSpec.methodBuilder("bindings");
             for (var step : current.testStep()) {
@@ -490,6 +495,37 @@ public final class VernacScenarioCompiler {
                 else if (step.receiver != null) behavior(scratch, fixtures, step);
             }
 
+            return fixtures;
+        }
+
+        private List<String> completePredicate(String receiverText, TestScenarioContext current) {
+            var receiver = predicateExpression(new KeywordExpressionParser().parse(source, receiverText),
+                    completionFixtures(current));
+            if (receiver.optional()) return List.of();
+            if (receiver.type() instanceof ResolvedType.Builtin builtIn) {
+                var type = builtIn.javaType();
+                if (type == String.class) return List.of("isBlank", "length", "startsWith:", "matches:");
+                if (type == int.class || type == long.class) return List.of("asDecimal");
+                if (type == boolean.class) return List.of("ifTrue:");
+                if (type == java.math.BigDecimal.class) return List.of("roundedTo:", "dividedBy:");
+                if (type == java.time.Instant.class) return List.of("isBefore:", "isAfter:");
+                if (type == java.time.LocalDate.class) return List.of("isBefore:", "isAfter:", "plusDays:", "daysUntil:");
+                if (type == java.time.Duration.class) return List.of("plus:", "minus:");
+                return List.of();
+            }
+            if (NativeKeywordMessages.collectionElement(main, receiver.type()) != null) {
+                var candidates = new ArrayList<>(List.of("size", "isEmpty", "contains:", "plus:", "minus:",
+                        "select:", "sumBy:", "anySatisfy:", "collect:"));
+                if (NativeKeywordMessages.collectionDeclaration(main, (ResolvedType.Declared) receiver.type())
+                        .definition().kind() == org.vernac.compiler.ast.CollectionDefinitionNode.Kind.LIST)
+                    candidates.add("at:");
+                return candidates;
+            }
+            return fields(definition(receiver.type())).stream().map(FieldNode::name).toList();
+        }
+
+        private List<String> completeFixture(String kind, String prefix, TestScenarioContext current) {
+            var fixtures = completionFixtures(current);
             int lastDot = prefix.lastIndexOf('.');
             if (lastDot == -1) return List.copyOf(fixtures.keySet());
             String base = prefix.substring(0, lastDot);
