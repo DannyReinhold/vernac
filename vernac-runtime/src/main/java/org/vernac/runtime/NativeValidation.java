@@ -177,6 +177,12 @@ public final class NativeValidation {
         }
     }
 
+    public record RegexMatch<S>(Expression<S> receiver, java.util.regex.Pattern pattern) implements Expression<S> {
+        @Override public Object evaluate(S context) {
+            return pattern.matcher((String) receiver.evaluate(context)).matches();
+        }
+    }
+
     public record ToDecimal<S>(Expression<S> operand) implements Expression<S> {
         @Override public Object evaluate(S context) {
             var value = operand.evaluate(context);
@@ -336,6 +342,7 @@ public final class NativeValidation {
             default -> {
                 if (left instanceof BigDecimal a && right instanceof BigDecimal b) yield decimalOperation(operator, a, b);
                 if (left instanceof Long a && right instanceof Long b) yield longOperation(operator, a, b);
+                if (operator.equals("+") && left instanceof String a && right instanceof String b) yield a + b;
                 yield integerOperation(operator, left, right);
             }
         };

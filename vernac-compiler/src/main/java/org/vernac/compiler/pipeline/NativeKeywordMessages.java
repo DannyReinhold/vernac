@@ -19,6 +19,26 @@ import java.util.List;
 
 /** Selectors shared by the native expression compiler and scenario predicates. */
 public final class NativeKeywordMessages {
+    public static final String STARTS_WITH = "startsWith:";
+    public static final String MATCHES = "matches:";
+
+    public static String regexPattern(KeywordExpression argument) {
+        if (argument instanceof KeywordExpression.Literal literal
+                && literal.kind() == KeywordExpression.Literal.Kind.STRING) {
+            try {
+                String spelling = literal.spelling();
+                String pattern = spelling.substring(1, spelling.length() - 1).translateEscapes();
+                java.util.regex.Pattern.compile(pattern);
+                return pattern;
+            } catch (IllegalArgumentException failure) {
+                throw new SemanticValidationException(List.of(CompilerDiagnostic.error(
+                        argument.location(), "Invalid regular expression: " + failure.getMessage())));
+            }
+        }
+        throw new SemanticValidationException(List.of(CompilerDiagnostic.error(
+                argument.location(), "matches: requires a string literal pattern")));
+    }
+
     public static final String CONDITIONAL = "ifTrue:ifFalse:";
     public static final String ROUNDED = "roundedTo:mode:";
     public static final String DIVIDED = "dividedBy:scale:mode:";
@@ -54,6 +74,30 @@ public final class NativeKeywordMessages {
                     TemporalOperator.DURATION_MINUS, false));
 
     private NativeKeywordMessages() { }
+
+    public static final java.util.Set<String> COLLECTION_READS = java.util.Set.of("size", "isEmpty");
+
+    public record CollectionMessage(String method, ResolvedType argument, ResolvedType result) { }
+
+    public static CollectionMessage collectionOperation(String selector, ResolvedProject project,
+                                                         ResolvedType collection, ResolvedType.Declared element) {
+        return switch (selector) {
+            case "plus:" -> new CollectionMessage("plus", element, collection);
+            case "minus:" -> new CollectionMessage("minus", element, collection);
+            case "contains:" -> new CollectionMessage("contains", element, new ResolvedType.Builtin(boolean.class));
+            case "at:" -> collectionDeclaration(project, (ResolvedType.Declared) collection).definition().kind()
+                    == org.vernac.compiler.ast.CollectionDefinitionNode.Kind.LIST
+                    ? new CollectionMessage("get", new ResolvedType.Builtin(int.class), element) : null;
+            default -> null;
+        };
+    }
+
+    public static boolean isCollectionOperation(String selector) {
+        return switch (selector) {
+            case "plus:", "minus:", "contains:", "at:" -> true;
+            default -> false;
+        };
+    }
 
     public static boolean isCollectionSelector(String selector) {
         return selector.equals(SELECT) || selector.equals(COLLECT) || selector.equals(ANY) || selector.equals(SUM);

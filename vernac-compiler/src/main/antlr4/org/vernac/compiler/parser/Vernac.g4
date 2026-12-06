@@ -37,6 +37,10 @@ compilationUnit
     : namespaceDeclaration importDeclaration* topLevelDeclaration* EOF
     ;
 
+migrationCompilationUnit
+    : namespaceDeclaration importDeclaration* (testSuite+ | topLevelDeclaration*) EOF
+    ;
+
 testCompilationUnit
     : namespaceDeclaration importDeclaration* testSuite+ EOF
     ;
@@ -172,10 +176,13 @@ nativeBehaviorBody
 nativeStatementBlock : '{' nativeBehaviorStatement* '}' ;
 
 nativeBehaviorStatement
-    : 'let' local=variableName '=' initializer=keywordExpression '.'
+    : 'let' mutableLocal='mut'? local=variableName '=' initializer=keywordExpression '.'
     | 'require' predicate=keywordExpression 'else' rejection=typeName '.'
     | 'return' (absentResult='absent' | result=keywordExpression) '.'
     | 'if' condition=keywordExpression onTrue=nativeStatementBlock ('else' onFalse=nativeStatementBlock)?
+    | 'while' loopCondition=keywordExpression loopBody=nativeStatementBlock
+    | 'for' loopElement=variableName loopSeparator=IDENTIFIER {$loopSeparator.text.equals("in")}? loopCollection=keywordExpression iterationBody=nativeStatementBlock
+    | localTarget=variableName '=' localValue=keywordExpression '.'
     | receiver=variableName target=variableName '=' (cleared='absent' | assigned=keywordExpression) '.'
     | send=keywordExpression '.'
     ;

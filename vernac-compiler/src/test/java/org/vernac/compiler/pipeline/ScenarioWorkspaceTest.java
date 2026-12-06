@@ -93,6 +93,83 @@ class ScenarioWorkspaceTest {
     }
 
     @Test
+    void executesNativeLoopsAndStringRulesThroughTheScenarioRuntime() throws Exception {
+        var model = Path.of("src/main/vernac/app/labels.vernac");
+        var test = Path.of("src/test/vernac/app/labels-test.vernac");
+        var sources = """
+                namespace app;
+                value Label(String text) validates {
+                    require self text startsWith: "axmcp_" else InvalidPrefix.
+                    require self text matches: "axmcp_[a-z]+" else InvalidLabel.
+                } list Labels;
+                id CounterId;
+                aggregate Counter[CounterId]() behavior {
+                    read int total(Labels labels, int repeats) {
+                        let mut total = 0.
+                        for label in labels {
+                            let mut remaining = repeats.
+                            while remaining > 0 {
+                                total = total + label text length.
+                                remaining = remaining - 1.
+                            }
+                        }
+                        return total.
+                    }
+                    read int first(Labels labels) {
+                        for label in labels { return label text length. }
+                        return 0.
+                    }
+                    read String concatenate(Labels labels) {
+                        let mut queue = Labels empty.
+                        for label in labels { queue = queue plus: label. }
+                        let mut output = "".
+                        while !(queue isEmpty) {
+                            let head = queue at: 0.
+                            output = output + head text.
+                            queue = queue minus: head.
+                        }
+                        return output.
+                    }
+                };
+                """;
+        var scenarios = """
+                namespace app;
+                suite LabelsCheck {
+                    scenario loops {
+                        given counter = Counter();
+                        given labels = Labels(Label("axmcp_a"), Label("axmcp_bc"));
+                        given empty = Labels();
+                        expect ((counter total: labels repeats: 2) == 30);
+                        expect ((counter total: labels repeats: 0) == 0);
+                        expect ((counter first: labels) == 7);
+                        expect ((counter first: empty) == 0);
+                        expect ((counter concatenate: labels) == "axmcp_aaxmcp_bc");
+                        expect ((labels at: 1) text == "axmcp_bc");
+                        expect (labels contains: (labels at: 0));
+                        expect ((Labels empty) size == 0);
+                        expect ("axmcp_one" startsWith: "axmcp_");
+                        expect ("axmcp_one" matches: "axmcp_[a-z]+");
+                        expect (!("invalid axmcp_one" matches: "axmcp_[a-z]+"));
+                        expect Label("bad_one") is invalid;
+                        expect Label("axmcp_123") is invalid;
+                    }
+                }
+                """;
+        var classpath = Arrays.stream(System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator)))
+                .map(Path::of).toList();
+        var workspace = new ScenarioWorkspace(root, Map.of(model, sources, test, scenarios),
+                Map.of(), List.of(), new InProcessScenarioExecutor(classpath), "domain");
+        assertEquals(Map.of("app.LabelsCheck.loops", ScenarioRunSession.Outcome.PASSED),
+                workspace.runScenario(0, "app.LabelsCheck.loops").outcomes());
+        var failure = assertThrows(org.vernac.compiler.analyzer.SemanticValidationException.class,
+                () -> new VernacCompiler().compileSource(sources.replace("axmcp_[a-z]+", "[")));
+        assertTrue(failure.diagnostics().stream().anyMatch(d -> d.message().contains("Invalid regular expression")));
+        var immutable = assertThrows(org.vernac.compiler.analyzer.SemanticValidationException.class,
+                () -> new VernacCompiler().compileSource(sources.replace("let mut total", "let total")));
+        assertTrue(immutable.diagnostics().stream().anyMatch(d -> d.message().contains("requires a mutable local")));
+    }
+
+    @Test
     void separatesClientEditsAndExecutionBaselinesFromTheSharedRevision() throws Exception {
         var model = Path.of("src/main/vernac/app/model.vernac");
         var test = Path.of("src/test/vernac/app/checks.vernac");

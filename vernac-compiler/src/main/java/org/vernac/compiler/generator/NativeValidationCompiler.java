@@ -327,8 +327,41 @@ public final class NativeValidationCompiler {
                     if (value.type() instanceof ResolvedType.VoidReturn)
                         throw error(let.value(), "A local binding requires a value");
                     int slot = locals.size();
-                    locals.add(new LocalSlot(let.name().name(), value.type(), value.optional()));
+                    locals.add(new LocalSlot(let.name().name(), value.type(), value.optional(), let.mutable()));
                     yield CodeBlock.of("new $T<>($L, $L)", NativeBehavior.Bind.class, slot, value.program());
+                }
+                case NativeStatement.SetLocal assignment -> {
+                    int slot = 0;
+                    while (slot < locals.size() && !locals.get(slot).name().equals(assignment.target().name())) slot++;
+                    if (slot == locals.size() || !locals.get(slot).mutable())
+                        throw error(at, "Assignment requires a mutable local declared with 'let mut'");
+                    var local = locals.get(slot);
+                    var value = resolve(assignment.value());
+                    if (!local.type().equals(value.type()) || local.optional() != value.optional())
+                        throw error(assignment.value(), "Assignment must preserve the local's type and optionality");
+                    yield CodeBlock.of("new $T<>($L, $L)", NativeBehavior.Bind.class, slot, value.program());
+                }
+                case NativeStatement.While loop -> {
+                    var condition = compile(loop.condition());
+                    var block = compileBranch(loop.body(), canModify, returns, optionalResult, compoundResult);
+                    localCount = Math.max(localCount, block.localCount());
+                    yield CodeBlock.of("new $T<>($L, $T.of($L))", NativeBehavior.While.class, condition,
+                            List.class, CodeBlock.join(block.instructions(), ",\n"));
+                }
+                case NativeStatement.ForEach loop -> {
+                    var collection = resolve(loop.collection());
+                    var element = NativeKeywordMessages.collectionElement(project, collection.type());
+                    if (collection.optional() || element == null)
+                        throw error(loop.collection(), "for requires a non-optional declared list or set");
+                    checkBindingName(loop.element());
+                    var loopLocals = new java.util.ArrayList<>(locals);
+                    int slot = loopLocals.size();
+                    loopLocals.add(new LocalSlot(loop.element().name(), element, false, false));
+                    var block = nested(bindings, loopLocals)
+                            .compileBlock(loop.body(), canModify, returns, optionalResult, compoundResult);
+                    localCount = Math.max(localCount, block.localCount());
+                    yield CodeBlock.of("new $T<>($L, $L, $T.of($L))", NativeBehavior.ForEach.class, slot,
+                            collection.program(), List.class, CodeBlock.join(block.instructions(), ",\n"));
                 }
                 case NativeStatement.Require rule -> CodeBlock.of("new $T<>($L, $S)", NativeBehavior.Require.class,
                         compile(rule.predicate()), rule.rejection());
@@ -659,6 +692,24 @@ public final class NativeValidationCompiler {
                 var constant = computedMapping == null || !(message.receiver() instanceof KeywordExpression.Name root && root.name().equals("source"))
                         ? enumConstant(message) : null;
                 if (constant != null) yield constant;
+                if (message.selector().equals("empty") && message.receiver() instanceof KeywordExpression.Name name
+                        && !hasBinding(name.name()) && !name.name().equals("self")) {
+                    var type = scopeFor(owner).resolve(name.name(), name.location()).type().orElse(null);
+                    if (type instanceof ResolvedType.Declared declared
+                            && declared.symbol().kind() == TypeSymbol.Kind.COLLECTION) {
+                        reference(name.location(), name.name(), declared.symbol().location());
+                        yield callProgram(List.of(), CodeBlock.of("$T.empty()", ResolvedJavaTypes.javaType(type)), type, false);
+                    }
+                }
+                if (NativeKeywordMessages.COLLECTION_READS.contains(message.selector())) {
+                    var receiver = scalarReceiver(message.receiver());
+                    if (receiver != null && NativeKeywordMessages.collectionElement(project, receiver.type()) != null) {
+                        if (receiver.optional()) throw error(message.receiver(), "Match the optional collection before reading it");
+                        yield callProgram(List.of(receiver.program()), CodeBlock.of("(($T) values.get(0)).$N()",
+                                ResolvedJavaTypes.javaType(receiver.type()), message.selector()),
+                                message.selector().equals("size") ? INT : BOOL, false);
+                    }
+                }
                 if (message.selector().equals(NativeKeywordMessages.AS_DECIMAL)) {
                     var operand = scalarReceiver(message.receiver());
                     if (operand != null && (operand.type().equals(INT) || operand.type().equals(LONG))) {
@@ -772,15 +823,43 @@ public final class NativeValidationCompiler {
             if (receiver != null && receiver.type() instanceof ResolvedType.Page page)
                 return pageProjection(message, receiver, page);
         }
+        if (selector.equals(NativeKeywordMessages.STARTS_WITH) || selector.equals(NativeKeywordMessages.MATCHES)) {
+            var receiver = scalarReceiver(message.receiver());
+            var stringType = new ResolvedType.Builtin(String.class);
+            if (receiver != null && receiver.type().equals(stringType)) {
+                require(message.receiver(), receiver, stringType);
+                var argument = message.parts().getFirst().argument();
+                if (selector.equals(NativeKeywordMessages.MATCHES)) {
+                    String pattern = NativeKeywordMessages.regexPattern(argument);
+                    return new Typed(CodeBlock.of("new $T<>($L, $T.compile($S))",
+                            NativeValidation.RegexMatch.class, receiver.program(), java.util.regex.Pattern.class, pattern),
+                            BOOL, false);
+                }
+                return callProgram(List.of(receiver.program(), compileValue(argument, stringType)),
+                        CodeBlock.of("(($T) values.get(0)).startsWith(($T) values.get(1))", String.class, String.class),
+                        BOOL, false);
+            }
+        }
         boolean conditional = selector.equals(NativeKeywordMessages.CONDITIONAL);
         boolean round = selector.equals(NativeKeywordMessages.ROUNDED);
         boolean divide = selector.equals(NativeKeywordMessages.DIVIDED);
         if (conditional || round || divide || NativeKeywordMessages.isTemporalSelector(selector)
-                || NativeKeywordMessages.isCollectionSelector(selector)) {
+                || NativeKeywordMessages.isCollectionSelector(selector) || NativeKeywordMessages.isCollectionOperation(selector)) {
             var receiver = scalarReceiver(message.receiver());
-            if (receiver != null && NativeKeywordMessages.isCollectionSelector(selector)) {
+            if (receiver != null && (NativeKeywordMessages.isCollectionSelector(selector)
+                    || NativeKeywordMessages.isCollectionOperation(selector))) {
                 var element = NativeKeywordMessages.collectionElement(project, receiver.type());
-                if (element != null) return collectionMessage(message, receiver, element);
+                if (element != null) {
+                    if (NativeKeywordMessages.isCollectionSelector(selector)) return collectionMessage(message, receiver, element);
+                    var operation = NativeKeywordMessages.collectionOperation(selector, project, receiver.type(), element);
+                    if (operation == null) throw error(message, "This operation requires a declared list");
+                    if (receiver.optional()) throw error(message.receiver(), "Match the optional collection before reading it");
+                    var argument = compileValue(message.parts().getFirst().argument(), operation.argument());
+                    return callProgram(List.of(receiver.program(), argument),
+                            CodeBlock.of("(($T) values.get(0)).$N(($T) values.get(1))",
+                                    ResolvedJavaTypes.javaType(receiver.type()), operation.method(),
+                                    ResolvedJavaTypes.javaType(operation.argument())), operation.result(), false);
+                }
             }
             if (receiver != null && receiver.type() instanceof ResolvedType.Builtin builtin) {
                 var operation = NativeKeywordMessages.temporalInstance(builtin.javaType(), selector);
@@ -928,7 +1007,7 @@ public final class NativeValidationCompiler {
 
     private record Binding(String name, ResolvedType type) { }
 
-    private record LocalSlot(String name, ResolvedType type, boolean optional) { }
+    private record LocalSlot(String name, ResolvedType type, boolean optional, boolean mutable) { }
 
     private record Local(CodeBlock code, ResolvedType type, boolean optional) { }
 
@@ -1646,6 +1725,13 @@ public final class NativeValidationCompiler {
             throw error(expression, "Match PATCH intent before comparing or transforming values");
         String op = expression.operator();
         ResolvedType resultType;
+        var stringType = new ResolvedType.Builtin(String.class);
+        if (op.equals("+") && left.type().equals(stringType)) {
+            require(expression.left(), left, stringType);
+            require(expression.right(), right, stringType);
+            return new Typed(CodeBlock.of("$T.binary($S, $L, $L)", NativeValidation.class,
+                    op, left.program(), right.program()), stringType, false);
+        }
         switch (op) {
             case "==", "!=" -> {
                 if (!left.type().equals(right.type()) || left.optional() != right.optional())

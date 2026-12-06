@@ -163,6 +163,40 @@ let taxable = lines select: [line | line taxable && line amount >= threshold].
 return taxable sumBy: [line | line amount].
 ```
 
+String expressions support concatenation with `+`, prefix checks with `startsWith:` and
+whole-string regular expression matching with `matches:`. The latter accepts a string
+literal, checked by the compiler using Java regular expression syntax. The same operations
+are available in scenario predicates.
+
+```vernac
+require self text startsWith: "axmcp_" else InvalidPrefix.
+require self text matches: "axmcp_[a-z]+" else InvalidCode.
+```
+
+Native bodies can use `let mut name = value.` to declare a mutable local.
+`name = nextValue.` preserves the inferred type and optionality. Plain `let` is immutable.
+`while condition { ... }` reevaluates its Boolean condition before each iteration.
+`for item in items { ... }` evaluates a named list or set expression once and visits its
+elements in iteration order. Each loop has a block scope. A return inside a loop returns from
+the enclosing behavior.
+
+Named collections expose `CollectionName empty`, `size`, `isEmpty`, `contains:`,
+`plus:` and `minus:`. Named lists also support zero-based `at:`. `plus:` and `minus:`
+return a new collection value, so a mutable local can hold a work queue without exposing
+mutable collection structure. Collection predicates and projections still use expression blocks.
+
+```vernac
+let mut pending = Labels empty.
+for label in labels { pending = pending plus: label. }
+let mut result = "".
+while !(pending isEmpty) {
+    let next = pending at: 0.
+    result = result + next text.
+    pending = pending minus: next.
+}
+return result.
+```
+
 Use `if` in a native body to choose a block of statements. The condition must be a non-optional
 Boolean. The runtime evaluates it once and runs only the selected block. Locals declared in a
 branch end at the closing brace. Read behaviors keep their existing effect restrictions, and

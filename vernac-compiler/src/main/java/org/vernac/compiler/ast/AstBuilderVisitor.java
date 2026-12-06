@@ -243,7 +243,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         for (var statement : contexts) {
             if (statement.local != null) {
                 var name = new KeywordExpression.Name(toLocation(statement.local), statement.local.getText());
-                statements.add(new NativeStatement.Let(name, keyword(statement.initializer)));
+                statements.add(new NativeStatement.Let(name, keyword(statement.initializer), statement.mutableLocal != null));
             } else if (statement.predicate != null) {
                 statements.add(new NativeStatement.Require(toLocation(statement), keyword(statement.predicate),
                         extractRawSource(statement.predicate), statement.rejection.getText()));
@@ -257,6 +257,16 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 statements.add(new NativeStatement.Branch(toLocation(statement), keyword(statement.condition),
                         nativeStatements(statement.onTrue.nativeBehaviorStatement()),
                         statement.onFalse == null ? List.of() : nativeStatements(statement.onFalse.nativeBehaviorStatement())));
+            } else if (statement.loopCondition != null) {
+                statements.add(new NativeStatement.While(toLocation(statement), keyword(statement.loopCondition),
+                        nativeStatements(statement.loopBody.nativeBehaviorStatement())));
+            } else if (statement.loopCollection != null) {
+                var element = new KeywordExpression.Name(toLocation(statement.loopElement), statement.loopElement.getText());
+                statements.add(new NativeStatement.ForEach(toLocation(statement), element, keyword(statement.loopCollection),
+                        nativeStatements(statement.iterationBody.nativeBehaviorStatement())));
+            } else if (statement.localTarget != null) {
+                var target = new KeywordExpression.Name(toLocation(statement.localTarget), statement.localTarget.getText());
+                statements.add(new NativeStatement.SetLocal(target, keyword(statement.localValue)));
             } else if (statement.send != null) {
                 statements.add(new NativeStatement.Send(keyword(statement.send)));
             } else {

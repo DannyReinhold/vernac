@@ -115,7 +115,7 @@ have their own operation contract.
 | `int`, `long` | `42`, `42L` | Same-type arithmetic and ordering, unary minus, `sumBy:`, `asDecimal` |
 | `BigDecimal` | `42.0` | Arithmetic, ordering, unary minus, `sumBy:`, explicit rounding |
 | `boolean` | `true`, `false` | Negation, short-circuit conjunction and disjunction, `ifTrue:ifFalse:` |
-| `String` | `"text"` | `isBlank`, `length` |
+| `String` | `"text"` | Concatenation, `isBlank`, `length`, `startsWith:`, `matches:` |
 | `Instant`, `LocalDate` | `LocalDate fromIso:` constructs a date | `isBefore:`, `isAfter:` with two values of the same type |
 
 Equality and inequality require the same type and optionality. For the remaining

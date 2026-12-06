@@ -15,7 +15,7 @@ public final class NativeBehavior {
 
     private NativeBehavior() { }
 
-    public sealed interface Step<S> permits Bind, Require, Assign, Send, Return, Branch { }
+    public sealed interface Step<S> permits Bind, Require, Assign, Send, Return, Branch, While, ForEach { }
 
     public record Bind<S>(int slot, Expression<Invocation<S>> expression) implements Step<S> { }
 
@@ -33,6 +33,14 @@ public final class NativeBehavior {
             onTrue = List.copyOf(onTrue);
             onFalse = List.copyOf(onFalse);
         }
+    }
+
+    public record While<S>(Expression<Invocation<S>> condition, List<Step<S>> body) implements Step<S> {
+        public While { body = List.copyOf(body); }
+    }
+
+    public record ForEach<S>(int slot, Expression<Invocation<S>> collection, List<Step<S>> body) implements Step<S> {
+        public ForEach { body = List.copyOf(body); }
     }
 
     public record Program<S>(int formatVersion, int localCount, List<Step<S>> steps) {
@@ -79,6 +87,23 @@ public final class NativeBehavior {
                     case Send<S> send -> send.expression().evaluate(invocation);
                     case Return<S> result -> {
                         return result.expression().evaluate(invocation);
+                    }
+                    case While<S> loop -> {
+                        while ((boolean) loop.condition().evaluate(invocation)) {
+                            descend = true;
+                            var result = executeSteps(loop.body(), invocation, implementation, program, prefix + index + "/loop/");
+                            if (result != CONTINUE) return result;
+                            descend = false;
+                        }
+                    }
+                    case ForEach<S> loop -> {
+                        for (var element : (Iterable<?>) loop.collection().evaluate(invocation)) {
+                            invocation.bind(loop.slot(), element);
+                            descend = true;
+                            var result = executeSteps(loop.body(), invocation, implementation, program, prefix + index + "/loop/");
+                            if (result != CONTINUE) return result;
+                            descend = false;
+                        }
                     }
                     case Branch<S> branch -> {
                         boolean condition = (boolean) branch.condition().evaluate(invocation);

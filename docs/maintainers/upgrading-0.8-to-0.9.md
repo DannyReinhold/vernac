@@ -63,6 +63,9 @@ vernac migrate-java-bodies --apply src/main/vernac
 vernac migrate-java-bodies --check src/main/vernac
 ```
 
+From 1.0, migration roots may also contain scenario files. The migrator parses
+these files and preserves their contents.
+
 Preview reports the absolute path and both versions of every changed file as JSON.
 Inspect the preview before applying. Apply recomputes the changes, checks for
 intervening edits and replaces each changed file atomically. Use a clean working

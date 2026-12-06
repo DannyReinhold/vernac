@@ -170,6 +170,10 @@ final class ModelInspection {
             if (statement instanceof NativeStatement.Require rule) {
                 String id = addRule(owner, "guard", "behavior", operation, rule.condition(), "", rule.rejection(), rule.source());
                 members.get(id).details().put("branches", branches);
+            } else if (statement instanceof NativeStatement.While loop) {
+                indexGuards(owner, operation, loop.body(), branchPath(branches, new GuardBranch("while", position(loop.location()))));
+            } else if (statement instanceof NativeStatement.ForEach loop) {
+                indexGuards(owner, operation, loop.body(), branchPath(branches, new GuardBranch("for", position(loop.location()))));
             } else if (statement instanceof NativeStatement.Branch branch) {
                 indexGuards(owner, operation, branch.onTrue(), branchPath(branches, new GuardBranch("then", position(branch.location()))));
                 indexGuards(owner, operation, branch.onFalse(), branchPath(branches, new GuardBranch("else", position(branch.location()))));
