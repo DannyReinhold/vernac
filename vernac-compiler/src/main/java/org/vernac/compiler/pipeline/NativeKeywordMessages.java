@@ -13,6 +13,7 @@ import org.vernac.runtime.NativeValidation.TemporalOperator;
 
 import java.math.RoundingMode;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -37,6 +38,14 @@ public final class NativeKeywordMessages {
                     TemporalOperator.DATE_PLUS_DAYS, false),
             new TemporalMessage(LocalDate.class, "daysUntil:", LocalDate.class, int.class,
                     TemporalOperator.DATE_DAYS_UNTIL, false),
+            new TemporalMessage(LocalDate.class, "isBefore:", LocalDate.class, boolean.class,
+                    TemporalOperator.DATE_BEFORE, false),
+            new TemporalMessage(LocalDate.class, "isAfter:", LocalDate.class, boolean.class,
+                    TemporalOperator.DATE_AFTER, false),
+            new TemporalMessage(Instant.class, "isBefore:", Instant.class, boolean.class,
+                    TemporalOperator.INSTANT_BEFORE, false),
+            new TemporalMessage(Instant.class, "isAfter:", Instant.class, boolean.class,
+                    TemporalOperator.INSTANT_AFTER, false),
             new TemporalMessage(Duration.class, "ofDays:", int.class, Duration.class,
                     TemporalOperator.DURATION_OF_DAYS, true),
             new TemporalMessage(Duration.class, "plus:", Duration.class, Duration.class,

@@ -180,6 +180,7 @@ public final class NativeBehaviorSourceMaps {
                 yield new NativeBehaviorExpression.Literal(switch (literal.kind()) {
                     case BOOLEAN -> Boolean.parseBoolean(literal.spelling());
                     case INTEGER -> Integer.parseInt(literal.spelling());
+                    case LONG -> Long.parseLong(literal.spelling(), 0, literal.spelling().length() - 1, 10);
                     case DECIMAL -> new BigDecimal(literal.spelling());
                     case STRING -> literal.spelling().substring(1, literal.spelling().length() - 1).translateEscapes();
                 });

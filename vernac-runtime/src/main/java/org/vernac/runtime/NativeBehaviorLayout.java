@@ -16,7 +16,7 @@ import org.vernac.runtime.NativeBehavior.Step;
 
 /** Versioned statement layout, linked to generated JVM bindings by slot. */
 public final class NativeBehaviorLayout {
-    private static final int VERSION = 3;
+    private static final int VERSION = 4;
     private static final List<Kind> KINDS = List.of(Kind.values());
 
     private NativeBehaviorLayout() { }

@@ -10,7 +10,7 @@ public sealed interface KeywordExpression extends AstNode {
     record Name(SourceLocation location, String name) implements KeywordExpression { }
 
     record Literal(SourceLocation location, Kind kind, String spelling) implements KeywordExpression {
-        public enum Kind { STRING, INTEGER, DECIMAL, BOOLEAN }
+        public enum Kind { STRING, INTEGER, LONG, DECIMAL, BOOLEAN }
     }
 
     record Prefix(SourceLocation location, String operator, KeywordExpression operand)

@@ -117,7 +117,10 @@ read BigDecimal totalFor(BigDecimal quantity, BigDecimal discount) vernac {
 }
 ```
 
-An `int` can enter a decimal calculation explicitly with `asDecimal`. Use
+Native integral expressions support `int` and `long`. A `long` literal uses the `L` suffix,
+for example `3000000000L` or `-9223372036854775808L`. Integral binary operators require operands
+of the same type. Arithmetic and unary minus preserve that type and use JVM integral overflow
+semantics. An `int` or `long` can enter a decimal calculation explicitly with `asDecimal`. Use
 `roundedTo:mode:` with an integer scale and a `RoundingMode` constant to round a result. Use
 `dividedBy:scale:mode:` when the quotient needs rounding. These selectors are available
 in behavior expressions, validations and scenario predicates.
@@ -140,7 +143,8 @@ can be used as a local value, a message argument, a validation result or a retur
 Use `LocalDate fromIso:` to parse a calendar date, `plusDays:` to move a calendar deadline, and
 `daysUntil:` to calculate the signed distance in days as an `int`. For elapsed time, construct a
 `Duration` with `ofDays:` and combine durations with `plus:` or `minus:`. A day in a `Duration`
-is 24 hours. A `LocalDate` carries no time zone.
+is 24 hours. A `LocalDate` carries no time zone. Use `isBefore:` and `isAfter:` with two
+`LocalDate` values or two `Instant` values. Both return false for equal operands.
 
 ```vernac
 let issued = LocalDate fromIso: "2024-02-28".
@@ -150,7 +154,7 @@ require (issued daysUntil: due) == 30 else InvalidTerms.
 
 Declared domain lists and sets support `select:`, `sumBy:` and `anySatisfy:` with a typed expression
 block. The binding before `|` names the current element and is scoped to the block. `select:` keeps
-the declared collection type. `sumBy:` accepts an `int` or `BigDecimal` result and uses zero for an
+the declared collection type. `sumBy:` accepts an `int`, `long` or `BigDecimal` result and uses zero of that type for an
 empty collection. `anySatisfy:` stops at the first matching element. The filtering and matching blocks
 require a Boolean result. Blocks in these queries are read-only expressions.
 

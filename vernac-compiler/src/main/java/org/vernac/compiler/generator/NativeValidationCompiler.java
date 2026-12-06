@@ -29,6 +29,7 @@ public final class NativeValidationCompiler {
     private static final int BEHAVIOR_FORMAT_VERSION = 1;
     private static final ResolvedType.Builtin BOOL = new ResolvedType.Builtin(boolean.class);
     private static final ResolvedType.Builtin INT = new ResolvedType.Builtin(int.class);
+    private static final ResolvedType.Builtin LONG = new ResolvedType.Builtin(long.class);
     private static final ResolvedType.Builtin DECIMAL = new ResolvedType.Builtin(BigDecimal.class);
 
     private final TopLevelDefinition owner;
@@ -660,8 +661,8 @@ public final class NativeValidationCompiler {
                 if (constant != null) yield constant;
                 if (message.selector().equals(NativeKeywordMessages.AS_DECIMAL)) {
                     var operand = scalarReceiver(message.receiver());
-                    if (operand != null && operand.type().equals(INT)) {
-                        require(message.receiver(), operand, INT);
+                    if (operand != null && (operand.type().equals(INT) || operand.type().equals(LONG))) {
+                        require(message.receiver(), operand, numericType(operand.type()));
                         yield new Typed(CodeBlock.of("new $T<>($L)", NativeValidation.ToDecimal.class, operand.program()),
                                 DECIMAL, false);
                     }
@@ -900,6 +901,7 @@ public final class NativeValidationCompiler {
         else require(block.body(), projection, BOOL);
         var operation = select ? NativeValidation.CollectionOperator.SELECT : !sum ? NativeValidation.CollectionOperator.ANY
                 : projection.type().equals(DECIMAL) ? NativeValidation.CollectionOperator.SUM_DECIMAL
+                : projection.type().equals(LONG) ? NativeValidation.CollectionOperator.SUM_LONG
                 : NativeValidation.CollectionOperator.SUM_INTEGER;
         return collectionQuery(operation, receiver, projection, select ? receiver.type() : projection.type(), select ? element : null);
     }
@@ -1667,7 +1669,8 @@ public final class NativeValidationCompiler {
     }
 
     private static ResolvedType.Builtin numericType(ResolvedType type) {
-        return type.equals(DECIMAL) ? DECIMAL : INT;
+        if (type.equals(DECIMAL)) return DECIMAL;
+        return type.equals(LONG) ? LONG : INT;
     }
 
     private static boolean computedReceiver(KeywordExpression expression) {
@@ -1795,6 +1798,8 @@ public final class NativeValidationCompiler {
                 case BOOLEAN -> new Typed(CodeBlock.of("$T.literal($L)", NativeValidation.class, spelling), BOOL, false);
                 case INTEGER -> new Typed(CodeBlock.of("$T.literal($L)", NativeValidation.class,
                         Integer.parseInt(spelling)), INT, false);
+                case LONG -> new Typed(CodeBlock.of("$T.literal($LL)", NativeValidation.class,
+                        Long.parseLong(spelling, 0, spelling.length() - 1, 10)), LONG, false);
                 case STRING -> new Typed(CodeBlock.of("$T.literal($S)", NativeValidation.class,
                         spelling.substring(1, spelling.length() - 1).translateEscapes()),
                         new ResolvedType.Builtin(String.class), false);

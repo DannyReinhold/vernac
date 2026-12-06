@@ -635,6 +635,7 @@ keywordPrimary
     | variableName
     | STRING_LITERAL
     | INT_LITERAL
+    | LONG_LITERAL
     | DECIMAL_LITERAL
     | BOOLEAN_LITERAL
     | 'true'

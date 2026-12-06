@@ -29,11 +29,24 @@ class ScenarioWorkspaceTest {
                 namespace app;
                 id RunId;
                 id TicketId;
-                value MicroEur(long amount);
+                value MicroEur(long amount) list Amounts;
                 value Status = PENDING | APPROVED;
-                aggregate Ticket[TicketId](RunId, MicroEur, mut Status) behavior {
+                aggregate Ticket[TicketId](RunId, MicroEur, mut Status) validates {
+                    require self microEur amount >= 0L else NegativeAmount.
+                } behavior {
+                    read long total(Amounts amounts) vernac {
+                        return amounts sumBy: [entry | entry amount].
+                    }
                     modify void approve() vernac {
                         require self status == Status PENDING else AlreadyApproved.
+                        let amount = self microEur amount.
+                        require amount > 2500000000L && amount == 2500000000L + 500000000L else WrongAmount.
+                        require -amount == -3000000000L else WrongNegative.
+                        require amount asDecimal == 3000000000.0 else WrongDecimal.
+                        require -9223372036854775808L < -2147483648L else WrongBoundary.
+                        let issued = LocalDate fromIso: "2026-12-06".
+                        let due = issued plusDays: 1.
+                        require issued isBefore: due else InvalidDates.
                         self status = Status APPROVED.
                     }
                 }
@@ -47,6 +60,8 @@ class ScenarioWorkspaceTest {
                         given ticket = Ticket(run, MicroEur(3000000000L), Status.PENDING);
                         given generated = TicketId();
                         given budget = MicroEur(-9223372036854775808L);
+                        given amounts = Amounts(MicroEur(3000000000L), MicroEur(500000000L));
+                        given empty = Amounts();
                         given limit = 2500000000L;
                         given extra = 500000000L;
                         when ticket.approve();
@@ -55,6 +70,14 @@ class ScenarioWorkspaceTest {
                         expect ticket.status equals Status.APPROVED;
                         expect ticket.microEur.amount equals 3000000000L;
                         expect (ticket microEur amount > limit && ticket microEur amount == limit + extra);
+                        expect (ticket microEur amount <= 3000000000L);
+                        expect (limit asDecimal == 2500000000.0);
+                        expect ((ticket total: amounts) == 3500000000L);
+                        expect ((amounts sumBy: [entry | entry amount]) == 3500000000L);
+                        expect ((empty sumBy: [entry | entry amount]) == 0L);
+                        expect (-9223372036854775808L < -2147483648L && -2147483648 < 0);
+                        expect (" " isBlank && "abc" length == 3);
+                        expect ((LocalDate fromIso: "2026-12-07") isAfter: (LocalDate fromIso: "2026-12-06"));
                         expect budget.amount equals -9223372036854775808L;
                         expect generated is present;
                         expect RunId("invalid") is invalid;

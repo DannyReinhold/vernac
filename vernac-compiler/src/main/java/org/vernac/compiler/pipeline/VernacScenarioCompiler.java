@@ -957,13 +957,15 @@ public final class VernacScenarioCompiler {
             }
             boolean sum = message.selector().equals(NativeKeywordMessages.SUM);
             boolean decimal = isDecimal(projection);
-            Class<?> result = sum ? decimal ? java.math.BigDecimal.class : int.class : boolean.class;
+            boolean wide = isLong(projection);
+            Class<?> result = sum ? (decimal ? java.math.BigDecimal.class : wide ? long.class : int.class) : boolean.class;
             requireScalar(block.body(), projection, result);
             if (message.selector().equals(NativeKeywordMessages.SELECT)) {
                 return new Expression(CodeBlock.of("($L).filter($L -> $L)", receiver.code(), parameter, projection.code()), receiver.type());
             }
             var operation = !sum ? org.vernac.runtime.NativeValidation.CollectionOperator.ANY
                     : decimal ? org.vernac.runtime.NativeValidation.CollectionOperator.SUM_DECIMAL
+                    : wide ? org.vernac.runtime.NativeValidation.CollectionOperator.SUM_LONG
                     : org.vernac.runtime.NativeValidation.CollectionOperator.SUM_INTEGER;
             return new Expression(CodeBlock.of("(($T) $T.collectionQuery($L, $L -> $L, $T.$L))", result,
                     org.vernac.runtime.NativeValidation.class, receiver.code(), parameter, projection.code(),
@@ -1051,10 +1053,16 @@ public final class VernacScenarioCompiler {
             }
             var receiver = predicateExpression(message.receiver(), fixtures);
             if (member.equals(NativeKeywordMessages.AS_DECIMAL)
-                    && receiver.type().equals(new ResolvedType.Builtin(int.class))) {
-                requireScalar(message.receiver(), receiver, int.class);
+                    && (isLong(receiver) || receiver.type().equals(new ResolvedType.Builtin(int.class)))) {
+                requireScalar(message.receiver(), receiver, isLong(receiver) ? long.class : int.class);
                 return new Expression(CodeBlock.of("$T.valueOf($L)", java.math.BigDecimal.class, receiver.code()),
                         new ResolvedType.Builtin(java.math.BigDecimal.class));
+            }
+            if (Set.of("isBlank", "length").contains(member)
+                    && receiver.type().equals(new ResolvedType.Builtin(String.class))) {
+                requireScalar(message.receiver(), receiver, String.class);
+                return new Expression(CodeBlock.of("($L).$N()", receiver.code(), member),
+                        new ResolvedType.Builtin(member.equals("isBlank") ? boolean.class : int.class));
             }
             var field = receiver.optional() ? null : fieldType(definition(receiver.type()), member);
             if (field == null) throw error(message.location(), "Unknown readable field '" + member + "'");
@@ -1113,6 +1121,8 @@ public final class VernacScenarioCompiler {
                             new ResolvedType.Builtin(String.class));
                     case INTEGER -> new Expression(CodeBlock.of("$L", Integer.parseInt(spelling)),
                             new ResolvedType.Builtin(int.class));
+                    case LONG -> new Expression(CodeBlock.of("$LL", Long.parseLong(spelling, 0, spelling.length() - 1, 10)),
+                            new ResolvedType.Builtin(long.class));
                     case BOOLEAN -> new Expression(CodeBlock.of("$L", spelling), new ResolvedType.Builtin(boolean.class));
                     case DECIMAL -> decimalLiteral(spelling);
                 };
