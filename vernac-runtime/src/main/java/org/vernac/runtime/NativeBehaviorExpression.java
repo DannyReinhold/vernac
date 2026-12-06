@@ -67,6 +67,7 @@ public sealed interface NativeBehaviorExpression {
                     case Integer value -> { output.writeByte(2); output.writeInt(value); }
                     case BigDecimal value -> { output.writeByte(3); output.writeUTF(value.toString()); }
                     case String value -> { output.writeByte(4); output.writeUTF(value); }
+                    case Long value -> { output.writeByte(10); output.writeLong(value); }
                     case null, default -> throw new IOException("Unsupported behavior literal");
                 }
             }
@@ -115,6 +116,10 @@ public sealed interface NativeBehaviorExpression {
             case 9 -> {
                 if (version < 3) throw new IOException("JVM operands require behavior layout version 3");
                 yield new Host();
+            }
+            case 10 -> {
+                if (version < 4) throw new IOException("Long literals require behavior layout version 4");
+                yield new Literal(input.readLong());
             }
             default -> throw new IOException("Unsupported behavior expression opcode");
         };

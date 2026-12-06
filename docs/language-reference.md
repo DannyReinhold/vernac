@@ -3,10 +3,10 @@ title: Vernac language reference
 ---
 # Vernac language reference
 
-This reference describes **Vernac 0.9.0**. Use matching compiler, runtime, CLI
+This reference describes **Vernac 1.0.0**. Use matching compiler, runtime, CLI
 and IDE artifacts with JDK 25. Executable declarations default to native Vernac.
 See the [syntax quick reference](ai/syntax-quick-reference.md) for native and
-explicit Java forms, and the [release notes](maintainers/releases/0.9.0.md) for changes.
+explicit Java forms, and the [release notes](maintainers/releases/1.0.0.md) for changes.
 
 Examples without a namespace or referenced type declarations are fragments to insert
 into an existing model. [From model to application](tutorials/from-model-to-application.md)

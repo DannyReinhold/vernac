@@ -4,7 +4,7 @@ title: Keep each tenant's notes private
 # Keep each tenant's notes private
 
 A SaaS may store many customers' data in the same database. A repository must never
-return another customer's objects just because their IDs are known. Vernac 0.9.0 enforces the tenant boundary for generated local aggregate persistence.
+return another customer's objects just because their IDs are known. Vernac 1.0.0 enforces the tenant boundary for generated local aggregate persistence.
 Applications supply the authenticated tenant and their own registration and
 membership policies. See [tenant event routing](tenant-events.md) for the
 durable delivery contract.
@@ -168,7 +168,7 @@ module example.contacts {
 ```
 
 Package and install/deploy this producer normally, then add its Maven dependency to the
-consumer. Both sides must use matching 0.9.0 tooling and module-contracts-13
+consumer. Both sides must use matching 1.0.0 tooling and module-contracts-13
 metadata. A local aggregate can now contain those entities:
 
 ```vernac

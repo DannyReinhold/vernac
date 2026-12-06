@@ -88,6 +88,7 @@ public final class VernacModelQueries {
         var resolved = project.types().get(type);
         var identity = switch (resolved) {
             case ResolvedType.Declared declared -> Optional.of(declared.symbol().identity().qualifiedName());
+            case ResolvedType.WorkValue work -> Optional.of(work.kind().name());
             case ResolvedType.Builtin builtin -> Optional.of(builtin.javaType().getName());
             case ResolvedType.MappingValue value -> Optional.of(value.type().identity());
             case ResolvedType.CompositeResult result -> Optional.of(result.namespace() + "." + result.useCase() + ".Result");

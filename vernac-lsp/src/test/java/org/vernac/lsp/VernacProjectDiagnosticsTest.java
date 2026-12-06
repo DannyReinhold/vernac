@@ -632,8 +632,10 @@ class VernacProjectDiagnosticsTest {
         assertTrue(nativeItems.containsAll(List.of("let", "require", "return", "if", "match", "collect:into:",
                 "roundedTo:mode:", "ifTrue:ifFalse:")), nativeItems.toString());
         assertFalse(nativeItems.contains("namespace"));
-        assertFalse(completionsAtEnd(document, declaration + "{ ", 3).contains("collect:into:"));
-        assertFalse(completionsAtEnd(document, body + " ", 4).contains("collect:into:"));
+        assertTrue(completionsAtEnd(document, declaration + "{ ", 3).containsAll(
+                List.of("collect:into:", "whileTrue:", "whileFalse:", "do:", "Map key:value:", "Deque of:", "TextBuffer empty")));
+        assertFalse(completionsAtEnd(document, declaration + "java { ", 5).contains("do:"));
+        assertFalse(completionsAtEnd(document, body + " ", 6).contains("collect:into:"));
     }
 
     @Test
@@ -831,6 +833,79 @@ class VernacProjectDiagnosticsTest {
         String partial = text.replace("stop changeUnits: units.", "stop cha.");
         change(model, partial, 2);
         nativeCompletion(model, partial, "stop cha.", "stop cha", "changeUnits:");
+    }
+
+    @Test
+    void completesNativeWorkSelectorsAndNavigatesLoopLocals() throws Exception {
+        Path model = file("billing", "work", """
+                value Label(String text) list Labels;
+                value Worker(int count) behavior {
+                    public String build(Labels labels, long amount) {
+                        let queue = Deque of: String.
+                        let index = Map key: String value: int.
+                        let buffer = TextBuffer empty.
+                        labels do: [label |
+                            let mut entry = label text.
+                            entry = entry + "!".
+                            queue addLast: entry.
+                            index at: entry put: entry length.
+                            if (entry startsWith: "x") { buffer append: entry. }
+                        ].
+                        let decimal = amount asDecimal.
+                        return helper decorate: (buffer contents).
+                    }
+                    private String decorate(String text) { return text. }
+                };
+                """);
+        open(model);
+        String text = Files.readString(model);
+        assertTrue(diagnostics(model).isEmpty(), diagnostics(model).toString());
+        assertBinding(model, text, "label text", "label", "labels do: [label");
+        assertBinding(model, text, "entry = entry", "entry", "let mut entry");
+        var assignment = positionOf(text, text.indexOf("entry = entry"));
+        var use = positionOf(text, text.indexOf("entry = entry") + "entry = ".length());
+        assertEquals(definition(model, use.getLine(), use.getCharacter()),
+                definition(model, assignment.getLine(), assignment.getCharacter()));
+        var selectors = List.of(
+                List.of("queue addLast: entry.", "queue ad.", "queue ad", "addLast:"),
+                List.of("queue addLast: entry.", "queue d.", "queue d", "do:"),
+                List.of("index at: entry put: entry length.", "index at: entry pu.", "index at: entry pu", "put:"),
+                List.of("entry startsWith: \"x\"", "entry star", "entry star", "startsWith:"),
+                List.of("Deque of: String.", "Deque o.", "Deque o", "of:"),
+                List.of("Deque of: String.", "Deque of: Str.", "Deque of: Str", "String"),
+                List.of("Map key: String value: int.", "Map ke.", "Map ke", "key:value:"),
+                List.of("TextBuffer empty.", "TextBuffer em.", "TextBuffer em", "empty"),
+                List.of("amount asDecimal.", "amount asD.", "amount asD", "asDecimal"),
+                List.of("buffer contents", "buffer con", "buffer con", "contents"),
+                List.of("helper decorate: (buffer contents)", "helper dec", "helper dec", "decorate:"));
+        int revision = 2;
+        for (var item : selectors) {
+            var partial = text.replace(item.getFirst(), item.get(1));
+            change(model, partial, revision++);
+            nativeCompletion(model, partial, item.get(1), item.get(2), item.getLast());
+        }
+    }
+
+    @Test
+    void completesStringSelectorsInNativeScenarioPredicates() throws Exception {
+        file("billing", "labels", "value Label(String text);");
+        Path scenario = directory.resolve("src/test/vernac/billing/label-checks.vernac");
+        Files.createDirectories(scenario.getParent());
+        String text = """
+                namespace billing;
+                suite Labels {
+                    scenario checks {
+                        given label = Label("axmcp_example");
+                        expect (label text startsWith: "axmcp_");
+                    }
+                }
+                """;
+        Files.writeString(scenario, text);
+        open(scenario);
+        assertTrue(diagnostics(scenario).isEmpty(), diagnostics(scenario).toString());
+        String partial = text.replace("startsWith: \"axmcp_\"", "star");
+        change(scenario, partial, 2);
+        nativeCompletion(scenario, partial, "text star", "text star", "startsWith:");
     }
 
     private CompletionItem nativeCompletion(Path source, String text, String usage, String typed, String label) {

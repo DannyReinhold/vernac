@@ -16,12 +16,12 @@ import org.vernac.runtime.NativeBehavior.Step;
 
 /** Versioned statement layout, linked to generated JVM bindings by slot. */
 public final class NativeBehaviorLayout {
-    private static final int VERSION = 3;
+    private static final int VERSION = 5;
     private static final List<Kind> KINDS = List.of(Kind.values());
 
     private NativeBehaviorLayout() { }
 
-    public enum Kind { BIND, REQUIRE, ASSIGN, SEND, RETURN, BRANCH }
+    public enum Kind { BIND, REQUIRE, ASSIGN, SEND, RETURN, BRANCH, WHILE, FOR_EACH }
 
     public record Instruction(Kind kind, NativeBehaviorExpression expression,
                               List<Instruction> onTrue, List<Instruction> onFalse) {
@@ -54,7 +54,9 @@ public final class NativeBehaviorLayout {
             data.writeByte(step.kind().ordinal());
             data.writeInt(slot++);
             NativeBehaviorExpression.write(data, step.expression());
-            if (step.kind() == Kind.BRANCH) {
+            if (step.kind() == Kind.WHILE || step.kind() == Kind.FOR_EACH) {
+                slot = writeBlock(data, step.onTrue(), slot);
+            } else if (step.kind() == Kind.BRANCH) {
                 slot = writeBlock(data, step.onTrue(), slot);
                 slot = writeBlock(data, step.onFalse(), slot);
             }
@@ -93,6 +95,10 @@ public final class NativeBehaviorLayout {
             if (step instanceof Branch<S> branch) {
                 flatten(branch.onTrue(), bindings);
                 flatten(branch.onFalse(), bindings);
+            } else if (step instanceof NativeBehavior.While<S> loop) {
+                flatten(loop.body(), bindings);
+            } else if (step instanceof NativeBehavior.ForEach<S> loop) {
+                flatten(loop.body(), bindings);
             }
         }
     }
@@ -114,7 +120,15 @@ public final class NativeBehaviorLayout {
             if (KINDS.get(opcode) != kind(binding)) throw new IOException("Incompatible binding at slot " + slot);
             used.set(slot);
             var expression = version >= 2 ? NativeBehaviorExpression.read(data, version) : null;
-            if (binding instanceof Branch<S> branch) {
+            if (binding instanceof NativeBehavior.While<S> loop) {
+                if (version < 5) throw new IOException("Loops require behavior layout version 5");
+                var condition = expression == null ? loop.condition() : expression.link(loop.condition());
+                steps.add(new NativeBehavior.While<>(condition, readBlock(data, bindings, used, version)));
+            } else if (binding instanceof NativeBehavior.ForEach<S> loop) {
+                if (version < 5) throw new IOException("Loops require behavior layout version 5");
+                var collection = expression == null ? loop.collection() : expression.link(loop.collection());
+                steps.add(new NativeBehavior.ForEach<>(loop.slot(), collection, readBlock(data, bindings, used, version)));
+            } else if (binding instanceof Branch<S> branch) {
                 var onTrue = readBlock(data, bindings, used, version);
                 var onFalse = readBlock(data, bindings, used, version);
                 steps.add(new Branch<>(expression == null ? branch.condition() : expression.link(branch.condition()), onTrue, onFalse));
@@ -143,6 +157,8 @@ public final class NativeBehaviorLayout {
             case NativeBehavior.Send<?> ignored -> Kind.SEND;
             case NativeBehavior.Return<?> ignored -> Kind.RETURN;
             case Branch<?> ignored -> Kind.BRANCH;
+            case NativeBehavior.While<?> ignored -> Kind.WHILE;
+            case NativeBehavior.ForEach<?> ignored -> Kind.FOR_EACH;
         };
     }
 }

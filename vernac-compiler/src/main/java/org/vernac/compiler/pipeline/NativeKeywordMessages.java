@@ -13,11 +13,38 @@ import org.vernac.runtime.NativeValidation.TemporalOperator;
 
 import java.math.RoundingMode;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
 /** Selectors shared by the native expression compiler and scenario predicates. */
 public final class NativeKeywordMessages {
+    public static final String STARTS_WITH = "startsWith:";
+    public static final String MATCHES = "matches:";
+
+    public static String regexPattern(KeywordExpression argument) {
+        if (argument instanceof KeywordExpression.Literal literal
+                && literal.kind() == KeywordExpression.Literal.Kind.STRING) {
+            try {
+                String spelling = literal.spelling();
+                String pattern = spelling.substring(1, spelling.length() - 1).translateEscapes();
+                java.util.regex.Pattern.compile(pattern);
+                return pattern;
+            } catch (IllegalArgumentException failure) {
+                var at = literal.location();
+                var end = new org.vernac.compiler.ast.SourceLocation(at.sourceName(), at.line(),
+                        at.column() + literal.spelling().codePointCount(0, literal.spelling().length()));
+                String message = failure instanceof java.util.regex.PatternSyntaxException invalid
+                        ? invalid.getDescription() + (invalid.getIndex() < 0 ? "" : " at regex index " + invalid.getIndex())
+                        : failure.getMessage();
+                throw new SemanticValidationException(List.of(CompilerDiagnostic.error(
+                        "vernac.native.regex", at, end, "Invalid regular expression: " + message)));
+            }
+        }
+        throw new SemanticValidationException(List.of(CompilerDiagnostic.error(
+                argument.location(), "matches: requires a string literal pattern")));
+    }
+
     public static final String CONDITIONAL = "ifTrue:ifFalse:";
     public static final String ROUNDED = "roundedTo:mode:";
     public static final String DIVIDED = "dividedBy:scale:mode:";
@@ -37,6 +64,14 @@ public final class NativeKeywordMessages {
                     TemporalOperator.DATE_PLUS_DAYS, false),
             new TemporalMessage(LocalDate.class, "daysUntil:", LocalDate.class, int.class,
                     TemporalOperator.DATE_DAYS_UNTIL, false),
+            new TemporalMessage(LocalDate.class, "isBefore:", LocalDate.class, boolean.class,
+                    TemporalOperator.DATE_BEFORE, false),
+            new TemporalMessage(LocalDate.class, "isAfter:", LocalDate.class, boolean.class,
+                    TemporalOperator.DATE_AFTER, false),
+            new TemporalMessage(Instant.class, "isBefore:", Instant.class, boolean.class,
+                    TemporalOperator.INSTANT_BEFORE, false),
+            new TemporalMessage(Instant.class, "isAfter:", Instant.class, boolean.class,
+                    TemporalOperator.INSTANT_AFTER, false),
             new TemporalMessage(Duration.class, "ofDays:", int.class, Duration.class,
                     TemporalOperator.DURATION_OF_DAYS, true),
             new TemporalMessage(Duration.class, "plus:", Duration.class, Duration.class,
@@ -45,6 +80,30 @@ public final class NativeKeywordMessages {
                     TemporalOperator.DURATION_MINUS, false));
 
     private NativeKeywordMessages() { }
+
+    public static final java.util.Set<String> COLLECTION_READS = java.util.Set.of("size", "isEmpty");
+
+    public record CollectionMessage(String method, ResolvedType argument, ResolvedType result) { }
+
+    public static CollectionMessage collectionOperation(String selector, ResolvedProject project,
+                                                         ResolvedType collection, ResolvedType.Declared element) {
+        return switch (selector) {
+            case "plus:" -> new CollectionMessage("plus", element, collection);
+            case "minus:" -> new CollectionMessage("minus", element, collection);
+            case "contains:" -> new CollectionMessage("contains", element, new ResolvedType.Builtin(boolean.class));
+            case "at:" -> collectionDeclaration(project, (ResolvedType.Declared) collection).definition().kind()
+                    == org.vernac.compiler.ast.CollectionDefinitionNode.Kind.LIST
+                    ? new CollectionMessage("get", new ResolvedType.Builtin(int.class), element) : null;
+            default -> null;
+        };
+    }
+
+    public static boolean isCollectionOperation(String selector) {
+        return switch (selector) {
+            case "plus:", "minus:", "contains:", "at:" -> true;
+            default -> false;
+        };
+    }
 
     public static boolean isCollectionSelector(String selector) {
         return selector.equals(SELECT) || selector.equals(COLLECT) || selector.equals(ANY) || selector.equals(SUM);

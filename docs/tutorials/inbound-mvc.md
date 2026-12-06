@@ -10,7 +10,7 @@ JavaScript build pipeline.
 
 The MVC adapter connects those pages directly to Vernac
 usecases. It generates the Spring controller and its scoped error handling; you
-write the templates and the domain decisions. Use matching 0.9.0 compiler and runtime artifacts. The [Spring Boot wizard starter](spring-boot-starter.md) is the
+write the templates and the domain decisions. Use matching 1.0.0 compiler and runtime artifacts. The [Spring Boot wizard starter](spring-boot-starter.md) is the
 ready-to-run version of this approach.
 
 ## Model the operation, then the page

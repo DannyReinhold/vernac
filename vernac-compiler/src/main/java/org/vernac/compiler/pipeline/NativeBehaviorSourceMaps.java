@@ -157,6 +157,17 @@ public final class NativeBehaviorSourceMaps {
                     steps.add(new Instruction(Kind.BIND, operand(let.value(), bindings, literals)));
                     bindings.put(let.name().name(), new NativeBehaviorExpression.Local(nextLocal++));
                 }
+                case NativeStatement.SetLocal assignment ->
+                        steps.add(new Instruction(Kind.BIND, operand(assignment.value(), bindings, literals)));
+                case NativeStatement.While loop -> steps.add(new Instruction(Kind.WHILE,
+                        operand(loop.condition(), bindings, literals),
+                        instructions(loop.body(), bindings, nextLocal, literals), List.of()));
+                case NativeStatement.ForEach loop -> {
+                    var loopBindings = new HashMap<>(bindings);
+                    loopBindings.put(loop.element().name(), new NativeBehaviorExpression.Local(nextLocal));
+                    steps.add(new Instruction(Kind.FOR_EACH, operand(loop.collection(), bindings, literals),
+                            instructions(loop.body(), loopBindings, nextLocal + 1, literals), List.of()));
+                }
                 case NativeStatement.Require require -> steps.add(new Instruction(Kind.REQUIRE, operand(require.predicate(), bindings, literals)));
                 case NativeStatement.Assign assign -> steps.add(new Instruction(Kind.ASSIGN,
                         assign.value().map(value -> operand(value, bindings, literals)).orElse(null)));
@@ -180,6 +191,7 @@ public final class NativeBehaviorSourceMaps {
                 yield new NativeBehaviorExpression.Literal(switch (literal.kind()) {
                     case BOOLEAN -> Boolean.parseBoolean(literal.spelling());
                     case INTEGER -> Integer.parseInt(literal.spelling());
+                    case LONG -> Long.parseLong(literal.spelling(), 0, literal.spelling().length() - 1, 10);
                     case DECIMAL -> new BigDecimal(literal.spelling());
                     case STRING -> literal.spelling().substring(1, literal.spelling().length() - 1).translateEscapes();
                 });
@@ -206,7 +218,11 @@ public final class NativeBehaviorSourceMaps {
             String instruction = prefix + index;
             var at = statement.location();
             positions.add(new NativeBehaviorSources.Position(instruction, at.line(), at.column()));
-            if (statement instanceof NativeStatement.Branch branch) {
+            if (statement instanceof NativeStatement.While loop) {
+                collect(loop.body(), instruction + "/loop/", positions);
+            } else if (statement instanceof NativeStatement.ForEach loop) {
+                collect(loop.body(), instruction + "/loop/", positions);
+            } else if (statement instanceof NativeStatement.Branch branch) {
                 collect(branch.onTrue(), instruction + "/t/", positions);
                 collect(branch.onFalse(), instruction + "/f/", positions);
             }

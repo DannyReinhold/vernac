@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the 0.9.0 freeze fixture with a packaged CLI."""
+"""Replay the versioned freeze fixture with a packaged CLI."""
 import argparse
 import hashlib
 import json
@@ -9,8 +9,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACT = ROOT / "docs/contracts/0.9.0"
-VERSION = "0.9.0"
+CONTRACT = ROOT / "docs/contracts/1.0.0"
+VERSION = "1.0.0"
 SOURCE = "src/main/vernac/example/documents/document.vernac"
 TEST = "src/test/vernac/example/documents/rules.vernac"
 
@@ -120,7 +120,7 @@ def main():
                 file.write_text(expected, encoding="utf-8")
             else:
                 assert json.loads(file.read_text(encoding="utf-8")) == result, f"Freeze contract changed: {file}"
-    print("0.9.0 grammar fingerprint, MCP tool schemas and daemon replay passed.")
+    print(f"{VERSION} grammar fingerprint, MCP tool schemas and daemon replay passed.")
 
 
 if __name__ == "__main__":

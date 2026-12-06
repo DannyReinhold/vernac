@@ -23,7 +23,7 @@ Verify the upgraded application by starting its Spring context.
 
 ## Start with a small win
 
-Install the matching plugin and Maven artifacts, or build the matching 0.9.0 artifacts from source, as
+Install the matching plugin and Maven artifacts, or build the matching 1.0.0 artifacts from source, as
 explained in the [IntelliJ guide](intellij-plugin.md). Select a JDK 25, enter your
 Maven coordinates and namespace, and keep **Spring Boot Web Application** selected.
 Docker with Compose v2 must be running. Nothing is started during project creation.

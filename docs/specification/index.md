@@ -3,7 +3,7 @@ title: Vernac specification and contracts
 ---
 # Vernac specification and contracts
 
-This is the normative documentation for the **0.9.0 language revision**. It is
+This is the normative documentation for the **1.0.0 language revision**. It is
 organized into language rules and feature contracts; both parts define the language.
 MUST/MUST NOT express requirements, SHOULD a recommendation, and MAY a permission.
 Examples illustrate rules; explicitly incomplete fragments require their surrounding
@@ -63,7 +63,7 @@ revise the contract. Do not silently treat an old document, a parser production 
 a generated excerpt as a new supported feature.
 
 See [documentation maintenance](../development/documentation.md) and the
-[frozen 0.9.0 syntax and tool contracts](../contracts/0.9.0/index.md).
+[frozen 1.0.0 syntax and tool contracts](../contracts/1.0.0/index.md).
 
 ## Subsequent design work
 

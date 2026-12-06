@@ -26,6 +26,10 @@ public final class KeywordExpressionParser {
         return new Builder(sourceName).visit(expression);
     }
 
+    public static KeywordExpression build(String sourceName, KeywordDisjunctionContext expression) {
+        return new Builder(sourceName).visit(expression);
+    }
+
     private static final class Builder extends VernacBaseVisitor<KeywordExpression> {
         private final String sourceName;
 
@@ -92,7 +96,22 @@ public final class KeywordExpressionParser {
             if (ctx.unaryMessage() != null) {
                 return visit(ctx.unaryMessage());
             }
-            return new Prefix(location(ctx.start), ctx.start.getText(), visit(ctx.keywordPrefix()));
+            var operand = visit(ctx.keywordPrefix());
+            if (ctx.start.getText().equals("-") && operand instanceof Literal literal
+                    && literal.location().equals(location(ctx.keywordPrefix().start))
+                    && isMinimumIntegerMagnitude(literal)) {
+                return new Literal(location(ctx.start), literal.kind(), "-" + literal.spelling());
+            }
+            return new Prefix(location(ctx.start), ctx.start.getText(), operand);
+        }
+
+        // The minimum signed value has no representable positive operand of the same type.
+        private boolean isMinimumIntegerMagnitude(Literal literal) {
+            return switch (literal.kind()) {
+                case INTEGER -> literal.spelling().equals("2147483648");
+                case LONG -> literal.spelling().substring(0, literal.spelling().length() - 1).equals("9223372036854775808");
+                default -> false;
+            };
         }
 
         @Override
@@ -123,6 +142,7 @@ public final class KeywordExpressionParser {
                 return visit(ctx.keywordExpression(0));
             }
             var kind = ctx.STRING_LITERAL() != null ? Literal.Kind.STRING
+                    : ctx.LONG_LITERAL() != null ? Literal.Kind.LONG
                     : ctx.INT_LITERAL() != null ? Literal.Kind.INTEGER
                     : ctx.DECIMAL_LITERAL() != null ? Literal.Kind.DECIMAL : Literal.Kind.BOOLEAN;
             return new Literal(location(ctx.start), kind, ctx.getText());

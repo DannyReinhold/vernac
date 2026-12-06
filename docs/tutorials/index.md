@@ -7,8 +7,8 @@ Start with a passing domain test. Then follow a delivery operation through behav
 transactions, persistence, events and an external carrier. Each chapter answers a
 practical question; focused examples isolate details when the full system would distract.
 
-These tutorials describe **Vernac 0.9.0**. Use JDK 25 for builds and generated
-applications. The source checkout builds 0.9.0 by default. Run `mvn clean install`
+These tutorials describe **Vernac 1.0.0**. Use JDK 25 for builds and generated
+applications. The source checkout builds 1.0.0 by default. Run `mvn clean install`
 to install matching artifacts locally before building standalone examples.
 Commands below include `mvn`; use the full command in the IntelliJ Maven run configuration used for these examples.
 In PowerShell, quote a complete dotted `-Dproperty=value` argument when necessary.
@@ -56,7 +56,7 @@ Already know DDD? Start at the first domain model or use the
 
 [Debug your business behavior where you wrote it](debugging.md) walks through
 breakpoints, stepping, variables, Java expressions, conditions and logpoints in a
-small database-free application. Use matching 0.9.0 compiler and plugin artifacts,
+small database-free application. Use matching 1.0.0 compiler and plugin artifacts,
 or the matching SNAPSHOT source build.
 
 ## Start with a real web application

@@ -5,6 +5,7 @@ package org.vernac.runtime;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -154,6 +155,7 @@ public final class NativeValidation {
             var value = operand.evaluate(self);
             if (operator.equals("!")) return !(boolean) value;
             if (value instanceof BigDecimal decimal) return decimal.negate();
+            if (value instanceof Long integer) return -integer;
             return -(int) value;
         }
     }
@@ -175,9 +177,16 @@ public final class NativeValidation {
         }
     }
 
+    public record RegexMatch<S>(Expression<S> receiver, java.util.regex.Pattern pattern) implements Expression<S> {
+        @Override public Object evaluate(S context) {
+            return pattern.matcher((String) receiver.evaluate(context)).matches();
+        }
+    }
+
     public record ToDecimal<S>(Expression<S> operand) implements Expression<S> {
         @Override public Object evaluate(S context) {
-            return BigDecimal.valueOf((int) operand.evaluate(context));
+            var value = operand.evaluate(context);
+            return BigDecimal.valueOf(value instanceof Long integer ? integer : (int) value);
         }
     }
 
@@ -197,13 +206,18 @@ public final class NativeValidation {
     }
 
     public enum TemporalOperator {
-        DATE_FROM_ISO, DATE_PLUS_DAYS, DATE_DAYS_UNTIL, DURATION_OF_DAYS, DURATION_PLUS, DURATION_MINUS;
+        DATE_FROM_ISO, DATE_PLUS_DAYS, DATE_DAYS_UNTIL, DATE_BEFORE, DATE_AFTER,
+        INSTANT_BEFORE, INSTANT_AFTER, DURATION_OF_DAYS, DURATION_PLUS, DURATION_MINUS;
 
         public Object apply(Object first, Object second) {
             return switch (this) {
                 case DATE_FROM_ISO -> LocalDate.parse((String) first);
                 case DATE_PLUS_DAYS -> ((LocalDate) first).plusDays((int) second);
                 case DATE_DAYS_UNTIL -> Math.toIntExact(ChronoUnit.DAYS.between((LocalDate) first, (LocalDate) second));
+                case DATE_BEFORE -> ((LocalDate) first).isBefore((LocalDate) second);
+                case DATE_AFTER -> ((LocalDate) first).isAfter((LocalDate) second);
+                case INSTANT_BEFORE -> ((Instant) first).isBefore((Instant) second);
+                case INSTANT_AFTER -> ((Instant) first).isAfter((Instant) second);
                 case DURATION_OF_DAYS -> Duration.ofDays((int) first);
                 case DURATION_PLUS -> ((Duration) first).plus((Duration) second);
                 case DURATION_MINUS -> ((Duration) first).minus((Duration) second);
@@ -218,7 +232,7 @@ public final class NativeValidation {
         }
     }
 
-    public enum CollectionOperator { SELECT, COLLECT, ANY, SUM_INTEGER, SUM_DECIMAL }
+    public enum CollectionOperator { SELECT, COLLECT, ANY, SUM_INTEGER, SUM_LONG, SUM_DECIMAL }
 
     public static <E, T> List<T> collect(Iterable<E> elements, Function<E, T> block) {
         var result = new ArrayList<T>();
@@ -242,6 +256,11 @@ public final class NativeValidation {
             case SUM_INTEGER -> {
                 int total = 0;
                 for (E element : elements) total += (int) block.apply(element);
+                yield total;
+            }
+            case SUM_LONG -> {
+                long total = 0;
+                for (E element : elements) total += (long) block.apply(element);
                 yield total;
             }
             case SUM_DECIMAL -> {
@@ -320,8 +339,12 @@ public final class NativeValidation {
         return switch (operator) {
             case "==" -> decimalEquals(left, right);
             case "!=" -> !decimalEquals(left, right);
-            default -> left instanceof BigDecimal a && right instanceof BigDecimal b
-                    ? decimalOperation(operator, a, b) : integerOperation(operator, left, right);
+            default -> {
+                if (left instanceof BigDecimal a && right instanceof BigDecimal b) yield decimalOperation(operator, a, b);
+                if (left instanceof Long a && right instanceof Long b) yield longOperation(operator, a, b);
+                if (operator.equals("+") && left instanceof String a && right instanceof String b) yield a + b;
+                yield integerOperation(operator, left, right);
+            }
         };
     }
 
@@ -336,6 +359,21 @@ public final class NativeValidation {
             case "<=" -> (int) left <= (int) right;
             case ">" -> (int) left > (int) right;
             case ">=" -> (int) left >= (int) right;
+            default -> throw new IllegalArgumentException("Unknown binary operator " + operator);
+        };
+    }
+
+    private static Object longOperation(String operator, long left, long right) {
+        return switch (operator) {
+            case "+" -> left + right;
+            case "-" -> left - right;
+            case "*" -> left * right;
+            case "/" -> left / right;
+            case "%" -> left % right;
+            case "<" -> left < right;
+            case "<=" -> left <= right;
+            case ">" -> left > right;
+            case ">=" -> left >= right;
             default -> throw new IllegalArgumentException("Unknown binary operator " + operator);
         };
     }

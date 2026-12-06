@@ -8,7 +8,7 @@ also be called by another usecase, a listener or handwritten Java. Put its busin
 access requirement on the usecase, while keeping login and transport protection at
 the web boundary.
 
-This tutorial requires matching **0.9.0** compiler/runtime/tooling. It covers
+This tutorial requires matching **1.0.0** compiler/runtime/tooling. It covers
 local application declarations, not the complete forthcoming SaaS identity system.
 The ordinary starter remains unchanged and does not become private merely by upgrading.
 

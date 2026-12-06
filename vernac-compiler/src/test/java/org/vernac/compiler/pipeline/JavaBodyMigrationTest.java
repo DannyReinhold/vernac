@@ -91,9 +91,13 @@ class JavaBodyMigrationTest {
         Files.writeString(second, before);
         Files.writeString(unchanged, before.replace("execute{", "execute java {"));
         Files.writeString(nested.resolve("ignored.txt"), "not Vernac");
+        var scenario = nested.resolve("scenarios.vernac");
+        String scenarioSource = "namespace example; suite Checks { scenario smoke { expect (true); } }";
+        Files.writeString(scenario, scenarioSource);
 
         var preview = migration.preview(List.of(nested, root, nested));
-        assertEquals(3, preview.filesScanned());
+        assertEquals(4, preview.filesScanned());
+        assertEquals(scenarioSource, migration.rewrite(scenario.toString(), scenarioSource));
         assertEquals(List.of(first.toString(), second.toString()),
                 preview.changes().stream().map(JavaBodyMigration.Change::path).toList());
         for (var change : preview.changes()) {

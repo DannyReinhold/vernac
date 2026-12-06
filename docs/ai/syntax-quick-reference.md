@@ -1,4 +1,4 @@
-# Vernac 0.9.0 syntax quick reference
+# Vernac 1.0.0 syntax quick reference
 
 Use the grammar of the surrounding block. Bare executable bodies use Vernac.
 Java is explicit, and scenarios have their own grammar.

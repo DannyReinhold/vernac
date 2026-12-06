@@ -14,7 +14,7 @@
     <packaging>pom</packaging>
     <properties>
         <java.version>25</java.version>
-        <vernac.version>0.9.0</vernac.version>
+        <vernac.version>1.0.0</vernac.version>
         <maven.deploy.skip>true</maven.deploy.skip>
     </properties>
     <modules>

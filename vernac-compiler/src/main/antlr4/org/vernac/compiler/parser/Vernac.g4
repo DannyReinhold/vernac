@@ -9,8 +9,23 @@ grammar Vernac;
 
     private void requireJavaMarker(Token marker, Token open, String syntax) {
         if (!allowImplicitJava && marker == null) {
-            notifyErrorListeners(open, "Use Vernac syntax or mark Java explicitly with " + syntax
-                    + ". For older sources, run vernac migrate-java-bodies --preview <source-root>.", null);
+            Token first = open;
+            if ("{".equals(open.getText())) {
+                for (int index = open.getTokenIndex() + 1; index < _input.index(); index++) {
+                    var candidate = _input.get(index);
+                    if (candidate.getChannel() != Token.DEFAULT_CHANNEL) continue;
+                    first = candidate;
+                    break;
+                }
+            }
+            String loopHint = switch (first.getText()) {
+                case "while" -> " For a Vernac loop, write '[condition] whileTrue: [ ... ].' or use whileFalse:.";
+                case "for" -> " For a Vernac loop, write 'items do: [item | ... ].'.";
+                default -> "";
+            };
+            notifyErrorListeners(loopHint.isEmpty() ? open : first,
+                    "Use Vernac syntax or mark Java explicitly with " + syntax + "." + loopHint
+                    + " For older sources, run vernac migrate-java-bodies --preview <source-root>.", null);
         }
     }
 }
@@ -35,6 +50,10 @@ moduleExport : 'export' exportedType=qualifiedName ';' ;
 
 compilationUnit
     : namespaceDeclaration importDeclaration* topLevelDeclaration* EOF
+    ;
+
+migrationCompilationUnit
+    : namespaceDeclaration importDeclaration* (testSuite+ | topLevelDeclaration*) EOF
     ;
 
 testCompilationUnit
@@ -172,10 +191,15 @@ nativeBehaviorBody
 nativeStatementBlock : '{' nativeBehaviorStatement* '}' ;
 
 nativeBehaviorStatement
-    : 'let' local=variableName '=' initializer=keywordExpression '.'
+    : 'let' mutableLocal='mut'? local=variableName '=' initializer=keywordExpression '.'
     | 'require' predicate=keywordExpression 'else' rejection=typeName '.'
     | 'return' (absentResult='absent' | result=keywordExpression) '.'
     | 'if' condition=keywordExpression onTrue=nativeStatementBlock ('else' onFalse=nativeStatementBlock)?
+    | '[' loopCondition=keywordExpression ']' loopSelector=('whileTrue' | 'whileFalse') ':'
+      loopOpen='[' loopBody+=nativeBehaviorStatement* loopClose=']' '.'
+    | loopCollection=keywordDisjunction iterationSelector='do' ':' '[' loopElement=variableName iterationPipe='|'
+      iterationBody+=nativeBehaviorStatement* iterationClose=']' '.'
+    | localTarget=variableName '=' localValue=keywordExpression '.'
     | receiver=variableName target=variableName '=' (cleared='absent' | assigned=keywordExpression) '.'
     | send=keywordExpression '.'
     ;
@@ -522,7 +546,7 @@ qualifiedName
     ;
 
 qualifiedNameSegment
-    : uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'whileTrue' | 'whileFalse' | 'do' | uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'fragment' | 'key' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
@@ -635,6 +659,7 @@ keywordPrimary
     | variableName
     | STRING_LITERAL
     | INT_LITERAL
+    | LONG_LITERAL
     | DECIMAL_LITERAL
     | BOOLEAN_LITERAL
     | 'true'
@@ -660,7 +685,7 @@ argumentList
 // Spezifische Namens-Kategorien
 // ==========================================
 typeName
-    : uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | IDENTIFIER | 'unique' | 'references'
+    : 'whileTrue' | 'whileFalse' | 'do' | uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | IDENTIFIER | 'unique' | 'references'
     ;
 
 uiName
@@ -671,7 +696,7 @@ uiName
     ;
 
 methodName
-    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'whileTrue' | 'whileFalse' | 'do' | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'fragment' | 'key' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
@@ -685,7 +710,7 @@ methodName
     ;
 
 variableName
-    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'whileTrue' | 'whileFalse' | 'do' | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'fragment' | 'key' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant' | 'read' | 'modify'

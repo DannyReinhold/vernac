@@ -12,6 +12,7 @@ import org.vernac.compiler.parser.VernacLexer;
 import org.vernac.compiler.parser.VernacParser;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Set;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.vernac.language.VernacNames;
 
@@ -53,7 +54,7 @@ public final class VernacSourceParser {
     }
 
     private static String nativeSyntaxHint(VernacParser parser, Token token) {
-        if (!"(".equals(token.getText()) || token.getTokenIndex() < 1) return "";
+        if (token.getTokenIndex() < 1) return "";
         // ANTLR can report the error during prediction, before entering the statement.
         boolean nativeBody = false;
         for (var context = parser.getContext(); context != null; context = context.getParent()) {
@@ -62,6 +63,18 @@ public final class VernacSourceParser {
                 break;
             }
         }
+        if (nativeBody && "{".equals(token.getText())) {
+            for (int index = token.getTokenIndex() - 1; index >= 0; index--) {
+                Token candidate = parser.getTokenStream().get(index);
+                if (candidate.getChannel() != Token.DEFAULT_CHANNEL) continue;
+                if ("while".equals(candidate.getText()))
+                    return " Write '[condition] whileTrue: [ ... ].' or use whileFalse:.";
+                if ("for".equals(candidate.getText()))
+                    return " Write 'items do: [item | ... ].' to iterate a collection.";
+                if (Set.of(".", "{", "}", ";").contains(candidate.getText())) break;
+            }
+        }
+        if (!"(".equals(token.getText())) return "";
         String previous = "";
         boolean constructor = false;
         for (int index = token.getTokenIndex() - 1; index >= 0; index--) {

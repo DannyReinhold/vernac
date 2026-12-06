@@ -1,6 +1,6 @@
 # Lists, Sets, and Repeated Values
 
-Use a Vernac 0.9.0 project and matching plugin.
+Use a Vernac 1.0.0 project and matching plugin.
 The multiple-collection exercise requires matching compiler/runtime/tooling. This database-free exercise
 compares membership, order and equality; no repository is involved.
 Create `src/main/vernac/example/names/model.vernac`:

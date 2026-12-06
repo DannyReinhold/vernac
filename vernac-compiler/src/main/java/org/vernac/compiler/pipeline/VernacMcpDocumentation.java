@@ -25,7 +25,7 @@ final class VernacMcpDocumentation {
             Map.entry("ai/work-with-agents.md", "Work with AI coding agents"),
             Map.entry("ai/native-behavior.md", "Change a native behavior and scenario"),
             Map.entry("ai/inspect-model.md", "Find a use case and its tests"),
-            Map.entry("ai/syntax-quick-reference.md", "Vernac 0.9.0 syntax quick reference"),
+            Map.entry("ai/syntax-quick-reference.md", "Vernac 1.0.0 syntax quick reference"),
             Map.entry("ai/start-model.md", "Start a Vernac model"),
             Map.entry("ai/change-aggregate.md", "Change an aggregate"),
             Map.entry("ai/add-query.md", "Add a repository query"),

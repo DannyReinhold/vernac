@@ -1,6 +1,6 @@
 # Working on a Vernac application
 
-Use this page as the initial context for a coding agent working with Vernac 0.9.0. Verify the project's pinned
+Use this page as the initial context for a coding agent working with Vernac 1.0.0. Verify the project's pinned
 Vernac version in its POM and keep compiler, runtime, CLI and IDE versions aligned.
 [Set up the agent and copy the project prompt](ai/work-with-agents.md).
 
@@ -13,7 +13,7 @@ Vernac version in its POM and keep compiler, runtime, CLI and IDE versions align
 3. Run `vernac check --warm` and `vernac test --warm --scenario <qualified-id>`.
    Pick the correct profile and repeat with affected tests when appropriate.
 
-Use the [0.9.0 syntax and tool contract](contracts/0.9.0/index.md) when integrating
+Use the [1.0.0 syntax and tool contract](contracts/1.0.0/index.md) when integrating
 an agent with MCP or consuming diagnostics programmatically.
 
 ## Choose one task

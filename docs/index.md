@@ -177,7 +177,7 @@ shell-only agents such as Pi and MCP clients.
 
 ## Version and prerequisites
 
-These pages describe the **Vernac 0.9.0 language and tooling**. Use matching
+These pages describe the **Vernac 1.0.0 language and tooling**. Use matching
 compiler, runtime, CLI and IntelliJ artifacts.
 See the [0.8.0 to 0.9.0 upgrade guide](maintainers/upgrading-0.8-to-0.9.md)
 for changes to existing applications.

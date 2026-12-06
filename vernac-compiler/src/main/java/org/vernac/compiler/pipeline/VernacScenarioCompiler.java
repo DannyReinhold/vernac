@@ -263,9 +263,13 @@ public final class VernacScenarioCompiler {
         if (depth != 2) return new Completion(offset, List.of());
         var match = java.util.regex.Pattern.compile(
                 "(?s).*?\\b(invoke|request|action|redirect\\s+to|emitted|calls\\s+to|expect|equals|when)\\s+([\\p{javaJavaIdentifierPart}.]*)$").matcher(before.substring(start));
-        if (!match.matches()) return new Completion(offset, List.of());
-        String kind = match.group(1).replaceAll("\\s+", " ");
-        String prefix = match.group(2);
+        boolean ordinary = match.matches();
+        var predicate = java.util.regex.Pattern.compile(
+                "(?s)\\s*expect\\s*\\(\\s*(.*\\S)\\s+([\\p{javaJavaIdentifierPart}]*)$")
+                .matcher(before.substring(start));
+        if (!ordinary && !predicate.matches()) return new Completion(offset, List.of());
+        String kind = ordinary ? match.group(1).replaceAll("\\s+", " ") : "predicate";
+        String prefix = ordinary ? match.group(2) : predicate.group(2);
         int replacement = offset - prefix.length();
 
         try {
@@ -283,6 +287,7 @@ public final class VernacScenarioCompiler {
             var candidates = switch (kind) {
                 case "invoke", "request", "action", "redirect to", "emitted", "calls to" ->
                         scenario.completeDeclaration(kind, prefix, current);
+                case "predicate" -> scenario.completePredicate(predicate.group(1), current);
                 default -> scenario.completeFixture(kind, prefix, current);
             };
             return new Completion(replacement, candidates.stream().filter(name -> name.startsWith(prefix)).distinct().sorted().toList());
@@ -480,7 +485,7 @@ public final class VernacScenarioCompiler {
             return options;
         }
 
-        private List<String> completeFixture(String kind, String prefix, TestScenarioContext current) {
+        private Map<String, Expression> completionFixtures(TestScenarioContext current) {
             Map<String, Expression> fixtures = new HashMap<>();
             var scratch = MethodSpec.methodBuilder("bindings");
             for (var step : current.testStep()) {
@@ -490,6 +495,37 @@ public final class VernacScenarioCompiler {
                 else if (step.receiver != null) behavior(scratch, fixtures, step);
             }
 
+            return fixtures;
+        }
+
+        private List<String> completePredicate(String receiverText, TestScenarioContext current) {
+            var receiver = predicateExpression(new KeywordExpressionParser().parse(source, receiverText),
+                    completionFixtures(current));
+            if (receiver.optional()) return List.of();
+            if (receiver.type() instanceof ResolvedType.Builtin builtIn) {
+                var type = builtIn.javaType();
+                if (type == String.class) return List.of("isBlank", "length", "startsWith:", "matches:");
+                if (type == int.class || type == long.class) return List.of("asDecimal");
+                if (type == boolean.class) return List.of("ifTrue:");
+                if (type == java.math.BigDecimal.class) return List.of("roundedTo:", "dividedBy:");
+                if (type == java.time.Instant.class) return List.of("isBefore:", "isAfter:");
+                if (type == java.time.LocalDate.class) return List.of("isBefore:", "isAfter:", "plusDays:", "daysUntil:");
+                if (type == java.time.Duration.class) return List.of("plus:", "minus:");
+                return List.of();
+            }
+            if (NativeKeywordMessages.collectionElement(main, receiver.type()) != null) {
+                var candidates = new ArrayList<>(List.of("size", "isEmpty", "contains:", "plus:", "minus:",
+                        "select:", "sumBy:", "anySatisfy:", "collect:"));
+                if (NativeKeywordMessages.collectionDeclaration(main, (ResolvedType.Declared) receiver.type())
+                        .definition().kind() == org.vernac.compiler.ast.CollectionDefinitionNode.Kind.LIST)
+                    candidates.add("at:");
+                return candidates;
+            }
+            return fields(definition(receiver.type())).stream().map(FieldNode::name).toList();
+        }
+
+        private List<String> completeFixture(String kind, String prefix, TestScenarioContext current) {
+            var fixtures = completionFixtures(current);
             int lastDot = prefix.lastIndexOf('.');
             if (lastDot == -1) return List.copyOf(fixtures.keySet());
             String base = prefix.substring(0, lastDot);
@@ -891,11 +927,38 @@ public final class VernacScenarioCompiler {
                 var element = NativeKeywordMessages.collectionElement(main, receiver.type());
                 if (element != null) return collectionMessage(message, receiver, fixtures, element);
             }
+            if (NativeKeywordMessages.isCollectionOperation(selector)) {
+                var element = NativeKeywordMessages.collectionElement(main, receiver.type());
+                if (element != null) {
+                    if (receiver.optional()) throw error(message.receiver().location(), "Match the optional collection before reading it");
+                    var operation = NativeKeywordMessages.collectionOperation(selector, main, receiver.type(), element);
+                    if (operation == null) throw error(message.location(), "This operation requires a declared list");
+                    var argumentNode = message.parts().getFirst().argument();
+                    var argument = predicateExpression(argumentNode, fixtures);
+                    if (!argument.type().equals(operation.argument()) || argument.optional())
+                        throw error(argumentNode.location(), "Expected " + describe(operation.argument(), false));
+                    return new Expression(CodeBlock.of("($L).$N($L)", receiver.code(), operation.method(), argument.code()),
+                            operation.result());
+                }
+            }
             if (receiver.type() instanceof ResolvedType.Builtin builtin) {
                 var operation = NativeKeywordMessages.temporalInstance(builtin.javaType(), selector);
                 if (operation != null) return temporalMessage(message, operation, receiver, fixtures);
             }
             var parts = message.parts();
+            if ((selector.equals(NativeKeywordMessages.STARTS_WITH) || selector.equals(NativeKeywordMessages.MATCHES))
+                    && receiver.type().equals(new ResolvedType.Builtin(String.class))) {
+                requireScalar(message.receiver(), receiver, String.class);
+                var argument = parts.getFirst().argument();
+                var bool = new ResolvedType.Builtin(boolean.class);
+                if (selector.equals(NativeKeywordMessages.MATCHES)) {
+                    return new Expression(CodeBlock.of("$T.matches($S, $L)", java.util.regex.Pattern.class,
+                            NativeKeywordMessages.regexPattern(argument), receiver.code()), bool);
+                }
+                var prefix = predicateExpression(argument, fixtures);
+                requireScalar(argument, prefix, String.class);
+                return new Expression(CodeBlock.of("($L).startsWith($L)", receiver.code(), prefix.code()), bool);
+            }
             if (selector.equals(NativeKeywordMessages.CONDITIONAL)
                     && receiver.type().equals(new ResolvedType.Builtin(boolean.class))) {
                 requireScalar(message.receiver(), receiver, boolean.class);
@@ -957,13 +1020,15 @@ public final class VernacScenarioCompiler {
             }
             boolean sum = message.selector().equals(NativeKeywordMessages.SUM);
             boolean decimal = isDecimal(projection);
-            Class<?> result = sum ? decimal ? java.math.BigDecimal.class : int.class : boolean.class;
+            boolean wide = isLong(projection);
+            Class<?> result = sum ? (decimal ? java.math.BigDecimal.class : wide ? long.class : int.class) : boolean.class;
             requireScalar(block.body(), projection, result);
             if (message.selector().equals(NativeKeywordMessages.SELECT)) {
                 return new Expression(CodeBlock.of("($L).filter($L -> $L)", receiver.code(), parameter, projection.code()), receiver.type());
             }
             var operation = !sum ? org.vernac.runtime.NativeValidation.CollectionOperator.ANY
                     : decimal ? org.vernac.runtime.NativeValidation.CollectionOperator.SUM_DECIMAL
+                    : wide ? org.vernac.runtime.NativeValidation.CollectionOperator.SUM_LONG
                     : org.vernac.runtime.NativeValidation.CollectionOperator.SUM_INTEGER;
             return new Expression(CodeBlock.of("(($T) $T.collectionQuery($L, $L -> $L, $T.$L))", result,
                     org.vernac.runtime.NativeValidation.class, receiver.code(), parameter, projection.code(),
@@ -1039,6 +1104,10 @@ public final class VernacScenarioCompiler {
             String member = message.selector();
             if (message.receiver() instanceof KeywordExpression.Name name && !fixtures.containsKey(name.name())) {
                 var lookup = scope.resolve(name.name(), name.location());
+                if (member.equals("empty") && lookup.type().orElse(null) instanceof ResolvedType.Declared type
+                        && type.symbol().kind() == TypeSymbol.Kind.COLLECTION) {
+                    return new Expression(CodeBlock.of("$L.empty()", JavaTypeNames.canonicalName(type)), type);
+                }
                 if (lookup.type().orElse(null) instanceof ResolvedType.Declared type
                         && definition(type) instanceof ValueObjectNode enumeration && enumeration.isEnum()) {
                     var constant = enumeration.enumConstants().stream()
@@ -1050,11 +1119,23 @@ public final class VernacScenarioCompiler {
                 }
             }
             var receiver = predicateExpression(message.receiver(), fixtures);
+            if (NativeKeywordMessages.COLLECTION_READS.contains(member)
+                    && NativeKeywordMessages.collectionElement(main, receiver.type()) != null) {
+                if (receiver.optional()) throw error(message.receiver().location(), "Match the optional collection before reading it");
+                return new Expression(CodeBlock.of("($L).$N()", receiver.code(), member),
+                        new ResolvedType.Builtin(member.equals("size") ? int.class : boolean.class));
+            }
             if (member.equals(NativeKeywordMessages.AS_DECIMAL)
-                    && receiver.type().equals(new ResolvedType.Builtin(int.class))) {
-                requireScalar(message.receiver(), receiver, int.class);
+                    && (isLong(receiver) || receiver.type().equals(new ResolvedType.Builtin(int.class)))) {
+                requireScalar(message.receiver(), receiver, isLong(receiver) ? long.class : int.class);
                 return new Expression(CodeBlock.of("$T.valueOf($L)", java.math.BigDecimal.class, receiver.code()),
                         new ResolvedType.Builtin(java.math.BigDecimal.class));
+            }
+            if (Set.of("isBlank", "length").contains(member)
+                    && receiver.type().equals(new ResolvedType.Builtin(String.class))) {
+                requireScalar(message.receiver(), receiver, String.class);
+                return new Expression(CodeBlock.of("($L).$N()", receiver.code(), member),
+                        new ResolvedType.Builtin(member.equals("isBlank") ? boolean.class : int.class));
             }
             var field = receiver.optional() ? null : fieldType(definition(receiver.type()), member);
             if (field == null) throw error(message.location(), "Unknown readable field '" + member + "'");
@@ -1083,6 +1164,12 @@ public final class VernacScenarioCompiler {
                 requireScalar(binary.left(), left, boolean.class);
                 requireScalar(binary.right(), right, boolean.class);
                 return new Expression(CodeBlock.of("($L $L $L)", left.code(), operator, right.code()), bool);
+            }
+            var stringType = new ResolvedType.Builtin(String.class);
+            if (operator.equals("+") && left.type().equals(stringType)) {
+                requireScalar(binary.left(), left, String.class);
+                requireScalar(binary.right(), right, String.class);
+                return new Expression(CodeBlock.of("($L + $L)", left.code(), right.code()), stringType);
             }
             var number = isDecimal(left) ? java.math.BigDecimal.class : isLong(left) ? long.class : int.class;
             requireScalar(binary.left(), left, number);
@@ -1113,6 +1200,8 @@ public final class VernacScenarioCompiler {
                             new ResolvedType.Builtin(String.class));
                     case INTEGER -> new Expression(CodeBlock.of("$L", Integer.parseInt(spelling)),
                             new ResolvedType.Builtin(int.class));
+                    case LONG -> new Expression(CodeBlock.of("$LL", Long.parseLong(spelling, 0, spelling.length() - 1, 10)),
+                            new ResolvedType.Builtin(long.class));
                     case BOOLEAN -> new Expression(CodeBlock.of("$L", spelling), new ResolvedType.Builtin(boolean.class));
                     case DECIMAL -> decimalLiteral(spelling);
                 };

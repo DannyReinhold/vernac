@@ -78,6 +78,10 @@ public class VernacTextDocumentService implements TextDocumentService {
         if (tree instanceof VernacParser.TypeNameContext name) offsets.add(name.getStart().getStartIndex());
         if (tree instanceof VernacParser.TypeContext type && type.rawType != null)
             offsets.add(type.rawType.getStop().getStartIndex());
+        if (tree instanceof VernacParser.NativeBehaviorStatementContext statement) {
+            if (statement.loopSelector != null) selectors.add(statement.loopSelector.getStartIndex());
+            if (statement.iterationSelector != null) selectors.add(statement.iterationSelector.getStartIndex());
+        }
         if (tree instanceof VernacParser.KeywordSelectorPartContext selector) {
             int offset = selector.getStart().getStartIndex();
             if (selector.getParent() instanceof VernacParser.UnaryMessageContext unary
@@ -224,7 +228,7 @@ public class VernacTextDocumentService implements TextDocumentService {
         if (tokenText.startsWith("\"") && tokenText.endsWith("\"")) {
             return 3; // String
         }
-        if (tokenText.matches("\\d+(\\.\\d+)?")) {
+        if (tokenText.matches("\\d+(?:\\.\\d+|[lL])?")) {
             return 4; // Number
         }
         if (!tokenText.isEmpty() && Character.isUpperCase(tokenText.codePointAt(0)) && VernacNames.isIdentifier(tokenText)) {
@@ -299,6 +303,7 @@ public class VernacTextDocumentService implements TextDocumentService {
         var lexer = new VernacLexer(CharStreams.fromString(prefix));
         lexer.removeErrorListeners();
         var blocks = new ArrayDeque<Boolean>();
+        var memberHead = new ArrayList<String>();
         String previous = "";
         boolean insideComment = false;
         for (Token token = lexer.nextToken(); token.getType() != Token.EOF; token = lexer.nextToken()) {
@@ -310,14 +315,31 @@ public class VernacTextDocumentService implements TextDocumentService {
             }
             insideComment = false;
             if (word.equals("{")) {
-                blocks.push(previous.equals("vernac") || Boolean.TRUE.equals(blocks.peek()));
+                boolean bare = previous.equals("execute")
+                        || previous.equals(")") && !memberHead.isEmpty()
+                        && Set.of("read", "modify", "public", "private", "execute").contains(memberHead.getFirst());
+                blocks.push(!previous.equals("java")
+                        && (bare || previous.equals("vernac") || Boolean.TRUE.equals(blocks.peek())));
+                memberHead.clear();
             } else if (word.equals("}") && !blocks.isEmpty()) {
                 blocks.pop();
+                memberHead.clear();
+            } else if (word.equals(";")) {
+                memberHead.clear();
+            } else {
+                memberHead.add(word);
             }
             previous = word;
         }
         if (insideComment || !Boolean.TRUE.equals(blocks.peek())) return false;
         addKeywordCompletion(items, "let", "let ${1:name} = ${0:expression}.");
+        addKeywordCompletion(items, "let mut", "let mut ${1:name} = ${0:expression}.");
+        addKeywordCompletion(items, "whileTrue:", "[${1:condition}] whileTrue: [\n    $0\n].");
+        addKeywordCompletion(items, "whileFalse:", "[${1:condition}] whileFalse: [\n    $0\n].");
+        addKeywordCompletion(items, "do:", "${1:collection} do: [${2:item} |\n    $0\n].");
+        addKeywordCompletion(items, "Map key:value:", "Map key: ${1:KeyType} value: ${0:ValueType}");
+        addKeywordCompletion(items, "Deque of:", "Deque of: ${0:ElementType}");
+        addKeywordCompletion(items, "TextBuffer empty", "TextBuffer empty");
         addKeywordCompletion(items, "require", "require ${1:condition} else ${0:Rejection}.");
         addKeywordCompletion(items, "return", "return ${0:result}.");
         addKeywordCompletion(items, "if", "if ${1:condition} {\n    $0\n}");

@@ -231,7 +231,7 @@ final class VernacProjectSymbols {
         }
     }
 
-    record NativeProbe(String text, SourceLocation cursor, Range replace, String prefix) { }
+    record NativeProbe(String text, SourceLocation cursor, Range replace, String prefix, boolean hasPeriod) { }
 
     NativeProbe nativeProbe(Path path, Position position, boolean insertKeyword) {
         var file = files.get(path);
@@ -260,10 +260,20 @@ final class VernacProjectSymbols {
         walk(parse(proposed), node -> {
             if (node instanceof VernacParser.KeywordSelectorPartContext part
                     && part.getStart().getStartIndex() == point && part.getText().equals(CURSOR)) selector[0] = true;
+            if (!insertKeyword && node instanceof VernacParser.KeywordPrimaryContext primary
+                    && primary.getStart().getStartIndex() == point && primary.getText().equals(CURSOR)) {
+                for (var parent = primary.getParent(); parent != null; parent = parent.getParent()) {
+                    if (parent instanceof VernacParser.KeywordExpressionContext expression) {
+                        String receiver = expression.keywordDisjunction(0).getText();
+                        if (receiver.equals("Map") || receiver.equals("Deque")) selector[0] = true;
+                        break;
+                    }
+                }
+            }
         });
         if (!selector[0]) return null;
         return new NativeProbe(proposed, cursorLocation, new Range(position(file.text(), start), position(file.text(), end)),
-                file.text().substring(start, cursor));
+                file.text().substring(start, cursor), rest.startsWith("."));
     }
 
     /** Null means this is not a type or import context; retain other editor snippets. */

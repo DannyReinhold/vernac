@@ -36,7 +36,7 @@ its assignment. Keep working-tree gates in the harness. See the
 ## Copy this prompt into your agent
 
 ~~~text
-Work in <application root>. The POM pins Vernac 0.9.0. The relevant namespace
+Work in <application root>. The POM pins Vernac 1.0.0. The relevant namespace
 or declared module is <name>. Implement <change>. Acceptance: <business outcome>
 and <failure or boundary case>. Use profile <domain|mvc|postgres> and
 <fully qualified scenario ID, if known>.

@@ -243,7 +243,7 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
         for (var statement : contexts) {
             if (statement.local != null) {
                 var name = new KeywordExpression.Name(toLocation(statement.local), statement.local.getText());
-                statements.add(new NativeStatement.Let(name, keyword(statement.initializer)));
+                statements.add(new NativeStatement.Let(name, keyword(statement.initializer), statement.mutableLocal != null));
             } else if (statement.predicate != null) {
                 statements.add(new NativeStatement.Require(toLocation(statement), keyword(statement.predicate),
                         extractRawSource(statement.predicate), statement.rejection.getText()));
@@ -257,6 +257,21 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                 statements.add(new NativeStatement.Branch(toLocation(statement), keyword(statement.condition),
                         nativeStatements(statement.onTrue.nativeBehaviorStatement()),
                         statement.onFalse == null ? List.of() : nativeStatements(statement.onFalse.nativeBehaviorStatement())));
+            } else if (statement.loopCondition != null) {
+                var condition = keyword(statement.loopCondition);
+                if (statement.loopSelector.getText().equals("whileFalse")) {
+                    condition = new KeywordExpression.Prefix(toLocation(statement), "!", condition);
+                }
+                statements.add(new NativeStatement.While(toLocation(statement), condition,
+                        nativeStatements(statement.loopBody)));
+            } else if (statement.loopCollection != null) {
+                var element = new KeywordExpression.Name(toLocation(statement.loopElement), statement.loopElement.getText());
+                var collection = org.vernac.compiler.pipeline.KeywordExpressionParser.build(sourceName, statement.loopCollection);
+                statements.add(new NativeStatement.ForEach(toLocation(statement), element, collection,
+                        nativeStatements(statement.iterationBody)));
+            } else if (statement.localTarget != null) {
+                var target = new KeywordExpression.Name(toLocation(statement.localTarget), statement.localTarget.getText());
+                statements.add(new NativeStatement.SetLocal(target, keyword(statement.localValue)));
             } else if (statement.send != null) {
                 statements.add(new NativeStatement.Send(keyword(statement.send)));
             } else {

@@ -1,6 +1,6 @@
 # Vernac language details and worked examples
 
-This is the detailed reference for the **Vernac 0.9.0**. Use the
+This is the detailed reference for **Vernac 1.0.0**. Use the
 [AI quick reference](ai-language-reference.md) first. For native rules and shared
 scenario expressions, start with [the native behavior task](ai/native-behavior.md).
 
@@ -106,6 +106,20 @@ Built-in field catalog (simple names, no imports):
 | Boxed | Boolean, Byte, Short, Integer, Long, Float, Double, Character |
 | Other values | String, BigInteger, BigDecimal, UUID, Currency |
 | Time | Instant, LocalDate, LocalTime, LocalDateTime, OffsetDateTime, OffsetTime, ZonedDateTime, Duration, Period, Year, YearMonth, MonthDay, Month, DayOfWeek, ZoneId, ZoneOffset |
+
+The field catalog describes types available for modeling. Native expressions
+have their own operation contract.
+
+| Native scalar | Literals or constructors | Specialized operations |
+| --- | --- | --- |
+| `int`, `long` | `42`, `42L` | Same-type arithmetic and ordering, unary minus, `sumBy:`, `asDecimal` |
+| `BigDecimal` | `42.0` | Arithmetic, ordering, unary minus, `sumBy:`, explicit rounding |
+| `boolean` | `true`, `false` | Negation, short-circuit conjunction and disjunction, `ifTrue:ifFalse:` |
+| `String` | `"text"` | Concatenation, `isBlank`, `length`, `startsWith:`, `matches:` |
+| `Instant`, `LocalDate` | `LocalDate fromIso:` constructs a date | `isBefore:`, `isAfter:` with two values of the same type |
+
+Equality and inequality require the same type and optionality. For the remaining
+native selectors, see the [behavior expression contract](development/behavior-language-decision.md).
 
 A class being immutable does not add it to this catalog. Path and URI are adapter
 configuration types, not ordinary domain-field built-ins. Object, Number, Date,

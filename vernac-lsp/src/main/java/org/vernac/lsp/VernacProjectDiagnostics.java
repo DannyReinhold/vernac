@@ -427,7 +427,7 @@ final class VernacProjectDiagnostics {
             return new ProjectTypeResolver().completeNative(project, inputs.configurations(), probe.cursor()).stream()
                     .filter(candidate -> candidate.name().startsWith(probe.prefix()))
                     .sorted(Comparator.comparing(NativeValidationCompiler.Completion::name))
-                    .map(candidate -> nativeItem(candidate, probe.replace(), insertKeyword))
+                    .map(candidate -> nativeItem(candidate, probe.replace(), insertKeyword, probe.hasPeriod()))
                     .toList();
         } catch (SemanticValidationException ignored) {
             // A different unfinished statement can prevent a typed completion probe.
@@ -436,7 +436,17 @@ final class VernacProjectDiagnostics {
     }
 
     private static CompletionItem nativeItem(NativeValidationCompiler.Completion candidate, Range replace,
-                                             boolean insertKeyword) {
+                                             boolean insertKeyword, boolean hasPeriod) {
+        if (candidate.snippet() != null) {
+            String label = candidate.name() + ":" + candidate.arguments().stream().skip(1)
+                    .map(part -> part + ":").collect(java.util.stream.Collectors.joining());
+            var item = new CompletionItem(label);
+            item.setKind(CompletionItemKind.Method);
+            item.setInsertTextFormat(InsertTextFormat.Snippet);
+            String snippet = candidate.snippet() + (candidate.statement() && !hasPeriod ? "." : "");
+            item.setTextEdit(org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(new TextEdit(replace, snippet)));
+            return item;
+        }
         String label = candidate.name();
         String insertion = candidate.name();
         var arguments = insertKeyword && candidate.keyword() && candidate.arguments().isEmpty()

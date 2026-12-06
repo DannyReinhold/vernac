@@ -19,7 +19,8 @@ public final class VernacFormatter {
         ParseTree tree=switch(kind){case MODEL->parser.compilationUnit();case APPLICATION->parser.applicationDefinition();case MODULE->parser.moduleDefinition();case TEST->parser.testCompilationUnit();};
         stream.fill();if(errors[0]!=0)return source;
         List<Token> tokens=stream.getTokens();Map<Integer,Integer> java=new HashMap<>();Set<Integer> declarations=new HashSet<>(), members=new HashSet<>(), angles=new HashSet<>();
-        walk(tree,tokens,java,declarations,members,angles);
+        Set<Integer> loopStarts = new HashSet<>(), loopPipes = new HashSet<>(), loopEnds = new HashSet<>();
+        walk(tree,tokens,java,declarations,members,angles,loopStarts,loopPipes,loopEnds);
         var out=new Layout(source.contains("\r\n")?"\r\n":"\n");
         int parentheses=0;String previous="";
         for(int i=0;i<tokens.size();i++) {
@@ -40,8 +41,20 @@ public final class VernacFormatter {
                     case ";" -> {out.tight();out.append(";");if(parentheses==0)out.line();else out.space();}
                     case "(" -> {out.tight();out.append("(");parentheses++;}
                     case ")" -> {out.tight();out.append(")");parentheses--;}
-                    case "[" -> {if(!previous.equals(":"))out.tight();out.append("[");}
-                    case "]","?" -> {out.tight();out.append(text);}
+                    case "[" -> {
+                        if(!previous.equals(":"))out.tight();
+                        out.append("[");
+                        if(loopStarts.contains(i)){out.indent++;if(!next(tokens,i).equals("]"))out.line();}
+                    }
+                    case "|" -> {
+                        out.space();
+                        out.append("|");
+                        if(loopPipes.contains(i)){out.indent++;if(!next(tokens,i).equals("]"))out.line();}
+                    }
+                    case "]","?" -> {
+                        if(loopEnds.contains(i)){out.indent--;if(!Set.of("[","|").contains(previous))out.line();}
+                        out.tight();out.append(text);
+                    }
                     case "." -> {out.tight();out.append(".");}
                     case ",",":" -> {out.tight();out.append(text);out.space();}
                     case "<",">" -> {if(angles.contains(i)){out.tight();out.append(text);}else{out.space();out.append(text);out.space();}}
@@ -59,10 +72,20 @@ public final class VernacFormatter {
         // No pretty-printing decision can change a token, comment, string or embedded Java body.
         return fingerprint(source).equals(fingerprint(result))?result:source;
     }
-    private static void walk(ParseTree tree,List<Token> tokens,Map<Integer,Integer> java,Set<Integer> declarations,Set<Integer> members,Set<Integer> angles) {
+    private static void walk(ParseTree tree,List<Token> tokens,Map<Integer,Integer> java,Set<Integer> declarations,Set<Integer> members,Set<Integer> angles,
+                             Set<Integer> loopStarts,Set<Integer> loopPipes,Set<Integer> loopEnds) {
         if(tree instanceof VernacParser.BehaviorMethodContext || tree instanceof VernacParser.ServiceMethodContext
                 || tree instanceof VernacParser.UsecaseBehaviorMemberContext || tree instanceof VernacParser.NativeBehaviorStatementContext)
             members.add(((ParserRuleContext)tree).getStop().getTokenIndex());
+        if (tree instanceof VernacParser.NativeBehaviorStatementContext statement) {
+            if (statement.loopOpen != null) {
+                loopStarts.add(statement.loopOpen.getTokenIndex());
+                loopEnds.add(statement.loopClose.getTokenIndex());
+            } else if (statement.iterationPipe != null) {
+                loopPipes.add(statement.iterationPipe.getTokenIndex());
+                loopEnds.add(statement.iterationClose.getTokenIndex());
+            }
+        }
         if(tree instanceof VernacParser.TypeContext type)for(int i=type.getStart().getTokenIndex();i<=type.getStop().getTokenIndex();i++)
             if(Set.of("<",">").contains(tokens.get(i).getText()))angles.add(i);
         if(tree instanceof VernacParser.RawJavaBlockContext block) {
@@ -75,7 +98,7 @@ public final class VernacFormatter {
         if(tree instanceof VernacParser.TopLevelDeclarationContext || tree instanceof VernacParser.TestSuiteContext)
             declarations.add(((ParserRuleContext) tree).getStop().getTokenIndex());
         if(tree instanceof VernacParser.NamespaceDeclarationContext declaration)declarations.add(declaration.getStop().getTokenIndex());
-        for(int i=0;i<tree.getChildCount();i++)walk(tree.getChild(i),tokens,java,declarations,members,angles);
+        for(int i=0;i<tree.getChildCount();i++)walk(tree.getChild(i),tokens,java,declarations,members,angles,loopStarts,loopPipes,loopEnds);
     }
     private static String next(List<Token> tokens,int i) {
         for(i++;i<tokens.size();i++)if(tokens.get(i).getChannel()==Token.DEFAULT_CHANNEL)return tokens.get(i).getText();return "";

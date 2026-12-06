@@ -117,7 +117,10 @@ read BigDecimal totalFor(BigDecimal quantity, BigDecimal discount) vernac {
 }
 ```
 
-An `int` can enter a decimal calculation explicitly with `asDecimal`. Use
+Native integral expressions support `int` and `long`. A `long` literal uses the `L` suffix,
+for example `3000000000L` or `-9223372036854775808L`. Integral binary operators require operands
+of the same type. Arithmetic and unary minus preserve that type and use JVM integral overflow
+semantics. An `int` or `long` can enter a decimal calculation explicitly with `asDecimal`. Use
 `roundedTo:mode:` with an integer scale and a `RoundingMode` constant to round a result. Use
 `dividedBy:scale:mode:` when the quotient needs rounding. These selectors are available
 in behavior expressions, validations and scenario predicates.
@@ -140,7 +143,8 @@ can be used as a local value, a message argument, a validation result or a retur
 Use `LocalDate fromIso:` to parse a calendar date, `plusDays:` to move a calendar deadline, and
 `daysUntil:` to calculate the signed distance in days as an `int`. For elapsed time, construct a
 `Duration` with `ofDays:` and combine durations with `plus:` or `minus:`. A day in a `Duration`
-is 24 hours. A `LocalDate` carries no time zone.
+is 24 hours. A `LocalDate` carries no time zone. Use `isBefore:` and `isAfter:` with two
+`LocalDate` values or two `Instant` values. Both return false for equal operands.
 
 ```vernac
 let issued = LocalDate fromIso: "2024-02-28".
@@ -150,7 +154,7 @@ require (issued daysUntil: due) == 30 else InvalidTerms.
 
 Declared domain lists and sets support `select:`, `sumBy:` and `anySatisfy:` with a typed expression
 block. The binding before `|` names the current element and is scoped to the block. `select:` keeps
-the declared collection type. `sumBy:` accepts an `int` or `BigDecimal` result and uses zero for an
+the declared collection type. `sumBy:` accepts an `int`, `long` or `BigDecimal` result and uses zero of that type for an
 empty collection. `anySatisfy:` stops at the first matching element. The filtering and matching blocks
 require a Boolean result. Blocks in these queries are read-only expressions.
 
@@ -158,6 +162,59 @@ require a Boolean result. Blocks in these queries are read-only expressions.
 let taxable = lines select: [line | line taxable && line amount >= threshold].
 return taxable sumBy: [line | line amount].
 ```
+
+String expressions support concatenation with `+`, prefix checks with `startsWith:` and
+whole-string regular expression matching with `matches:`. The latter accepts a string
+literal, checked by the compiler using Java regular expression syntax. The same operations
+are available in scenario predicates.
+
+```vernac
+require self text startsWith: "axmcp_" else InvalidPrefix.
+require self text matches: "axmcp_[a-z]+" else InvalidCode.
+```
+
+Native bodies can use `let mut name = value.` to declare a mutable local.
+`name = nextValue.` preserves the inferred type and optionality. Plain `let` is immutable.
+The loop statements use Smalltalk-style keyword selectors. `[condition] whileTrue: [ ... ].`
+and `[condition] whileFalse: [ ... ].` evaluate the condition block before each iteration.
+`items do: [item | ... ].` evaluates its receiver once and visits a list, set or deque in
+iteration order. A deque is traversed as a snapshot so that changes inside the block leave
+the remaining iteration order intact. Each statement block has its own scope. A return
+inside a loop returns from the enclosing behavior.
+
+Named collections expose `CollectionName empty`, `size`, `isEmpty`, `contains:`,
+`plus:` and `minus:`. Named lists also support zero-based `at:`. `plus:` and `minus:`
+return a new collection value, so a mutable local can hold a work queue without exposing
+mutable collection structure. Collection predicates and projections still use expression blocks.
+
+```vernac
+let mut pending = Labels empty.
+labels do: [label | pending = pending plus: label. ].
+let mut result = "".
+[pending isEmpty] whileFalse: [
+    let next = pending at: 0.
+    result = result + next text.
+    pending = pending minus: next.
+].
+return result.
+```
+
+Working values give a behavior efficient local storage. Allocate them once per invocation
+and bind them with `let`. Their command messages mutate their contents, so the binding
+itself only needs `mut` when you intend to reassign it. Working values are available in
+native executable bodies, including read bodies. Their writes affect invocation-local
+state only.
+
+| Constructor | Reads | Commands |
+| --- | --- | --- |
+| `Map key: String value: int` | `at:` (optional), `includesKey:`, `keys` (deque snapshot in insertion order), `size`, `isEmpty` | `at:put:`, `removeKey:` |
+| `Deque of: String` | `first` and `last` (optional), `includes:`, `size`, `isEmpty`, `do:` | `addFirst:`, `addLast:`, `removeFirst`, `removeLast` |
+| `TextBuffer empty` | `contents`, `size`, `isEmpty` | `append:` |
+
+Map keys, values and deque elements use the given modeled types. Writing an existing map
+key replaces its value. Removing a missing key or removing from an empty deque has no
+effect. Optional reads can be handled with `match`. Work values stay inside the body.
+Domain fields, method signatures and persistence continue to use modeled data.
 
 Use `if` in a native body to choose a block of statements. The condition must be a non-optional
 Boolean. The runtime evaluates it once and runs only the selected block. Locals declared in a
