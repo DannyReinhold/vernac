@@ -175,10 +175,12 @@ require self text matches: "axmcp_[a-z]+" else InvalidCode.
 
 Native bodies can use `let mut name = value.` to declare a mutable local.
 `name = nextValue.` preserves the inferred type and optionality. Plain `let` is immutable.
-`while condition { ... }` reevaluates its Boolean condition before each iteration.
-`for item in items { ... }` evaluates a named list or set expression once and visits its
-elements in iteration order. Each loop has a block scope. A return inside a loop returns from
-the enclosing behavior.
+The loop statements use Smalltalk-style keyword selectors. `[condition] whileTrue: [ ... ].`
+and `[condition] whileFalse: [ ... ].` evaluate the condition block before each iteration.
+`items do: [item | ... ].` evaluates its receiver once and visits a list, set or deque in
+iteration order. A deque is traversed as a snapshot so that changes inside the block leave
+the remaining iteration order intact. Each statement block has its own scope. A return
+inside a loop returns from the enclosing behavior.
 
 Named collections expose `CollectionName empty`, `size`, `isEmpty`, `contains:`,
 `plus:` and `minus:`. Named lists also support zero-based `at:`. `plus:` and `minus:`
@@ -187,15 +189,32 @@ mutable collection structure. Collection predicates and projections still use ex
 
 ```vernac
 let mut pending = Labels empty.
-for label in labels { pending = pending plus: label. }
+labels do: [label | pending = pending plus: label. ].
 let mut result = "".
-while !(pending isEmpty) {
+[pending isEmpty] whileFalse: [
     let next = pending at: 0.
     result = result + next text.
     pending = pending minus: next.
-}
+].
 return result.
 ```
+
+Working values give a behavior efficient local storage. Allocate them once per invocation
+and bind them with `let`. Their command messages mutate their contents, so the binding
+itself only needs `mut` when you intend to reassign it. Working values are available in
+native executable bodies, including read bodies. Their writes affect invocation-local
+state only.
+
+| Constructor | Reads | Commands |
+| --- | --- | --- |
+| `Map key: String value: int` | `at:` (optional), `includesKey:`, `keys` (deque snapshot in insertion order), `size`, `isEmpty` | `at:put:`, `removeKey:` |
+| `Deque of: String` | `first` and `last` (optional), `includes:`, `size`, `isEmpty`, `do:` | `addFirst:`, `addLast:`, `removeFirst`, `removeLast` |
+| `TextBuffer empty` | `contents`, `size`, `isEmpty` | `append:` |
+
+Map keys, values and deque elements use the given modeled types. Writing an existing map
+key replaces its value. Removing a missing key or removing from an empty deque has no
+effect. Optional reads can be handled with `match`. Work values stay inside the body.
+Domain fields, method signatures and persistence continue to use modeled data.
 
 Use `if` in a native body to choose a block of statements. The condition must be a non-optional
 Boolean. The runtime evaluates it once and runs only the selected block. Locals declared in a

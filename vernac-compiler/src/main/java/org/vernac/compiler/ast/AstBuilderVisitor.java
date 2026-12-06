@@ -258,12 +258,17 @@ public class AstBuilderVisitor extends VernacBaseVisitor<AstNode> {
                         nativeStatements(statement.onTrue.nativeBehaviorStatement()),
                         statement.onFalse == null ? List.of() : nativeStatements(statement.onFalse.nativeBehaviorStatement())));
             } else if (statement.loopCondition != null) {
-                statements.add(new NativeStatement.While(toLocation(statement), keyword(statement.loopCondition),
-                        nativeStatements(statement.loopBody.nativeBehaviorStatement())));
+                var condition = keyword(statement.loopCondition);
+                if (statement.loopSelector.getText().equals("whileFalse")) {
+                    condition = new KeywordExpression.Prefix(toLocation(statement), "!", condition);
+                }
+                statements.add(new NativeStatement.While(toLocation(statement), condition,
+                        nativeStatements(statement.loopBody)));
             } else if (statement.loopCollection != null) {
                 var element = new KeywordExpression.Name(toLocation(statement.loopElement), statement.loopElement.getText());
-                statements.add(new NativeStatement.ForEach(toLocation(statement), element, keyword(statement.loopCollection),
-                        nativeStatements(statement.iterationBody.nativeBehaviorStatement())));
+                var collection = org.vernac.compiler.pipeline.KeywordExpressionParser.build(sourceName, statement.loopCollection);
+                statements.add(new NativeStatement.ForEach(toLocation(statement), element, collection,
+                        nativeStatements(statement.iterationBody)));
             } else if (statement.localTarget != null) {
                 var target = new KeywordExpression.Name(toLocation(statement.localTarget), statement.localTarget.getText());
                 statements.add(new NativeStatement.SetLocal(target, keyword(statement.localValue)));

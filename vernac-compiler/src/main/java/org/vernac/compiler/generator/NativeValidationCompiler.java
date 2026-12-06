@@ -350,9 +350,11 @@ public final class NativeValidationCompiler {
                 }
                 case NativeStatement.ForEach loop -> {
                     var collection = resolve(loop.collection());
-                    var element = NativeKeywordMessages.collectionElement(project, collection.type());
+                    ResolvedType element = collection.type() instanceof ResolvedType.WorkValue work
+                            && work.kind() == ResolvedType.WorkValue.Kind.DEQUE
+                            ? work.arguments().getFirst() : NativeKeywordMessages.collectionElement(project, collection.type());
                     if (collection.optional() || element == null)
-                        throw error(loop.collection(), "for requires a non-optional declared list or set");
+                        throw error(loop.collection(), "do: requires a non-optional list, set or deque");
                     checkBindingName(loop.element());
                     var loopLocals = new java.util.ArrayList<>(locals);
                     int slot = loopLocals.size();
@@ -387,6 +389,8 @@ public final class NativeValidationCompiler {
                             ResolvedJavaTypes.javaType(type), setterValue);
                 }
                 case NativeStatement.Send send -> {
+                    var work = workSend(send.expression());
+                    if (work != null) yield CodeBlock.of("new $T<>($L)", NativeBehavior.Send.class, work.program());
                     if (!canModify)
                         throw error(at, "Only modify behaviors may send modification messages");
                     var command = switch (send.expression()) {
@@ -692,6 +696,13 @@ public final class NativeValidationCompiler {
                 var constant = computedMapping == null || !(message.receiver() instanceof KeywordExpression.Name root && root.name().equals("source"))
                         ? enumConstant(message) : null;
                 if (constant != null) yield constant;
+                if (invocation && message.selector().equals("empty") && message.receiver() instanceof KeywordExpression.Name name
+                        && name.name().equals("TextBuffer") && !hasBinding(name.name())
+                        && scopeFor(owner).resolve(name.name(), name.location()).type().isEmpty()) {
+                    yield newWork(ResolvedType.WorkValue.Kind.TEXT, List.of());
+                }
+                var work = workRead(message.receiver(), message.selector(), List.of());
+                if (work != null) yield work;
                 if (message.selector().equals("empty") && message.receiver() instanceof KeywordExpression.Name name
                         && !hasBinding(name.name()) && !name.name().equals("self")) {
                     var type = scopeFor(owner).resolve(name.name(), name.location()).type().orElse(null);
@@ -781,16 +792,131 @@ public final class NativeValidationCompiler {
         return resolve(receiver);
     }
 
+    private Typed workConstructor(KeywordExpression.Name receiver, KeywordExpression.Message message) {
+        var kind = switch (receiver.name() + " " + message.selector()) {
+            case "Map key:value:" -> ResolvedType.WorkValue.Kind.MAP;
+            case "Deque of:" -> ResolvedType.WorkValue.Kind.DEQUE;
+            default -> null;
+        };
+        if (kind == null || scopeFor(owner).resolve(receiver.name(), receiver.location()).type().isPresent()) return null;
+        var arguments = message.parts().stream().map(part -> {
+            if (!(part.argument() instanceof KeywordExpression.Name name))
+                throw error(part.argument(), "Expected a modeled type name");
+            var type = scopeFor(owner).resolve(name.name(), name.location()).type()
+                    .orElseThrow(() -> error(name, "Unknown working value type '" + name.name() + "'"));
+            if (type instanceof ResolvedType.Declared declared)
+                reference(name.location(), name.name(), declared.symbol().location());
+            return type;
+        }).toList();
+        return newWork(kind, arguments);
+    }
+
+    private static Typed newWork(ResolvedType.WorkValue.Kind kind, List<ResolvedType> arguments) {
+        var type = new ResolvedType.WorkValue(kind, arguments);
+        return new Typed(CodeBlock.of("$T.access(context -> new $T())",
+                NativeValidation.class, ResolvedJavaTypes.javaType(type)), type, false);
+    }
+
+    private record WorkOperation(String method, List<ResolvedType> parameters, ResolvedType result, boolean optional) { }
+
+    private Typed workRead(KeywordExpression receiver, String selector, List<KeywordExpression> arguments) {
+        var local = workReceiver(receiver);
+        if (local == null || !(local.type() instanceof ResolvedType.WorkValue work)) return null;
+        var element = work.arguments().isEmpty() ? null : work.arguments().getFirst();
+        var string = new ResolvedType.Builtin(String.class);
+        var operation = switch (work.kind()) {
+            case MAP -> switch (selector) {
+                case "at:" -> new WorkOperation("at", List.of(element), work.arguments().getLast(), true);
+                case "includesKey:" -> new WorkOperation("includesKey", List.of(element), BOOL, false);
+                case "keys" -> new WorkOperation("keys", List.of(),
+                        new ResolvedType.WorkValue(ResolvedType.WorkValue.Kind.DEQUE, List.of(element)), false);
+                default -> null;
+            };
+            case DEQUE -> switch (selector) {
+                case "first", "last" -> new WorkOperation(selector, List.of(), element, true);
+                case "includes:" -> new WorkOperation("includes", List.of(element), BOOL, false);
+                default -> null;
+            };
+            case TEXT -> selector.equals("contents") ? new WorkOperation("contents", List.of(), string, false) : null;
+        };
+        if (operation == null) {
+            operation = switch (selector) {
+                case "size" -> new WorkOperation("size", List.of(), INT, false);
+                case "isEmpty" -> new WorkOperation("isEmpty", List.of(), BOOL, false);
+                default -> null;
+            };
+        }
+        if (operation == null) throw error(receiver, "Unknown working value read selector '" + selector + "'");
+        return workCall(local, operation, arguments);
+    }
+
+    private Typed workSend(KeywordExpression expression) {
+        var receiver = switch (expression) {
+            case KeywordExpression.Message message -> message.receiver();
+            case KeywordExpression.UnaryMessage message -> message.receiver();
+            default -> null;
+        };
+        var local = workReceiver(receiver);
+        if (local == null || !(local.type() instanceof ResolvedType.WorkValue work)) return null;
+        var selector = expression instanceof KeywordExpression.Message message ? message.selector()
+                : ((KeywordExpression.UnaryMessage) expression).selector();
+        var parameters = work.arguments();
+        var operation = switch (work.kind()) {
+            case MAP -> switch (selector) {
+                case "at:put:" -> new WorkOperation("put", parameters, BOOL, false);
+                case "removeKey:" -> new WorkOperation("removeKey", List.of(parameters.getFirst()), BOOL, false);
+                default -> null;
+            };
+            case DEQUE -> switch (selector) {
+                case "addFirst:" -> new WorkOperation("addFirst", parameters, BOOL, false);
+                case "addLast:" -> new WorkOperation("addLast", parameters, BOOL, false);
+                case "removeFirst", "removeLast" -> new WorkOperation(selector, List.of(), BOOL, false);
+                default -> null;
+            };
+            case TEXT -> selector.equals("append:") ? new WorkOperation("append",
+                    List.of(new ResolvedType.Builtin(String.class)), BOOL, false) : null;
+        };
+        if (operation == null) throw error(expression, "Unknown working value command selector '" + selector + "'");
+        var arguments = expression instanceof KeywordExpression.Message message
+                ? message.parts().stream().map(KeywordExpression.KeywordPart::argument).toList() : List.<KeywordExpression>of();
+        return workCall(local, operation, arguments);
+    }
+
+    private Typed workReceiver(KeywordExpression receiver) {
+        if (receiver instanceof KeywordExpression.Name name
+                && locals.stream().anyMatch(local -> local.name().equals(name.name())
+                        && local.type() instanceof ResolvedType.WorkValue)) return resolve(name);
+        return null;
+    }
+
+    private Typed workCall(Typed receiver, WorkOperation operation, List<KeywordExpression> arguments) {
+        var programs = new java.util.ArrayList<CodeBlock>();
+        var values = new java.util.ArrayList<CodeBlock>();
+        programs.add(receiver.program());
+        for (int i = 0; i < arguments.size(); i++) {
+            var type = operation.parameters().get(i);
+            programs.add(compileValue(arguments.get(i), type));
+            values.add(CodeBlock.of("($T) values.get($L)", ResolvedJavaTypes.javaType(type), i + 1));
+        }
+        return callProgram(programs, CodeBlock.of("(($T) values.get(0)).$N($L)",
+                ResolvedJavaTypes.javaType(receiver.type()), operation.method(), CodeBlock.join(values, ", ")),
+                operation.result(), operation.optional());
+    }
+
     private Typed readMessage(KeywordExpression.Message message) {
         String selector = message.selector();
         if (message.receiver() instanceof KeywordExpression.Name name && !hasBinding(name.name())) {
             var factory = NativeKeywordMessages.temporalFactory(name.name(), selector);
             if (factory != null) return temporalMessage(message, factory, null);
             if (invocation) {
+                var local = workConstructor(name, message);
+                if (local != null) return local;
                 var constructor = constructor(name, message);
                 if (constructor != null) return constructor;
             }
         }
+        var work = workRead(message.receiver(), selector, message.parts().stream().map(KeywordExpression.KeywordPart::argument).toList());
+        if (work != null) return work;
         if (selector.equals("by:")) {
             var receiver = scalarReceiver(message.receiver());
             if (receiver != null) {

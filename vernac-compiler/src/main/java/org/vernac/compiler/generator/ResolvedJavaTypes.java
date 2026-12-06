@@ -18,6 +18,7 @@ public final class ResolvedJavaTypes {
 
     public static TypeName javaType(ResolvedType type) {
         return switch (type) {
+            case ResolvedType.WorkValue work -> TypeName.get(work.kind().javaType());
             case ResolvedType.Builtin builtin -> TypeName.get(builtin.javaType());
             case ResolvedType.MappingValue value -> value.type().javaType();
             case ResolvedType.CompositeResult result -> ClassName.get(result.namespace() + ".usecase", result.useCase(), "Result");

@@ -106,28 +106,50 @@ class ScenarioWorkspaceTest {
                 aggregate Counter[CounterId]() behavior {
                     read int total(Labels labels, int repeats) {
                         let mut total = 0.
-                        for label in labels {
+                        labels do: [label |
                             let mut remaining = repeats.
-                            while remaining > 0 {
+                            [remaining > 0] whileTrue: [
                                 total = total + label text length.
                                 remaining = remaining - 1.
-                            }
-                        }
+                            ].
+                        ].
                         return total.
                     }
                     read int first(Labels labels) {
-                        for label in labels { return label text length. }
+                        labels do: [label | return label text length. ].
                         return 0.
+                    }
+                    read String workingStorage(Labels labels) {
+                        let queue = Deque of: String.
+                        let visited = Map key: String value: int.
+                        let output = TextBuffer empty.
+                        labels do: [label |
+                            queue addLast: label text.
+                        ].
+                        [queue isEmpty] whileFalse: [
+                            let head = match queue first { present item => item, absent => "" }.
+                            queue removeFirst.
+                            if !(visited includesKey: head) {
+                                visited at: head put: head length.
+                                output append: head.
+                            }
+                        ].
+                        let keys = visited keys.
+                        keys do: [label |
+                            let length = match (visited at: label) { present count => count, absent => 0 }.
+                            require length == label length else WrongLength.
+                        ].
+                        return output contents.
                     }
                     read String concatenate(Labels labels) {
                         let mut queue = Labels empty.
-                        for label in labels { queue = queue plus: label. }
+                        labels do: [label | queue = queue plus: label. ].
                         let mut output = "".
-                        while !(queue isEmpty) {
+                        [queue isEmpty] whileFalse: [
                             let head = queue at: 0.
                             output = output + head text.
                             queue = queue minus: head.
-                        }
+                        ].
                         return output.
                     }
                 };
@@ -144,6 +166,9 @@ class ScenarioWorkspaceTest {
                         expect ((counter first: labels) == 7);
                         expect ((counter first: empty) == 0);
                         expect ((counter concatenate: labels) == "axmcp_aaxmcp_bc");
+                        given repeated = Labels(Label("axmcp_a"), Label("axmcp_bc"), Label("axmcp_a"));
+                        expect ((counter workingStorage: repeated) == "axmcp_aaxmcp_bc");
+                        expect ((counter workingStorage: empty) == "");
                         expect ((labels at: 1) text == "axmcp_bc");
                         expect (labels contains: (labels at: 0));
                         expect ((Labels empty) size == 0);

@@ -13,6 +13,7 @@ public final class JavaTypeNames {
     /** Erased parameter name for the currently supported non-generic resolved types. */
     public static String canonicalName(ResolvedType type) {
         return switch (type) {
+            case ResolvedType.WorkValue work -> work.kind().javaType().getName();
             case ResolvedType.Builtin builtin -> builtin.javaType().getName();
             case ResolvedType.MappingValue value -> value.type().javaType().toString();
             case ResolvedType.CompositeResult result -> result.namespace() + ".usecase." + result.useCase() + ".Result";

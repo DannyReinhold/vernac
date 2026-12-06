@@ -180,8 +180,10 @@ nativeBehaviorStatement
     | 'require' predicate=keywordExpression 'else' rejection=typeName '.'
     | 'return' (absentResult='absent' | result=keywordExpression) '.'
     | 'if' condition=keywordExpression onTrue=nativeStatementBlock ('else' onFalse=nativeStatementBlock)?
-    | 'while' loopCondition=keywordExpression loopBody=nativeStatementBlock
-    | 'for' loopElement=variableName loopSeparator=IDENTIFIER {$loopSeparator.text.equals("in")}? loopCollection=keywordExpression iterationBody=nativeStatementBlock
+    | '[' loopCondition=keywordExpression ']' loopSelector=('whileTrue' | 'whileFalse') ':'
+      loopOpen='[' loopBody+=nativeBehaviorStatement* loopClose=']' '.'
+    | loopCollection=keywordDisjunction 'do' ':' '[' loopElement=variableName iterationPipe='|'
+      iterationBody+=nativeBehaviorStatement* iterationClose=']' '.'
     | localTarget=variableName '=' localValue=keywordExpression '.'
     | receiver=variableName target=variableName '=' (cleared='absent' | assigned=keywordExpression) '.'
     | send=keywordExpression '.'
@@ -529,7 +531,7 @@ qualifiedName
     ;
 
 qualifiedNameSegment
-    : uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'whileTrue' | 'whileFalse' | 'do' | uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'fragment' | 'key' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
@@ -668,7 +670,7 @@ argumentList
 // Spezifische Namens-Kategorien
 // ==========================================
 typeName
-    : uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | IDENTIFIER | 'unique' | 'references'
+    : 'whileTrue' | 'whileFalse' | 'do' | uiName | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | IDENTIFIER | 'unique' | 'references'
     ;
 
 uiName
@@ -679,7 +681,7 @@ uiName
     ;
 
 methodName
-    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'whileTrue' | 'whileFalse' | 'do' | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'fragment' | 'key' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant'
@@ -693,7 +695,7 @@ methodName
     ;
 
 variableName
-    : 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
+    : 'whileTrue' | 'whileFalse' | 'do' | 'let' | 'bean' | 'htmx' | 'vernac' | 'rejects' | 'match' | 'suite' | 'scenario' | 'given' | 'expect' | 'equals' | 'invoke' | 'emitted' | 'count' | 'calls' | 'profile' | 'csrf' | 'action'
     | 'role' | 'authorization' | 'permission' | 'requires' | 'authenticated' | 'all' | 'any'
     | 'tenant' | 'global' | 'tenancy' | 'explicit' | 'unique' | 'references'
     | 'access' | 'mvc' | 'render' | 'fragment' | 'key' | 'redirect' | 'redisplay' | 'model' | 'form' | 'error' | 'view' | 'message' | 'sensitive' | 'page' | 'layout' | 'theme' | 'text' | 'pagination' | 'at' | 'link' | 'component' | 'include' | 'heading' | 'empty' | 'submit' | 'textField' | 'label' | 'button' | 'variant' | 'read' | 'modify'

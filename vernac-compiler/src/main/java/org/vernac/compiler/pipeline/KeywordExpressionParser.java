@@ -26,6 +26,10 @@ public final class KeywordExpressionParser {
         return new Builder(sourceName).visit(expression);
     }
 
+    public static KeywordExpression build(String sourceName, KeywordDisjunctionContext expression) {
+        return new Builder(sourceName).visit(expression);
+    }
+
     private static final class Builder extends VernacBaseVisitor<KeywordExpression> {
         private final String sourceName;
 

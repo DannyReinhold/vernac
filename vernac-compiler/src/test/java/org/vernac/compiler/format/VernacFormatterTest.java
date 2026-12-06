@@ -52,6 +52,25 @@ class VernacFormatterTest {
         assertEquals(tokens(source), tokens(formatted));
         assertEquals(formatted, VernacFormatter.format(formatted));
     }
+    @Test void indentsKeywordLoopBlocksWithoutChangingTheirTokens() {
+        String source = """
+                namespace app;
+                value Item(int amount) list Items;
+                value Counter(int start) behavior {
+                    public int count(Items items) {
+                        let mut total = self start.
+                        items do:[item|[total<item amount]whileTrue:[total=total+1.].].
+                        return total.
+                    }
+                };
+                """;
+        String formatted = VernacFormatter.format(source);
+        assertTrue(formatted.contains("items do: [item |\n            [total < item amount] whileTrue: ["
+                + "\n                total = total + 1.\n            ].\n        ]."), formatted);
+        assertEquals(tokens(source), tokens(formatted));
+        assertEquals(formatted, VernacFormatter.format(formatted));
+    }
+
     @Test void everyDispatchModelFormatsIdempotentlyWithoutChangingAToken() throws Exception {
         Path source=Path.of("../examples/dispatch/src/main/vernac");
         try(var files=Files.walk(source)) {
