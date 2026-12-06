@@ -9,8 +9,23 @@ grammar Vernac;
 
     private void requireJavaMarker(Token marker, Token open, String syntax) {
         if (!allowImplicitJava && marker == null) {
-            notifyErrorListeners(open, "Use Vernac syntax or mark Java explicitly with " + syntax
-                    + ". For older sources, run vernac migrate-java-bodies --preview <source-root>.", null);
+            Token first = open;
+            if ("{".equals(open.getText())) {
+                for (int index = open.getTokenIndex() + 1; index < _input.index(); index++) {
+                    var candidate = _input.get(index);
+                    if (candidate.getChannel() != Token.DEFAULT_CHANNEL) continue;
+                    first = candidate;
+                    break;
+                }
+            }
+            String loopHint = switch (first.getText()) {
+                case "while" -> " For a Vernac loop, write '[condition] whileTrue: [ ... ].' or use whileFalse:.";
+                case "for" -> " For a Vernac loop, write 'items do: [item | ... ].'.";
+                default -> "";
+            };
+            notifyErrorListeners(loopHint.isEmpty() ? open : first,
+                    "Use Vernac syntax or mark Java explicitly with " + syntax + "." + loopHint
+                    + " For older sources, run vernac migrate-java-bodies --preview <source-root>.", null);
         }
     }
 }

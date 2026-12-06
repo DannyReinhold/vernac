@@ -72,6 +72,26 @@ class VernacSourceParserTest {
     }
 
     @Test
+    void suggestsKeywordLoopSyntaxAtTheStartOfAnImplicitBody() {
+        for (String legacy : new String[] {"while self amount > 0", "for item in items"}) {
+            var failure = assertThrows(SemanticValidationException.class, () -> parser.parse("loop.vernac", """
+                    namespace example;
+                    value Count(int amount) behavior {
+                        public int valueOf() {
+                            %s { return 1. }
+                            return 0.
+                        }
+                    };
+                    """.formatted(legacy)));
+            var diagnostic = failure.diagnostics().getFirst();
+            assertEquals(4, diagnostic.location().line());
+            assertEquals(9, diagnostic.location().column());
+            assertTrue(diagnostic.message().contains(legacy.startsWith("while") ? "whileTrue:" : "do:"),
+                    diagnostic.message());
+        }
+    }
+
+    @Test
     void handlesKeywordSegmentsInImportsAndQualifiedTypeReferences() {
         var unit = parser.parse("model.vernac", """
                 namespace org.example;
