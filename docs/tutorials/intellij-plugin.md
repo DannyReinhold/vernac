@@ -32,16 +32,18 @@ implementation.
 The plugin and the Maven compiler have different responsibilities: the plugin helps you edit models; the Maven build
 generates and compiles Java sources. Editor diagnostics do not replace a successful build or application tests.
 
-## What's new in 0.9.0
+## What's new in 1.0.0
 
-Vernac is the default for executable model logic, including validations,
-behaviors and computed mappings. The editor supports typed keyword messages,
-optional assignments, navigation and diagnostics in unsaved buffers. Use an
-explicit `java` block for embedded Java.
+Native behaviors support Smalltalk-style loops, mutable locals, maps, deques
+and text buffers. The editor offers typed selectors and private helper calls,
+navigates loop-local declarations and formats nested blocks. Native expressions
+also support `long` arithmetic and comparisons, string predicates and date or
+instant ordering. Diagnostics point to invalid patterns and suggest corrected
+long literals or loop syntax.
 
 To run warm tests from the IDE:
 
-1. Extract the matching 0.9.0 CLI distribution. Set `VERNAC_HOME` to its root
+1. Extract the matching 1.0.0 CLI distribution. Set `VERNAC_HOME` to its root
    directory, one level above `bin`, in the environment that launches IntelliJ.
 2. Set `VERNAC_TEST_PROFILE` when you need `mvc` or `postgres`. Run the project’s Maven
    `test-compile` to prepare Spring fixtures and the Maven classpath metadata.
@@ -54,12 +56,12 @@ The warm process starts automatically. Run the CLI or MCP against the same
 workspace, profile, JDK and fixture classpath to share it. The bundled server
 provides editing features when `VERNAC_HOME` is unset.
 
-[Release notes](../maintainers/releases/0.9.0.md) ·
+[Release notes](../maintainers/releases/1.0.0.md) ·
 [Work with AI coding agents](../ai/work-with-agents.md)
 
 ## 1. Prepare your environment
 
-Use the **0.9.0 plugin** for the features on this page. Match its compiler/runtime version, and
+Use the **1.0.0 plugin** for the features on this page. Match its compiler/runtime version, and
 check the packaged descriptor for IDE compatibility.
 
 - Use a compatible IntelliJ IDEA installation. The current plugin descriptor requires build `262.10968.63` or newer and declares no upper build limit.
@@ -68,22 +70,61 @@ check the packaged descriptor for IDE compatibility.
   does not download a new JDK for you.
 - Allow internet access for the initial Maven Wrapper and dependency downloads.
 
-### Local 0.9.0 release candidate
+### Local 1.0.0 release candidate
 
-On `feature/0.9.0`, check `mvn -v` for JDK 25 and Maven 3.9.x. Run from
+On `feature/1.0.0`, check `mvn -v` for JDK 25 and Maven 3.9.x. Run from
 the repository root:
 
 ```shell
 mvn -B -ntp -Pcli-distribution clean install
 ```
 
-This installs the matching 0.9.0 artifacts in your local Maven repository,
+This installs the matching 1.0.0 artifacts in your local Maven repository,
 which the project wizard will use before Central publication. Use the same
 local Maven repository in IntelliJ. The clean build removes older files in
 each reactor module’s `target` directory. Install
-`vernac-intellij/target/vernac-intellij-0.9.0-plugin.zip` and extract
-`vernac-compiler/target/vernac-0.9.0-cli.zip` for warm tests. Generated
+`vernac-intellij/target/vernac-intellij-1.0.0-plugin.zip` and extract
+`vernac-compiler/target/vernac-1.0.0-cli.zip` for warm tests. Generated
 applications also target Java 25.
+
+### 1.0.0 editor acceptance
+
+In a local Vernac project, create a file under `src/main/vernac/acceptance/`:
+
+```vernac
+namespace acceptance;
+
+value Label(String text) list Labels;
+value Preview(int limit) behavior {
+    public String format(Labels labels) {
+        let queue = Deque of: String.
+        let seen = Map key: String value: boolean.
+        let output = TextBuffer empty.
+        labels do: [label |
+            let text = label text.
+            if !(seen includesKey: text) {
+                seen at: text put: true.
+                queue addLast: text.
+            }
+        ].
+        [queue isEmpty] whileFalse: [
+            let text = match queue first { present item => item, absent => "" }.
+            queue removeFirst.
+            output append: (helper decorate: text).
+        ].
+        return output contents.
+    }
+    private String decorate(String text) { return "[" + text + "]". }
+};
+```
+
+With completion invoked in the open editor, check `queue ad` → `addLast:`,
+`seen at: text pu` → `put:`, `output app` → `append:`,
+and `helper dec` → `decorate:`. Try completing `Deque of: Str` and invoking the
+`do:` and `whileFalse:` snippets in a native body. Undo the partial edits, navigate
+from `label text` to the loop parameter, then reformat and verify that the nested
+blocks indent correctly. Run `vernac check` with the matching CLI and confirm
+that the completed file has no diagnostics.
 
 After publication, Maven can download the corresponding artifacts from Central.
 
@@ -97,7 +138,7 @@ For a local development build or a verified release ZIP:
 
 1. Open **Settings → Plugins** and the gear menu.
 2. Choose **Install Plugin from Disk…**.
-3. Select the `vernac-intellij-0.9.0-plugin.zip` produced by the build.
+3. Select the `vernac-intellij-1.0.0-plugin.zip` produced by the build.
 4. Restart if requested and confirm Vernac is enabled.
 
 No separate language-server installation or LSP4IJ configuration is required. If

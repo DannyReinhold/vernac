@@ -97,7 +97,7 @@ source build, use the Maven version installed by that checkout via
     <version>1.0.0</version>
     <properties>
         <java.version>25</java.version>
-        <vernac.version>0.9.0</vernac.version>
+        <vernac.version>1.0.0</vernac.version>
     </properties>
     <dependencies>
         <dependency>

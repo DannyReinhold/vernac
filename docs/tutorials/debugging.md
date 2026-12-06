@@ -8,7 +8,7 @@ IntelliJ integration lets you stop inside an inline `behavior`, inspect its argu
 and locals, step through the operation and evaluate ordinary Java expressions while
 working in the `.vernac` source.
 
-Use matching **0.9.0** compiler and plugin artifacts with JDK 25. Build the
+Use matching **1.0.0** compiler and plugin artifacts with JDK 25. Build the
 application before starting a debug session. This walkthrough debugs explicit Java bodies.
 
 ## A small example, with a real JVM behind it

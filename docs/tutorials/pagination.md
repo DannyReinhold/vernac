@@ -1,6 +1,6 @@
 # Build a board with independent pages
 
-This chapter shows offset and cursor repository pagination in 0.9.0. It covers
+This chapter shows offset and cursor repository pagination in 1.0.0. It covers
 numbered pages, opt-in totals, eager projections and lazy traversal. Paginated Result and GET/DTO declarations are implemented.
 
 ## A board is more than one page

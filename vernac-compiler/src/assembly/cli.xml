@@ -14,8 +14,8 @@
     </dependencySets>
     <fileSets>
         <fileSet>
-            <directory>${project.basedir}/../docs/contracts/0.9.0</directory>
-            <outputDirectory>contracts/0.9.0</outputDirectory>
+            <directory>${project.basedir}/../docs/contracts/${project.version}</directory>
+            <outputDirectory>contracts/${project.version}</outputDirectory>
             <includes><include>*.json</include></includes>
         </fileSet>
     </fileSets>

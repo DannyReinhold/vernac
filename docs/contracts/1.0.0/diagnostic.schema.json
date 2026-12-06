@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vernac.org/contracts/1.0.0/diagnostic.schema.json",
+  "title": "Vernac 0.9.0 compiler diagnostic",
+  "type": "object",
+  "required": ["location", "message", "severity", "code"],
+  "properties": {
+    "location": { "$ref": "#/$defs/sourceLocation" },
+    "end": { "$ref": "#/$defs/sourceLocation" },
+    "message": { "type": "string" },
+    "severity": { "enum": ["ERROR", "WARNING"] },
+    "code": { "type": "string", "minLength": 1 }
+  },
+  "$defs": {
+    "sourceLocation": {
+      "type": "object",
+      "required": ["sourceName", "line", "column"],
+      "properties": {
+        "sourceName": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "column": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

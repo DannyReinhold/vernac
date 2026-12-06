@@ -21,7 +21,7 @@ artifacts. See the [compiler architecture](development/compiler-architecture.md)
 Use Java 25. For the Spring Boot 4 stack, use Jackson 3 for generated DTO codecs
 and converters. Keep Spring Security and Jackson aligned with the application POM.
 
-The [0.9.0 contract](contracts/0.9.0/index.md) pins MCP argument schemas and
+The [1.0.0 contract](contracts/1.0.0/index.md) pins MCP argument schemas and
 the diagnostic shape. Use `serverInfo.version` for the Vernac release and
 `tools/list` for the tools available in the active MCP session.
 

@@ -32,7 +32,7 @@ class AiReferenceBundleTests(unittest.TestCase):
         self.assertCountEqual(FENCE.findall(self.bundle), source_blocks)
 
     def test_bundle_uses_current_syntax_and_omits_version_upgrade_procedure(self):
-        self.assertIn("Vernac 0.9.0", self.bundle)
+        self.assertIn("Vernac 1.0.0", self.bundle)
         self.assertIn("execute {", self.bundle)
         self.assertIn("execute java {", self.bundle)
         self.assertNotRegex(self.bundle, r"\bVernac 0\.[0-8](?:\.\d+)?\b")

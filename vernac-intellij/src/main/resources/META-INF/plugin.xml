@@ -100,6 +100,13 @@
 ]]></description>
 
     <change-notes><![CDATA[
+<h3>Vernac 1.0.0</h3>
+<ul>
+  <li>Write Smalltalk-style loops with <code>do:</code>, <code>whileTrue:</code>, and <code>whileFalse:</code>. Use typed local maps, deques, and text buffers.</li>
+  <li>Complete native selectors, constructors, and private helpers. Navigate loop variables and mutable local assignments.</li>
+  <li>Use native long comparisons and arithmetic, string predicates, and time comparisons. Diagnostics identify invalid patterns and suggest long literals and keyword loop syntax.</li>
+</ul>
+<p><a href="https://vernac.org/maintainers/releases/1.0.0.html">Release notes</a></p>
 <h3>Vernac 0.9.0</h3>
 <ul>
   <li>Write native Vernac by default in executable model logic, including validations, service operations and computed mappings. Mark embedded Java explicitly.</li>

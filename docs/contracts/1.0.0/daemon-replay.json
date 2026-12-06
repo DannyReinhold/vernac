@@ -1,0 +1,184 @@
+{
+  "observations": {
+    "overlay": {
+      "baseRevision": 0,
+      "client": "1",
+      "revision": 0
+    },
+    "reject": {
+      "applied": false,
+      "diagnostics": [
+        {
+          "code": "vernac.model.error",
+          "location": {
+            "column": 14,
+            "line": 10,
+            "sourceName": "$WORKSPACE/src/main/vernac/example/documents/document.vernac"
+          },
+          "message": "Unknown mutable field 'missingTitle'",
+          "severity": "ERROR"
+        }
+      ],
+      "revision": 0
+    },
+    "rejectUnmarkedJava": {
+      "applied": false,
+      "diagnostics": [
+        {
+          "code": "vernac.syntax",
+          "end": {
+            "column": 48,
+            "line": 9,
+            "sourceName": "$WORKSPACE/src/main/vernac/example/documents/document.vernac"
+          },
+          "location": {
+            "column": 47,
+            "line": 9,
+            "sourceName": "$WORKSPACE/src/main/vernac/example/documents/document.vernac"
+          },
+          "message": "Syntax error: Use Vernac syntax or mark Java explicitly with java { ... }. For older sources, run vernac migrate-java-bodies --preview <source-root>.",
+          "severity": "ERROR"
+        }
+      ],
+      "revision": 0
+    },
+    "repair": {
+      "applied": true,
+      "diagnostics": [],
+      "revision": 1
+    },
+    "saved": {
+      "diagnostics": [],
+      "phase": "model",
+      "revision": 0,
+      "valid": true
+    }
+  },
+  "outcomes": {
+    "example.documents.DocumentRules.rejectsBlankRename": "PASSED"
+  },
+  "requests": [
+    {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "initialize",
+      "params": {
+        "capabilities": {},
+        "clientInfo": {
+          "name": "freeze-replay",
+          "version": "1.0.0"
+        },
+        "protocolVersion": "2025-11-25"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "notifications/initialized"
+    },
+    {
+      "id": 4,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "revision": 0
+        },
+        "name": "check_saved"
+      }
+    },
+    {
+      "id": 5,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "revision": 0
+        },
+        "name": "open_overlay"
+      }
+    },
+    {
+      "id": 6,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "client": "1",
+          "edits": [
+            {
+              "kind": "put",
+              "path": "src/main/vernac/example/documents/document.vernac",
+              "text": "namespace example.documents;\n\nid DocumentId;\nvalue DocumentTitle(String);\n\naggregate Document[DocumentId](mut DocumentTitle) validates {\n    require self documentTitle string != \"\" else EmptyDocumentTitle.\n} behavior {\n    modify void renameTo(DocumentTitle title) {\n        self missingTitle = title.\n    }\n};\n"
+            }
+          ],
+          "revision": 0
+        },
+        "name": "apply_checked"
+      }
+    },
+    {
+      "id": 7,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "client": "1",
+          "edits": [
+            {
+              "kind": "put",
+              "path": "src/main/vernac/example/documents/document.vernac",
+              "text": "namespace example.documents;\n\nid DocumentId;\nvalue DocumentTitle(String);\n\naggregate Document[DocumentId](mut DocumentTitle) validates {\n    require self documentTitle string != \"\" else EmptyDocumentTitle.\n} behavior {\n    modify void renameTo(DocumentTitle title) {\n        self.documentTitle(title);\n    }\n};\n"
+            }
+          ],
+          "revision": 0
+        },
+        "name": "apply_checked"
+      }
+    },
+    {
+      "id": 8,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "client": "1",
+          "edits": [
+            {
+              "kind": "put",
+              "path": "src/main/vernac/example/documents/document.vernac",
+              "text": "namespace example.documents;\n\nid DocumentId;\nvalue DocumentTitle(String);\n\naggregate Document[DocumentId](mut DocumentTitle) validates {\n    require (self documentTitle string length) > 0 else EmptyDocumentTitle.\n} behavior {\n    modify void renameTo(DocumentTitle title) {\n        self documentTitle = title.\n    }\n};\n"
+            }
+          ],
+          "revision": 0
+        },
+        "name": "apply_checked"
+      }
+    },
+    {
+      "id": 9,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "client": "1",
+          "revision": 1,
+          "scenario": "example.documents.DocumentRules.rejectsBlankRename"
+        },
+        "name": "test_scenario"
+      }
+    },
+    {
+      "id": 10,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "client": "1"
+        },
+        "name": "close_overlay"
+      }
+    }
+  ],
+  "source": "docs/ai/native-behavior.md#change-a-native-behavior-and-scenario",
+  "vernacVersion": "1.0.0"
+}

@@ -1,6 +1,6 @@
 # Vernac language details and worked examples
 
-This is the detailed reference for the **Vernac 1.0 development branch**. Use the
+This is the detailed reference for **Vernac 1.0.0**. Use the
 [AI quick reference](ai-language-reference.md) first. For native rules and shared
 scenario expressions, start with [the native behavior task](ai/native-behavior.md).
 
